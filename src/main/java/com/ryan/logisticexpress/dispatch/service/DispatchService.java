@@ -1,5 +1,6 @@
 package com.ryan.logisticexpress.dispatch.service;
 
+import com.ryan.logisticexpress.cod.service.CodLedgerService;
 import com.ryan.logisticexpress.common.exception.BadRequestException;
 import com.ryan.logisticexpress.common.exception.ConflictException;
 import com.ryan.logisticexpress.common.exception.ForbiddenException;
@@ -67,9 +68,35 @@ public class DispatchService {
     private final HubOperationService hubOperationService;
     private final UserService userService;
     private final PhoneMaskingService phoneMaskingService;
+    private final CodLedgerService codLedgerService;
     private final TransactionTemplate transactionTemplate;
-    // ponytail: [NEEDS_CONFIRMATION] local filesystem storage for e-POD images; replace with S3/MinIO client when scaling beyond single node
+    // shortcut: local filesystem storage for e-POD images; replace with S3/MinIO client when scaling beyond single node
     private final Path podStorageDir;
+
+    public DispatchService(
+            DispatchRouteRepository dispatchRouteRepository,
+            DeliveryStopRepository deliveryStopRepository,
+            ShipmentService shipmentService,
+            ShipmentStateMachine shipmentStateMachine,
+            HubOperationService hubOperationService,
+            UserService userService,
+            PhoneMaskingService phoneMaskingService,
+            TransactionTemplate transactionTemplate,
+            String podStorageDir
+    ) {
+        this(
+                dispatchRouteRepository,
+                deliveryStopRepository,
+                shipmentService,
+                shipmentStateMachine,
+                hubOperationService,
+                userService,
+                phoneMaskingService,
+                null,
+                transactionTemplate,
+                podStorageDir
+        );
+    }
 
     @Autowired
     public DispatchService(
@@ -80,6 +107,7 @@ public class DispatchService {
             HubOperationService hubOperationService,
             UserService userService,
             PhoneMaskingService phoneMaskingService,
+            @Autowired(required = false) CodLedgerService codLedgerService,
             TransactionTemplate transactionTemplate,
             @Value("${app.storage.pod-dir:uploads/pod}") String podStorageDir
     ) {
@@ -90,6 +118,7 @@ public class DispatchService {
         this.hubOperationService = hubOperationService;
         this.userService = userService;
         this.phoneMaskingService = phoneMaskingService;
+        this.codLedgerService = codLedgerService;
         this.transactionTemplate = transactionTemplate;
         this.podStorageDir = Path.of(podStorageDir).toAbsolutePath().normalize();
     }
@@ -323,7 +352,7 @@ public class DispatchService {
     public DeliveryStopResponse confirmDelivery(UUID stopId, DeliverStopRequest request, UUID shipperUserId) {
         try {
             return transactionTemplate.execute(status -> confirmDeliveryInTx(stopId, request, shipperUserId));
-        } catch (ObjectOptimisticLockingFailureException ex) {
+        } catch (ObjectOptimisticLockingFailureException | DataIntegrityViolationException ex) {
             DeliveryStopResponse replayed = transactionTemplate.execute(status -> {
                 DeliveryStop reloaded = getStopOrThrow(stopId);
                 assertShipperOwnership(reloaded, shipperUserId);
@@ -358,6 +387,10 @@ public class DispatchService {
             throw new InvalidShipmentStateTransitionException(shipment.getCurrentStatus(), ShipmentStatus.DELIVERED);
         }
 
+        if (codLedgerService != null) {
+            codLedgerService.assertNoOpenShiftHandover(shipperUserId);
+        }
+
         User shipper = userService.getUserEntityById(shipperUserId);
         String podImageUrl = request != null ? request.podImageUrl() : null;
         String podSignature = request != null ? request.podReceiverSignature() : null;
@@ -373,6 +406,10 @@ public class DispatchService {
                 request != null ? request.lat() : null,
                 request != null ? request.lng() : null
         );
+
+        if (codLedgerService != null) {
+            codLedgerService.recordCollectedOnDelivery(delivered, shipper);
+        }
 
         stop.markDelivered(Instant.now(), podImageUrl, podSignature);
         DeliveryStop savedStop = deliveryStopRepository.saveAndFlush(stop);
