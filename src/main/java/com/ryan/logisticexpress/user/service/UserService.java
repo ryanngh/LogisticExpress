@@ -378,6 +378,23 @@ public class UserService {
         return findUserById(id);
     }
 
+    @Transactional(readOnly = true)
+    public ShopProfile getShopProfileEntityOrThrow(UUID shopUserId) {
+        return shopProfileRepository.findById(shopUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Shop profile not found: " + shopUserId));
+    }
+
+    @Transactional
+    public ShopProfile getShopProfileForUpdateOrThrow(UUID shopUserId) {
+        return shopProfileRepository.findByUserIdForUpdate(shopUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("SHOP_NOT_FOUND", "Shop profile not found: " + shopUserId));
+    }
+
+    @Transactional
+    public ShopProfile saveShopProfile(ShopProfile shopProfile) {
+        return shopProfileRepository.saveAndFlush(shopProfile);
+    }
+
     private User findUserById(UUID id) {
         if (id == null) {
             throw new BadRequestException("UNAUTHORIZED", "User is unauthenticated");
