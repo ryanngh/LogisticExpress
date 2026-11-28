@@ -17,4 +17,6 @@ public interface RateCardRepository extends JpaRepository<RateCard, UUID> {
     List<RateCard> findByServiceTypeIdAndIsActiveTrue(UUID serviceTypeId);
 
     List<RateCard> findAllByIsActiveTrue();
+
+    List<RateCard> findAllByOrderByEffectiveFromDesc();
 }

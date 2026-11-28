@@ -55,6 +55,10 @@ public class RateCard {
     @Column(name = "effective_from", nullable = false, updatable = false)
     private Instant effectiveFrom = Instant.now();
 
+    public void activate() {
+        this.isActive = true;
+    }
+
     public void deactivate() {
         this.isActive = false;
     }
