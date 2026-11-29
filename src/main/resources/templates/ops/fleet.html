@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='Đội xe & Giao nhận — UTE Express',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/ops/ops.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div class="le-ops-wrapper">
+        <th:block th:replace="~{ops/fragments/sidebar :: sidebar(${activeNav}, ${currentUsername}, ${currentRoles})}"></th:block>
+
+        <main id="main-content" class="le-ops-main"
+              th:attr="data-can-manage=${currentRoles != null && (currentRoles.contains('ADMIN') || currentRoles.contains('DISPATCHER')) ? 'true' : 'false'},
+                       data-is-admin=${currentRoles != null && currentRoles.contains('ADMIN') ? 'true' : 'false'}">
+
+            <!-- Page Header -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+                <div>
+                    <h1 class="le-ops-page-title">Đội xe &amp; Hoạt động giao nhận</h1>
+                    <p class="le-ops-page-subtitle">
+                        Giám sát năng lực đội ngũ Shipper, biển số phương tiện, tải trọng theo Hub và điều phối nhanh đơn chờ lấy hàng.
+                    </p>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <button type="button" id="btn-refresh-fleet" class="le-btn le-btn-tertiary">
+                        <i data-lucide="refresh-cw" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Làm mới</span>
+                    </button>
+                    <button type="button" id="btn-export-fleet-csv" class="le-btn le-btn-tertiary">
+                        <i data-lucide="file-spreadsheet" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Xuất CSV</span>
+                    </button>
+                    <a th:href="@{/ops/users}" class="le-btn le-btn-primary text-decoration-none"
+                       th:if="${currentRoles != null && currentRoles.contains('ADMIN')}">
+                        <i data-lucide="user-plus" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Quản lý tài khoản Shipper</span>
+                    </a>
+                </div>
+            </div>
+
+            <!-- Alert Banner -->
+            <div id="fleet-alert" class="alert d-none mb-4" role="alert"></div>
+
+            <!-- 4 KPI Cards -->
+            <section aria-label="Chỉ số đội xe và năng lực giao nhận" class="row g-3 mb-4">
+                <div class="col-6 col-xl-3">
+                    <div class="le-kpi-card">
+                        <div class="d-flex align-items-center justify-content-between gap-2">
+                            <span class="le-kpi-label">Shipper sẵn sàng</span>
+                            <span class="le-badge le-badge-success" id="fleet-kpi-active-badge">Active</span>
+                        </div>
+                        <div class="le-kpi-value le-tabular" id="fleet-kpi-shippers">--</div>
+                        <div class="le-kpi-sub" id="fleet-kpi-shippers-sub">Đã cấu hình xe: --</div>
+                    </div>
+                </div>
+
+                <div class="col-6 col-xl-3">
+                    <div class="le-kpi-card">
+                        <div class="d-flex align-items-center justify-content-between gap-2">
+                            <span class="le-kpi-label">Tổng tải trọng đội xe</span>
+                            <span class="le-badge le-badge-teal">Capacity</span>
+                        </div>
+                        <div class="le-kpi-value le-tabular" id="fleet-kpi-capacity">--</div>
+                        <div class="le-kpi-sub" id="fleet-kpi-capacity-sub">Trung bình -- kg/xe</div>
+                    </div>
+                </div>
+
+                <div class="col-6 col-xl-3">
+                    <div class="le-kpi-card">
+                        <div class="d-flex align-items-center justify-content-between gap-2">
+                            <span class="le-kpi-label">Năng lực tối đa / ca</span>
+                            <span class="le-badge le-badge-info">VRPTW</span>
+                        </div>
+                        <div class="le-kpi-value le-tabular" id="fleet-kpi-max-orders">--</div>
+                        <div class="le-kpi-sub" id="fleet-kpi-load-sub">Đang gán lấy hàng: -- đơn</div>
+                    </div>
+                </div>
+
+                <div class="col-6 col-xl-3">
+                    <div class="le-kpi-card">
+                        <div class="d-flex align-items-center justify-content-between gap-2">
+                            <span class="le-kpi-label">Đơn chờ điều phối</span>
+                            <span class="le-badge le-badge-warning">CREATED</span>
+                        </div>
+                        <div class="le-kpi-value le-tabular" style="color:var(--le-primary-hover);" id="fleet-kpi-unassigned">--</div>
+                        <div class="le-kpi-sub">Cần gán Shipper đến lấy hàng</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 3 Underline Tabs -->
+            <div class="le-tabs mb-4" role="tablist" aria-label="Phân hệ đội xe và điều phối">
+                <button type="button" role="tab" aria-selected="true" class="le-tab-btn is-active" data-fleet-tab="panel-drivers">
+                    Đội ngũ Shipper &amp; Phương tiện (<span id="tab-driver-count">0</span>)
+                </button>
+                <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-fleet-tab="panel-dispatch">
+                    Hàng đợi điều phối lấy hàng (<span id="tab-dispatch-count">0</span>)
+                </button>
+                <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-fleet-tab="panel-hub-cap">
+                    Năng lực theo Hub (<span id="tab-hub-cap-count">0</span>)
+                </button>
+            </div>
+
+            <!-- ================= TAB 1: DRIVERS & VEHICLES ================= -->
+            <section id="panel-drivers" role="tabpanel">
+                <div class="le-card">
+                    <div class="p-3 p-lg-4 border-bottom">
+                        <div class="row g-2 align-items-center">
+                            <div class="col-12 col-md-4">
+                                <div class="input-group">
+                                    <span class="input-group-text bg-white border-end-0 text-muted">
+                                        <i data-lucide="search" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                    </span>
+                                    <input type="text" id="fleet-search" class="form-control border-start-0 ps-0"
+                                           placeholder="Tìm tên, SĐT, mã NV, biển số xe..." style="font-size:13px;">
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <select id="fleet-hub-filter" class="form-select" style="font-size:13px;" aria-label="Lọc theo Hub">
+                                    <option value="">Tất cả Hub phụ trách</option>
+                                </select>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <select id="fleet-config-filter" class="form-select" style="font-size:13px;" aria-label="Lọc trạng thái cấu hình xe">
+                                    <option value="">Tất cả trạng thái xe</option>
+                                    <option value="CONFIGURED">Đã cấu hình phương tiện</option>
+                                    <option value="UNCONFIGURED">Chưa gán Hub / Biển số</option>
+                                    <option value="ACTIVE">Chỉ tài khoản đang hoạt động</option>
+                                    <option value="INACTIVE">Tài khoản khóa / tạm dừng</option>
+                                </select>
+                            </div>
+                            <div class="col-12 col-md-2 text-md-end small text-muted" id="fleet-count-label">
+                                Đang tải...
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table le-table">
+                            <thead>
+                                <tr>
+                                    <th>Shipper</th>
+                                    <th>Mã NV / Biển số</th>
+                                    <th>Hub trực thuộc</th>
+                                    <th class="text-end">Tải trọng tối đa</th>
+                                    <th style="min-width:170px;">Tải ca hiện tại</th>
+                                    <th>Trạng thái</th>
+                                    <th class="text-end">Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody id="fleet-table-body">
+                                <tr>
+                                    <td colspan="7" class="py-4">
+                                        <div class="d-flex flex-column gap-2">
+                                            <div class="le-skeleton" style="height:26px;width:100%;"></div>
+                                            <div class="le-skeleton" style="height:26px;width:92%;"></div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ================= TAB 2: QUICK PICKUP DISPATCH QUEUE ================= -->
+            <section id="panel-dispatch" role="tabpanel" class="d-none">
+                <div class="le-card">
+                    <div class="p-3 p-lg-4 border-bottom">
+                        <div class="row g-2 align-items-center">
+                            <div class="col-12 col-md-5">
+                                <div class="input-group">
+                                    <span class="input-group-text bg-white border-end-0 text-muted">
+                                        <i data-lucide="search" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                    </span>
+                                    <input type="text" id="dispatch-search" class="form-control border-start-0 ps-0"
+                                           placeholder="Tìm mã vận đơn, Shop gửi, SĐT, địa chỉ lấy..." style="font-size:13px;">
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-4">
+                                <select id="dispatch-hub-filter" class="form-select" style="font-size:13px;" aria-label="Lọc theo Hub lấy hàng">
+                                    <option value="">Tất cả Hub gốc</option>
+                                </select>
+                            </div>
+                            <div class="col-6 col-md-3 text-end small text-muted" id="dispatch-count-label">
+                                Đang tải...
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table le-table">
+                            <thead>
+                                <tr>
+                                    <th>Mã vận đơn</th>
+                                    <th>Shop gửi &amp; Địa chỉ lấy</th>
+                                    <th>Hub gốc</th>
+                                    <th class="text-end">Khối lượng / COD</th>
+                                    <th>Thời gian tạo</th>
+                                    <th class="text-end">Điều phối nhanh</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dispatch-table-body">
+                                <tr>
+                                    <td colspan="6" class="text-center py-4 text-muted">Đang tải danh sách đơn chờ lấy hàng...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ================= TAB 3: CAPACITY BY HUB ================= -->
+            <section id="panel-hub-cap" role="tabpanel" class="d-none">
+                <div id="hub-capacity-grid" class="row g-3">
+                    <div class="col-12 col-md-6">
+                        <div class="le-card p-4">
+                            <div class="le-skeleton" style="height:110px;width:100%;"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- Modal 1: Configure Shipper Vehicle & Capacity Profile -->
+    <div class="modal fade" id="fleetProfileModal" tabindex="-1" aria-labelledby="fleetProfileModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="fleet-profile-form" novalidate>
+                    <div class="modal-header">
+                        <div>
+                            <h2 class="modal-title h5 fw-bold" id="fleetProfileModalTitle">Cấu hình phương tiện &amp; năng lực</h2>
+                            <div class="small text-muted" id="fp-shipper-subtitle">—</div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div id="fp-form-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
+                        <input type="hidden" id="fp-user-id">
+
+                        <div class="mb-3">
+                            <label for="fp-hub-id" class="form-label small fw-semibold">Hub trực thuộc *</label>
+                            <select id="fp-hub-id" class="form-select" required>
+                                <option value="">-- Chọn Hub phụ trách --</option>
+                            </select>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-6">
+                                <label for="fp-emp-code" class="form-label small fw-semibold">Mã nhân viên *</label>
+                                <input type="text" id="fp-emp-code" class="form-control font-monospace" maxlength="20"
+                                       placeholder="VD: SHP-HCM-01" required>
+                            </div>
+                            <div class="col-6">
+                                <label for="fp-plate" class="form-label small fw-semibold">Biển số xe</label>
+                                <input type="text" id="fp-plate" class="form-control font-monospace" maxlength="20"
+                                       placeholder="VD: 59X3-123.45">
+                            </div>
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-6">
+                                <label for="fp-capacity-kg" class="form-label small fw-semibold">Tải trọng tối đa (kg)</label>
+                                <input type="number" id="fp-capacity-kg" class="form-control le-tabular" min="1" max="5000" step="1" value="50">
+                                <div class="form-text">Tự quy đổi sang gram khi lưu.</div>
+                            </div>
+                            <div class="col-6">
+                                <label for="fp-max-orders" class="form-label small fw-semibold">Định mức đơn / ca</label>
+                                <input type="number" id="fp-max-orders" class="form-control le-tabular" min="1" max="500" step="1" value="30">
+                                <div class="form-text">Ngưỡng phân tải VRPTW.</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
+                        <button type="submit" id="btn-save-fleet-profile" class="le-btn le-btn-primary">Lưu cấu hình</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 2: Quick Assign Pickup Shipper -->
+    <div class="modal fade" id="quickAssignModal" tabindex="-1" aria-labelledby="quickAssignModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="quick-assign-form" novalidate>
+                    <div class="modal-header">
+                        <div>
+                            <h2 class="modal-title h5 fw-bold" id="quickAssignModalTitle">Gán Shipper lấy hàng</h2>
+                            <div class="small text-muted" id="qa-shipment-subtitle">—</div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div id="qa-form-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
+                        <input type="hidden" id="qa-shipment-id">
+
+                        <div class="mb-3">
+                            <label for="qa-shipper-id" class="form-label small fw-semibold">Chọn Shipper cùng Hub gốc *</label>
+                            <select id="qa-shipper-id" class="form-select" required>
+                                <option value="">-- Chọn Shipper --</option>
+                            </select>
+                            <div class="form-text" id="qa-shipper-hint">Chỉ hiển thị Shipper đang hoạt động thuộc Hub gốc của đơn.</div>
+                        </div>
+
+                        <div class="mb-2">
+                            <label for="qa-note" class="form-label small fw-semibold">Ghi chú điều phối</label>
+                            <input type="text" id="qa-note" class="form-control" maxlength="250"
+                                   placeholder="VD: Ưu tiên lấy trước 16:00">
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
+                        <button type="submit" id="btn-confirm-quick-assign" class="le-btn le-btn-primary">Xác nhận gán đơn</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script th:src="@{/js/ops/ops-common.js}"></script>
+    <script th:src="@{/js/ops/fleet.js}"></script>
+</th:block>
+</html>
