@@ -20,6 +20,10 @@
         selectedWardCodes: new Set(),
         pendingAssignCodes: [],
         isAdmin: false,
+        canManageMappings: false,
+        activeTab: 'directory',
+        mappings: [],
+        reviewQueue: [],
         csvEntityType: 'WARD',
         csvFile: null,
         csvParsed: null,
@@ -29,6 +33,8 @@
     let assignModalInstance = null;
     let importCsvModalInstance = null;
     let createUnitModalInstance = null;
+    let mappingModalInstance = null;
+    let verifyQueueModalInstance = null;
 
     function showAlert(type, message) {
         const el = document.getElementById('addr-alert');
@@ -1027,9 +1033,305 @@
         }
     }
 
+    /* ==================== MAPPINGS & MANUAL REVIEW QUEUE ==================== */
+
+    async function fillWardSelect(selectEl, provinceCode, selectedWardCode) {
+        if (!selectEl) return;
+        const esc = global.opsCommon.escapeHtml;
+        if (!provinceCode) {
+            selectEl.innerHTML = '<option value="">-- Chọn Phường/Xã --</option>';
+            return;
+        }
+        const wards = await safeJson('/api/public/provinces/' + encodeURIComponent(provinceCode) + '/wards');
+        const list = Array.isArray(wards) ? wards : [];
+        selectEl.innerHTML = '<option value="">-- Chọn Phường/Xã --</option>' + list.map(function (w) {
+            return '<option value="' + esc(w.code) + '">' + esc(w.name) + ' (' + esc(w.code) + ')</option>';
+        }).join('');
+        if (selectedWardCode) selectEl.value = selectedWardCode;
+    }
+
+    function fillProvinceSelect(selectEl, selectedCode) {
+        if (!selectEl) return;
+        const esc = global.opsCommon.escapeHtml;
+        selectEl.innerHTML = '<option value="">-- Chọn Tỉnh/Thành --</option>' + state.provinces.map(function (p) {
+            return '<option value="' + esc(p.code) + '">' + esc(p.name) + ' (' + esc(p.code) + ')</option>';
+        }).join('');
+        if (selectedCode) selectEl.value = selectedCode;
+    }
+
+    function switchAddrTab(tabName) {
+        state.activeTab = tabName;
+        document.querySelectorAll('[data-addr-tab]').forEach(function (btn) {
+            const active = btn.getAttribute('data-addr-tab') === tabName;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        ['directory', 'mappings', 'queue'].forEach(function (name) {
+            const panel = document.getElementById('tab-panel-' + name);
+            if (panel) panel.classList.toggle('d-none', name !== tabName);
+        });
+        if (tabName === 'mappings') loadMappings();
+        if (tabName === 'queue') loadReviewQueue();
+    }
+
+    async function refreshQueueCount() {
+        if (!state.canManageMappings) return;
+        const badge = document.getElementById('addr-queue-tab-badge');
+        if (!badge) return;
+        const data = await safeJson('/api/ops/addresses/review-queue/count');
+        badge.textContent = data && typeof data.count === 'number' ? String(data.count) : '0';
+    }
+
+    async function loadMappings() {
+        const tbody = document.getElementById('mapping-table-body');
+        if (!tbody) return;
+        const q = (document.getElementById('mapping-search') && document.getElementById('mapping-search').value || '').trim();
+        const url = '/api/ops/addresses/mappings?size=100' + (q ? '&keyword=' + encodeURIComponent(q) : '');
+        const page = await safeJson(url);
+        state.mappings = page && Array.isArray(page.content) ? page.content : [];
+        if (state.mappings.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="4" class="text-center py-4 text-muted">Không có quy tắc ánh xạ nào.</td></tr>';
+            return;
+        }
+        const esc = global.opsCommon.escapeHtml;
+        tbody.innerHTML = state.mappings.map(function (m) {
+            const actions = state.canManageMappings
+                ? '<button type="button" class="le-btn le-btn-tertiary me-1" style="min-height:28px;padding:2px 8px;font-size:12px;" data-edit-map="' + esc(m.id) + '">Sửa</button>' +
+                  '<button type="button" class="le-btn le-btn-tertiary text-danger" style="min-height:28px;padding:2px 8px;font-size:12px;" data-del-map="' + esc(m.id) + '">Xóa</button>'
+                : '<span class="text-muted small">—</span>';
+            return '<tr>' +
+                '<td><div class="fw-semibold">' + esc(m.legacyWardName) + '</div><div class="small text-muted">' + esc(m.legacyDistrictName) + ', ' + esc(m.legacyProvinceName) + '</div></td>' +
+                '<td class="small text-muted">' + esc(m.aliasKeywords || '—') + '</td>' +
+                '<td><span class="le-badge le-badge-teal">' + esc(m.newWardCode) + '</span> <span class="fw-semibold">' + esc(m.newWardName || '') + '</span><div class="small text-muted">' + esc(m.newProvinceName || m.newProvinceCode) + '</div></td>' +
+                '<td class="text-end">' + actions + '</td>' +
+            '</tr>';
+        }).join('');
+
+        tbody.querySelectorAll('[data-edit-map]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const found = state.mappings.find(function (item) { return item.id === btn.getAttribute('data-edit-map'); });
+                if (found) openMappingModal(found);
+            });
+        });
+        tbody.querySelectorAll('[data-del-map]').forEach(function (btn) {
+            btn.addEventListener('click', async function () {
+                const id = btn.getAttribute('data-del-map');
+                if (!global.confirm('Xóa quy tắc ánh xạ này?')) return;
+                const res = await global.apiFetch('/api/ops/addresses/mappings/' + encodeURIComponent(id), { method: 'DELETE' });
+                if (res.ok) {
+                    showAlert('success', 'Đã xóa quy tắc ánh xạ.');
+                    loadMappings();
+                } else {
+                    showAlert('danger', 'Không thể xóa quy tắc ánh xạ.');
+                }
+            });
+        });
+    }
+
+    async function openMappingModal(existing) {
+        const errEl = document.getElementById('map-error');
+        if (errEl) errEl.classList.add('d-none');
+        document.getElementById('map-id').value = existing ? existing.id : '';
+        document.getElementById('mappingModalTitle').textContent = existing ? 'Cập nhật ánh xạ địa giới' : 'Thêm ánh xạ địa giới cũ ↔ mới';
+        document.getElementById('map-legacy-province').value = existing ? existing.legacyProvinceName : '';
+        document.getElementById('map-legacy-district').value = existing ? existing.legacyDistrictName : '';
+        document.getElementById('map-legacy-ward').value = existing ? existing.legacyWardName : '';
+        document.getElementById('map-aliases').value = existing && existing.aliasKeywords ? existing.aliasKeywords : '';
+
+        const provSel = document.getElementById('map-new-province');
+        const wardSel = document.getElementById('map-new-ward');
+        const defaultProv = existing ? existing.newProvinceCode : (state.selectedProvince ? state.selectedProvince.code : '');
+        fillProvinceSelect(provSel, defaultProv);
+        await fillWardSelect(wardSel, defaultProv, existing ? existing.newWardCode : '');
+
+        if (!mappingModalInstance && global.bootstrap) {
+            mappingModalInstance = new global.bootstrap.Modal(document.getElementById('mappingModal'));
+        }
+        if (mappingModalInstance) mappingModalInstance.show();
+    }
+
+    async function handleMappingSubmit(e) {
+        e.preventDefault();
+        const errEl = document.getElementById('map-error');
+        if (errEl) errEl.classList.add('d-none');
+
+        const id = document.getElementById('map-id').value;
+        const payload = {
+            legacyProvinceName: document.getElementById('map-legacy-province').value.trim(),
+            legacyDistrictName: document.getElementById('map-legacy-district').value.trim(),
+            legacyWardName: document.getElementById('map-legacy-ward').value.trim(),
+            aliasKeywords: document.getElementById('map-aliases').value.trim() || null,
+            newProvinceCode: document.getElementById('map-new-province').value,
+            newWardCode: document.getElementById('map-new-ward').value
+        };
+        if (!payload.legacyProvinceName || !payload.legacyDistrictName || !payload.legacyWardName || !payload.newProvinceCode || !payload.newWardCode) {
+            if (errEl) {
+                errEl.textContent = 'Vui lòng điền đầy đủ thông tin địa giới cũ và mới.';
+                errEl.classList.remove('d-none');
+            }
+            return;
+        }
+        const url = id ? '/api/ops/addresses/mappings/' + encodeURIComponent(id) : '/api/ops/addresses/mappings';
+        const res = await global.apiFetch(url, { method: id ? 'PUT' : 'POST', body: payload });
+        if (!res.ok) {
+            let msg = 'Không thể lưu ánh xạ.';
+            try { const d = await res.json(); if (d && d.message) msg = d.message; } catch (_) {}
+            if (errEl) { errEl.textContent = msg; errEl.classList.remove('d-none'); }
+            return;
+        }
+        if (mappingModalInstance) mappingModalInstance.hide();
+        showAlert('success', id ? 'Đã cập nhật quy tắc ánh xạ.' : 'Đã thêm quy tắc ánh xạ mới.');
+        loadMappings();
+    }
+
+    async function handleNormalizeTest(e) {
+        e.preventDefault();
+        const rawText = (document.getElementById('norm-test-input').value || '').trim();
+        const queueUnverified = !!document.getElementById('norm-test-queue').checked;
+        const box = document.getElementById('norm-test-result');
+        if (!rawText || !box) return;
+
+        const endpoint = queueUnverified ? '/api/address/normalize-and-save' : '/api/address/normalize';
+        const res = await global.apiFetch(endpoint, {
+            method: 'POST',
+            body: { rawText: rawText, queueUnverified: queueUnverified }
+        });
+        const data = await res.json().catch(function () { return null; });
+        const esc = global.opsCommon.escapeHtml;
+        if (!res.ok || !data) {
+            box.innerHTML = '<div class="alert alert-danger py-2 small mb-0">' + esc((data && data.message) || 'Chuẩn hóa thất bại.') + '</div>';
+            box.classList.remove('d-none');
+            return;
+        }
+        const badgeCls = data.status === 'VERIFIED' ? 'le-badge-success'
+            : (data.status === 'SUGGESTED' ? 'le-badge-info' : 'le-badge-warning');
+        const candHtml = Array.isArray(data.candidates) && data.candidates.length > 0
+            ? '<div class="mt-2 small"><span class="fw-semibold">Ứng viên:</span> ' + data.candidates.map(function (c) {
+                return '<span class="le-badge le-badge-neutral me-1">' + esc(c.wardName) + ' (' + esc(c.wardCode) + ' · ' + Number(c.matchScore).toFixed(3) + ')</span>';
+            }).join('') + '</div>'
+            : '';
+        box.innerHTML = '<div class="le-metric-box p-3 small">' +
+            '<div class="d-flex flex-wrap align-items-center gap-2 mb-1">' +
+                '<span class="le-badge ' + badgeCls + '">' + esc(data.status) + '</span>' +
+                '<span class="le-tabular">Điểm: <strong>' + Number(data.matchScore || 0).toFixed(3) + '</strong></span>' +
+                (data.ambiguousSplit ? '<span class="le-badge le-badge-danger">Tách 1-nhiều (chặn auto-verify)</span>' : '') +
+            '</div>' +
+            '<div><span class="text-muted">Chuỗi chuẩn hóa:</span> <code>' + esc(data.normalizedText) + '</code></div>' +
+            '<div><span class="text-muted">Kết quả 2 cấp:</span> ' + esc(data.wardName ? (data.wardName + ', ' + data.provinceName) : 'Chưa xác định tự động') + '</div>' +
+            candHtml +
+        '</div>';
+        box.classList.remove('d-none');
+        if (queueUnverified) refreshQueueCount();
+    }
+
+    async function loadReviewQueue() {
+        const tbody = document.getElementById('queue-table-body');
+        if (!tbody) return;
+        const page = await safeJson('/api/ops/addresses/review-queue?size=50');
+        state.reviewQueue = page && Array.isArray(page.content) ? page.content : [];
+        refreshQueueCount();
+        if (state.reviewQueue.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted">Hàng đợi duyệt tay hiện đang trống.</td></tr>';
+            return;
+        }
+        const esc = global.opsCommon.escapeHtml;
+        tbody.innerHTML = state.reviewQueue.map(function (item) {
+            const legacyInfo = [item.legacyWard, item.legacyDistrict].filter(Boolean).join(', ');
+            const suggested = item.wardName ? (item.wardName + ', ' + item.provinceName) : (legacyInfo || '—');
+            return '<tr>' +
+                '<td><div class="fw-semibold">' + esc(item.rawText) + '</div><div class="small text-muted">' + esc(item.streetDetail || '') + '</div></td>' +
+                '<td class="small">' + esc(suggested) + '</td>' +
+                '<td class="le-tabular">' + (item.matchScore != null ? Number(item.matchScore).toFixed(3) : '0.000') + '</td>' +
+                '<td class="small text-muted">' + esc(global.opsCommon.formatDateTime(item.createdAt)) + '</td>' +
+                '<td class="text-end"><button type="button" class="le-btn le-btn-primary" style="min-height:28px;padding:2px 10px;font-size:12px;" data-verify-queue="' + esc(item.id) + '">Duyệt</button></td>' +
+            '</tr>';
+        }).join('');
+
+        tbody.querySelectorAll('[data-verify-queue]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const found = state.reviewQueue.find(function (q) { return q.id === btn.getAttribute('data-verify-queue'); });
+                if (found) openVerifyQueueModal(found);
+            });
+        });
+    }
+
+    async function openVerifyQueueModal(item) {
+        const errEl = document.getElementById('vq-error');
+        if (errEl) errEl.classList.add('d-none');
+        document.getElementById('vq-address-id').value = item.id;
+        document.getElementById('vq-raw-text').textContent = item.rawText || '—';
+        document.getElementById('vq-street').value = item.streetDetail || '';
+        const provSel = document.getElementById('vq-province');
+        const wardSel = document.getElementById('vq-ward');
+        const defaultProv = item.provinceCode || (state.selectedProvince ? state.selectedProvince.code : '');
+        fillProvinceSelect(provSel, defaultProv);
+        await fillWardSelect(wardSel, defaultProv, item.wardCode || '');
+
+        if (!verifyQueueModalInstance && global.bootstrap) {
+            verifyQueueModalInstance = new global.bootstrap.Modal(document.getElementById('verifyQueueModal'));
+        }
+        if (verifyQueueModalInstance) verifyQueueModalInstance.show();
+    }
+
+    async function handleVerifyQueueSubmit(e) {
+        e.preventDefault();
+        const errEl = document.getElementById('vq-error');
+        if (errEl) errEl.classList.add('d-none');
+        const id = document.getElementById('vq-address-id').value;
+        const payload = {
+            provinceCode: document.getElementById('vq-province').value,
+            wardCode: document.getElementById('vq-ward').value,
+            streetDetail: document.getElementById('vq-street').value.trim() || null,
+            createMapping: !!document.getElementById('vq-create-mapping').checked
+        };
+        if (!payload.provinceCode || !payload.wardCode) {
+            if (errEl) { errEl.textContent = 'Vui lòng chọn Tỉnh/Thành và Phường/Xã mới.'; errEl.classList.remove('d-none'); }
+            return;
+        }
+        const res = await global.apiFetch('/api/ops/addresses/review-queue/' + encodeURIComponent(id) + '/verify', {
+            method: 'POST',
+            body: payload
+        });
+        if (!res.ok) {
+            let msg = 'Không thể duyệt địa chỉ.';
+            try { const d = await res.json(); if (d && d.message) msg = d.message; } catch (_) {}
+            if (errEl) { errEl.textContent = msg; errEl.classList.remove('d-none'); }
+            return;
+        }
+        if (verifyQueueModalInstance) verifyQueueModalInstance.hide();
+        showAlert('success', 'Đã xác nhận địa chỉ đạt trạng thái VERIFIED.');
+        loadReviewQueue();
+    }
+
     document.addEventListener('DOMContentLoaded', function () {
         const main = document.getElementById('main-content');
         state.isAdmin = main && main.getAttribute('data-is-admin') === 'true';
+        state.canManageMappings = main && main.getAttribute('data-can-manage-mappings') === 'true';
+
+        document.querySelectorAll('[data-addr-tab]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                switchAddrTab(btn.getAttribute('data-addr-tab'));
+            });
+        });
+
+        const mapSearch = document.getElementById('mapping-search');
+        if (mapSearch) mapSearch.addEventListener('input', loadMappings);
+        const openMapBtn = document.getElementById('btn-open-create-mapping');
+        if (openMapBtn) openMapBtn.addEventListener('click', function () { openMappingModal(null); });
+        const mapProvSel = document.getElementById('map-new-province');
+        if (mapProvSel) mapProvSel.addEventListener('change', function () { fillWardSelect(document.getElementById('map-new-ward'), mapProvSel.value, ''); });
+        const mapForm = document.getElementById('mapping-form');
+        if (mapForm) mapForm.addEventListener('submit', handleMappingSubmit);
+
+        const normForm = document.getElementById('addr-normalize-test-form');
+        if (normForm) normForm.addEventListener('submit', handleNormalizeTest);
+
+        const refreshQueueBtn = document.getElementById('btn-refresh-queue');
+        if (refreshQueueBtn) refreshQueueBtn.addEventListener('click', loadReviewQueue);
+        const vqProvSel = document.getElementById('vq-province');
+        if (vqProvSel) vqProvSel.addEventListener('change', function () { fillWardSelect(document.getElementById('vq-ward'), vqProvSel.value, ''); });
+        const vqForm = document.getElementById('verify-queue-form');
+        if (vqForm) vqForm.addEventListener('submit', handleVerifyQueueSubmit);
 
         document.querySelectorAll('[data-region]').forEach(function (btn) {
             btn.addEventListener('click', function () {
@@ -1150,5 +1452,6 @@
         if (createUnitForm) createUnitForm.addEventListener('submit', handleCreateAdminUnitSubmit);
 
         loadAddressData(null);
+        refreshQueueCount();
     });
 })(window);
