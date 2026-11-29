@@ -142,14 +142,12 @@ public class OpsPageController {
 
     @GetMapping("/fleet")
     public String fleet(Authentication auth, Model model) {
-        return renderPlaceholder("fleet", "Đội xe & Hoạt động giao nhận",
-                "Theo dõi năng lực đội ngũ Shipper, biển số xe, tải trọng và tối ưu tuyến VRPTW.", auth, model);
+        return renderOpsPage("fleet", "ops/fleet", auth, model);
     }
 
     @GetMapping("/addresses")
     public String addresses(Authentication auth, Model model) {
-        return renderPlaceholder("addresses", "Danh mục địa chỉ & Khu vực phục vụ",
-                "Tra cứu địa giới hành chính 2 cấp (Tỉnh/Thành - Phường/Xã) và vùng phục vụ Hub.", auth, model);
+        return renderOpsPage("addresses", "ops/addresses", auth, model);
     }
 
     @GetMapping("/finance")
@@ -159,14 +157,12 @@ public class OpsPageController {
 
     @GetMapping("/reports")
     public String reports(Authentication auth, Model model) {
-        return renderPlaceholder("reports", "Báo cáo & Phân tích chuyên sâu",
-                "Thống kê sản lượng, tỷ lệ giao thành công lần đầu, SLA và hiệu suất từng Hub.", auth, model);
+        return renderOpsPage("reports", "ops/reports", auth, model);
     }
 
     @GetMapping("/settings")
     public String settings(Authentication auth, Model model) {
-        return renderPlaceholder("settings", "Cấu hình hệ thống & Nhật ký Audit",
-                "Quản lý cấu hình vận hành và nhật ký truy cập dữ liệu cá nhân (Luật 91/2025/QH15).", auth, model);
+        return renderOpsPage("settings", "ops/settings", auth, model);
     }
 
     private String renderPlaceholder(

@@ -730,6 +730,33 @@
   text-align: center;
 }
 
+/* Address Province List Selector */
+.le-addr-prov-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--le-radius-md);
+  background: transparent;
+  color: var(--le-on-surface);
+  cursor: pointer;
+  transition: background-color var(--le-ease-state), border-color var(--le-ease-state);
+}
+
+.le-addr-prov-btn:hover {
+  background: var(--le-surface-alt);
+  border-color: var(--le-outline);
+}
+
+.le-addr-prov-btn.is-active {
+  background: var(--le-rose);
+  border-color: var(--le-rose-line);
+  color: var(--le-primary-hover);
+}
+
 /* Print Styles for Shipping Label */
 @media print {
   .le-ops-sidebar,

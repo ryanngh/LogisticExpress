@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='Cấu hình & Nhật ký Audit — UTE Express',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/ops/ops.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div class="le-ops-wrapper">
+        <th:block th:replace="~{ops/fragments/sidebar :: sidebar(${activeNav}, ${currentUsername}, ${currentRoles})}"></th:block>
+
+        <main id="main-content" class="le-ops-main"
+              th:attr="data-username=${currentUsername ?: ''},
+                       data-email=${currentEmail ?: ''},
+                       data-roles=${currentRoles != null ? #strings.listJoin(currentRoles, ',') : ''},
+                       data-is-admin=${currentRoles != null && currentRoles.contains('ADMIN') ? 'true' : 'false'}">
+
+            <!-- Page Header -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+                <div>
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                        <h1 class="le-ops-page-title">Cấu hình hệ thống &amp; Nhật ký Audit</h1>
+                        <span class="le-badge le-badge-teal">Luật 91/2025/QH15</span>
+                    </div>
+                    <p class="le-ops-page-subtitle">
+                        Quản lý hồ sơ bảo mật tài khoản, tham số quy chuẩn vận hành, ma trận phân quyền RBAC và nhật ký kiểm toán truy cập.
+                    </p>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <button type="button" id="btn-refresh-settings" class="le-btn le-btn-tertiary">
+                        <i data-lucide="refresh-cw" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Làm mới</span>
+                    </button>
+                    <button type="button" id="btn-settings-logout" class="le-btn le-btn-tertiary" style="color:var(--le-primary-hover);">
+                        <i data-lucide="log-out" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Đăng xuất phiên</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Feedback Banner -->
+            <div id="settings-alert" class="alert d-none mb-4" role="alert"></div>
+
+            <!-- 3 Underline Tabs -->
+            <div class="le-tabs mb-4" role="tablist" aria-label="Nhóm cấu hình và kiểm toán">
+                <button type="button" role="tab" aria-selected="true" class="le-tab-btn is-active" data-set-tab="panel-account">
+                    Tài khoản &amp; Bảo mật
+                </button>
+                <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-set-tab="panel-system">
+                    Tham số vận hành &amp; RBAC
+                </button>
+                <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-set-tab="panel-audit">
+                    Nhật ký hoạt động (<span id="tab-audit-count">0</span>)
+                </button>
+            </div>
+
+            <!-- ================= TAB 1: ACCOUNT & SECURITY ================= -->
+            <section id="panel-account" role="tabpanel">
+                <div class="row g-4">
+                    <!-- Profile Card -->
+                    <div class="col-12 col-lg-7">
+                        <div class="le-card p-4 h-100">
+                            <div class="d-flex align-items-center gap-3 pb-3 mb-4 border-bottom">
+                                <span class="le-ops-avatar" style="width:52px;height:52px;font-size:18px;" id="set-avatar-initials"
+                                      th:text="${currentUsername != null && !#strings.isEmpty(currentUsername) ? #strings.toUpperCase(#strings.substring(currentUsername, 0, #strings.length(currentUsername) >= 2 ? 2 : 1)) : 'AD'}">AD</span>
+                                <div class="min-w-0 flex-grow-1">
+                                    <div class="d-flex flex-wrap align-items-center gap-2">
+                                        <h2 class="h6 fw-bold mb-0" id="set-display-name" th:text="${currentUsername ?: 'Admin'}">Admin</h2>
+                                        <span class="le-badge le-badge-success" id="set-account-status">ACTIVE</span>
+                                    </div>
+                                    <div class="small text-muted text-truncate" id="set-display-email" th:text="${currentEmail ?: '—'}">—</div>
+                                    <div class="d-flex flex-wrap gap-1 mt-1" id="set-roles-badges"></div>
+                                </div>
+                            </div>
+
+                            <h3 class="h6 fw-bold mb-3">Thông tin cá nhân</h3>
+                            <div id="profile-form-msg" class="alert d-none py-2 small" role="alert"></div>
+
+                            <form id="settings-profile-form" novalidate>
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <label for="set-username" class="form-label small fw-semibold">Tên đăng nhập</label>
+                                        <input type="text" id="set-username" class="form-control font-monospace bg-light" readonly
+                                               th:value="${currentUsername ?: ''}">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label for="set-email" class="form-label small fw-semibold">Email công vụ</label>
+                                        <input type="email" id="set-email" class="form-control bg-light" readonly
+                                               th:value="${currentEmail ?: ''}">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label for="set-fullname" class="form-label small fw-semibold">Họ và tên *</label>
+                                        <input type="text" id="set-fullname" class="form-control" maxlength="150" required
+                                               placeholder="Nhập họ tên đầy đủ">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label for="set-phone" class="form-label small fw-semibold">Số điện thoại *</label>
+                                        <input type="tel" id="set-phone" class="form-control le-tabular" maxlength="15" required
+                                               placeholder="VD: 0901234567">
+                                    </div>
+                                    <div class="col-12">
+                                        <label for="set-avatar-url" class="form-label small fw-semibold">Đường dẫn ảnh đại diện (URL)</label>
+                                        <input type="url" id="set-avatar-url" class="form-control" maxlength="500"
+                                               placeholder="https://...">
+                                    </div>
+                                    <div class="col-12 d-flex justify-content-between align-items-center pt-2">
+                                        <span class="small text-muted" id="set-last-login">Đăng nhập gần nhất: —</span>
+                                        <button type="submit" id="btn-save-profile" class="le-btn le-btn-primary">
+                                            <i data-lucide="save" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                            <span>Lưu hồ sơ</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- Change Password & Session Security -->
+                    <div class="col-12 col-lg-5 d-flex flex-column gap-4">
+                        <div class="le-card le-card-accent-top p-4">
+                            <h2 class="h6 fw-bold mb-1">Đổi mật khẩu đăng nhập</h2>
+                            <p class="small text-muted mb-3">Mật khẩu mới tối thiểu 6 ký tự; nên kết hợp chữ hoa, chữ thường, số và ký tự đặc biệt.</p>
+
+                            <div id="pwd-form-msg" class="alert d-none py-2 small" role="alert"></div>
+
+                            <form id="settings-password-form" novalidate>
+                                <div class="mb-3">
+                                    <label for="pwd-current" class="form-label small fw-semibold">Mật khẩu hiện tại *</label>
+                                    <input type="password" id="pwd-current" class="form-control" autocomplete="current-password" required>
+                                </div>
+                                <div class="mb-2">
+                                    <label for="pwd-new" class="form-label small fw-semibold">Mật khẩu mới *</label>
+                                    <input type="password" id="pwd-new" class="form-control" minlength="6" maxlength="100" autocomplete="new-password" required>
+                                </div>
+                                <div class="mb-3">
+                                    <div class="d-flex justify-content-between small mb-1">
+                                        <span class="text-muted">Độ mạnh mật khẩu</span>
+                                        <span id="pwd-strength-label" class="fw-semibold text-muted">Chưa nhập</span>
+                                    </div>
+                                    <div class="le-progress" style="height:6px;">
+                                        <div id="pwd-strength-bar" class="le-progress-bar" style="width:0%;"></div>
+                                    </div>
+                                </div>
+                                <div class="mb-3">
+                                    <label for="pwd-confirm" class="form-label small fw-semibold">Xác nhận mật khẩu mới *</label>
+                                    <input type="password" id="pwd-confirm" class="form-control" autocomplete="new-password" required>
+                                </div>
+                                <button type="submit" id="btn-change-password" class="le-btn le-btn-primary w-100 justify-content-center">
+                                    <i data-lucide="key-round" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                    <span>Cập nhật mật khẩu</span>
+                                </button>
+                            </form>
+                        </div>
+
+                        <div class="le-card p-4">
+                            <h2 class="h6 fw-bold mb-2">Trạng thái bảo mật phiên</h2>
+                            <div class="d-flex flex-column gap-2 small">
+                                <div class="le-ops-list-item">
+                                    <span class="text-muted">Xác thực phiên</span>
+                                    <span class="le-badge le-badge-success">JWT HttpOnly Cookie</span>
+                                </div>
+                                <div class="le-ops-list-item">
+                                    <span class="text-muted">Chống giả mạo yêu cầu</span>
+                                    <span class="le-badge le-badge-teal">CSRF + Same-Origin</span>
+                                </div>
+                                <div class="le-ops-list-item">
+                                    <span class="text-muted">Tuân thủ dữ liệu cá nhân</span>
+                                    <span class="le-badge le-badge-info">Luật 91/2025/QH15</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ================= TAB 2: SYSTEM PARAMETERS, PREFERENCES & RBAC ================= -->
+            <section id="panel-system" role="tabpanel" class="d-none d-flex flex-column gap-4">
+                <div class="row g-4">
+                    <!-- Operational Constants -->
+                    <div class="col-12 col-lg-6">
+                        <div class="le-card p-4 h-100">
+                            <h2 class="h6 fw-bold mb-1">Quy chuẩn vận hành lõi (System Rules)</h2>
+                            <p class="small text-muted mb-3">Các nguyên tắc nghiệp vụ đang áp dụng trên Pricing Engine và Shipment State Machine.</p>
+
+                            <div class="d-flex flex-column gap-2 small">
+                                <div class="le-ops-list-item">
+                                    <span>Phân vùng địa lý tính cước</span>
+                                    <strong class="font-monospace">INTRA / SAME / INTER</strong>
+                                </div>
+                                <div class="le-ops-list-item">
+                                    <span>Trọng lượng tính cước</span>
+                                    <strong>max(Thực tế, D×R×C / Hệ số)</strong>
+                                </div>
+                                <div class="le-ops-list-item">
+                                    <span>Số lần lấy hàng tối đa trước khi hủy</span>
+                                    <strong class="le-tabular">3 lần thất bại → CANCELLED</strong>
+                                </div>
+                                <div class="le-ops-list-item">
+                                    <span>Chuẩn địa giới hành chính</span>
+                                    <strong>2 cấp (Tỉnh/Thành — Phường/Xã)</strong>
+                                </div>
+                                <div class="le-ops-list-item">
+                                    <span>Ngưỡng cảnh báo quá hạn xử lý</span>
+                                    <strong class="le-tabular">&gt; 48 giờ chưa hoàn tất</strong>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Local Console Preferences -->
+                    <div class="col-12 col-lg-6">
+                        <div class="le-card p-4 h-100">
+                            <h2 class="h6 fw-bold mb-1">Tùy chọn hiển thị &amp; Bảo vệ PII (Máy cục bộ)</h2>
+                            <p class="small text-muted mb-3">Lưu riêng trên trình duyệt của bạn, hỗ trợ che số điện thoại khách hàng khi làm việc nơi công cộng.</p>
+
+                            <div class="d-flex flex-column gap-3">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="pref-mask-pii">
+                                    <label class="form-check-label small fw-semibold" for="pref-mask-pii">
+                                        Che một phần SĐT &amp; email trong bảng Nhật ký Audit (PII Masking)
+                                    </label>
+                                    <div class="form-text mt-0">Hiển thị dạng <code>090***4567</code> theo khuyến nghị Luật 91/2025/QH15.</div>
+                                </div>
+
+                                <div class="row g-2 align-items-center">
+                                    <div class="col-7">
+                                        <label for="pref-page-size" class="form-label small fw-semibold mb-0">Số dòng mặc định mỗi trang</label>
+                                    </div>
+                                    <div class="col-5">
+                                        <select id="pref-page-size" class="form-select form-select-sm">
+                                            <option value="20">20 dòng / trang</option>
+                                            <option value="50">50 dòng / trang</option>
+                                            <option value="100">100 dòng / trang</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="d-flex justify-content-end pt-2">
+                                    <button type="button" id="btn-save-prefs" class="le-btn le-btn-primary" style="min-height:36px;padding:6px 14px;">
+                                        Lưu tùy chọn hiển thị
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- RBAC Matrix -->
+                <div class="le-card">
+                    <div class="p-3 p-lg-4 border-bottom">
+                        <h2 class="h6 fw-bold mb-0">Ma trận phân quyền nội bộ (RBAC Matrix)</h2>
+                        <div class="small text-muted">Đối chiếu quyền truy cập của 6 vai trò vận hành (Ops) theo cấu hình Spring Security.</div>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table le-table text-center">
+                            <thead>
+                                <tr>
+                                    <th class="text-start">Phân hệ / Chức năng</th>
+                                    <th>ADMIN</th>
+                                    <th>DISPATCHER</th>
+                                    <th>HUB_STAFF</th>
+                                    <th>MANAGER</th>
+                                    <th>ACCOUNTANT</th>
+                                    <th>CSKH</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td class="text-start fw-semibold">Dashboard &amp; Báo cáo tổng quan</td>
+                                    <td><span class="le-badge le-badge-success">Toàn quyền</span></td>
+                                    <td><span class="le-badge le-badge-info">Xem</span></td>
+                                    <td><span class="le-badge le-badge-info">Xem</span></td>
+                                    <td><span class="le-badge le-badge-info">Xem</span></td>
+                                    <td><span class="le-badge le-badge-info">Xem</span></td>
+                                    <td><span class="le-badge le-badge-info">Xem</span></td>
+                                </tr>
+                                <tr>
+                                    <td class="text-start fw-semibold">Điều phối Shipper &amp; Gán lấy hàng</td>
+                                    <td><span class="le-badge le-badge-success">Toàn quyền</span></td>
+                                    <td><span class="le-badge le-badge-success">Thực thi</span></td>
+                                    <td><span class="le-badge le-badge-neutral">—</span></td>
+                                    <td><span class="le-badge le-badge-info">Xem</span></td>
+                                    <td><span class="le-badge le-badge-neutral">—</span></td>
+                                    <td><span class="le-badge le-badge-info">Xem</span></td>
+                                </tr>
+                                <tr>
+                                    <td class="text-start fw-semibold">Tiếp nhận Hub gốc &amp; Cân đo lại (Reweigh)</td>
+                                    <td><span class="le-badge le-badge-success">Toàn quyền</span></td>
+                                    <td><span class="le-badge le-badge-neutral">—</span></td>
+                                    <td><span class="le-badge le-badge-success">Thực thi</span></td>
+                                    <td><span class="le-badge le-badge-info">Xem</span></td>
+                                    <td><span class="le-badge le-badge-neutral">—</span></td>
+                                    <td><span class="le-badge le-badge-neutral">—</span></td>
+                                </tr>
+                                <tr>
+                                    <td class="text-start fw-semibold">Quản lý Mạng lưới Hub &amp; Phân vùng Phường/Xã</td>
+                                    <td><span class="le-badge le-badge-success">CRUD</span></td>
+                                    <td><span class="le-badge le-badge-info">Xem</span></td>
+                                    <td><span class="le-badge le-badge-info">Xem</span></td>
+                                    <td><span class="le-badge le-badge-info">Xem</span></td>
+                                    <td><span class="le-badge le-badge-info">Xem</span></td>
+                                    <td><span class="le-badge le-badge-info">Xem</span></td>
+                                </tr>
+                                <tr>
+                                    <td class="text-start fw-semibold">Quản lý Nhân sự &amp; Hồ sơ Đội xe</td>
+                                    <td><span class="le-badge le-badge-success">CRUD</span></td>
+                                    <td><span class="le-badge le-badge-warning">Cấu hình xe</span></td>
+                                    <td><span class="le-badge le-badge-neutral">—</span></td>
+                                    <td><span class="le-badge le-badge-neutral">—</span></td>
+                                    <td><span class="le-badge le-badge-neutral">—</span></td>
+                                    <td><span class="le-badge le-badge-neutral">—</span></td>
+                                </tr>
+                                <tr>
+                                    <td class="text-start fw-semibold">Biểu phí (Rate Cards) &amp; Gói dịch vụ</td>
+                                    <td><span class="le-badge le-badge-success">Ban hành</span></td>
+                                    <td><span class="le-badge le-badge-neutral">—</span></td>
+                                    <td><span class="le-badge le-badge-neutral">—</span></td>
+                                    <td><span class="le-badge le-badge-info">Xem</span></td>
+                                    <td><span class="le-badge le-badge-info">COD</span></td>
+                                    <td><span class="le-badge le-badge-neutral">—</span></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ================= TAB 3: OPERATIONAL AUDIT LOG ================= -->
+            <section id="panel-audit" role="tabpanel" class="d-none">
+                <div class="le-card">
+                    <div class="p-3 p-lg-4 border-bottom">
+                        <div class="row g-2 align-items-center">
+                            <div class="col-12 col-md-5">
+                                <div class="input-group">
+                                    <span class="input-group-text bg-white border-end-0 text-muted">
+                                        <i data-lucide="search" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                    </span>
+                                    <input type="text" id="audit-search" class="form-control border-start-0 ps-0"
+                                           placeholder="Tìm theo mã vận đơn, tài khoản, mã Hub, hành động..." style="font-size:13px;">
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-4">
+                                <select id="audit-category-filter" class="form-select" style="font-size:13px;" aria-label="Lọc nhóm nhật ký">
+                                    <option value="">Tất cả nhóm sự kiện</option>
+                                    <option value="SHIPMENT">Vận đơn &amp; Giao nhận</option>
+                                    <option value="USER">Nhân sự &amp; Đăng nhập</option>
+                                    <option value="HUB">Mạng lưới Hub</option>
+                                </select>
+                            </div>
+                            <div class="col-6 col-md-3 text-end">
+                                <button type="button" id="btn-export-audit-csv" class="le-btn le-btn-tertiary" style="min-height:36px;padding:6px 12px;">
+                                    <i data-lucide="download" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                    <span>Xuất CSV Nhật ký</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table le-table">
+                            <thead>
+                                <tr>
+                                    <th>Thời gian</th>
+                                    <th>Phân hệ</th>
+                                    <th>Hành động</th>
+                                    <th>Đối tượng</th>
+                                    <th>Chi tiết / Dữ liệu liên quan</th>
+                                    <th>Mức độ</th>
+                                </tr>
+                            </thead>
+                            <tbody id="audit-table-body">
+                                <tr>
+                                    <td colspan="6" class="text-center py-4 text-muted">Đang tổng hợp nhật ký hoạt động...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+        </main>
+    </div>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script th:src="@{/js/ops/ops-common.js}"></script>
+    <script th:src="@{/js/ops/settings.js}"></script>
+</th:block>
+</html>

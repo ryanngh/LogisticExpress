@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='Danh mục địa chỉ & Khu vực phục vụ — UTE Express',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/ops/ops.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div class="le-ops-wrapper">
+        <th:block th:replace="~{ops/fragments/sidebar :: sidebar(${activeNav}, ${currentUsername}, ${currentRoles})}"></th:block>
+
+        <main id="main-content" class="le-ops-main"
+              th:attr="data-is-admin=${currentRoles != null && currentRoles.contains('ADMIN') ? 'true' : 'false'}">
+
+            <!-- Page Header -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+                <div>
+                    <h1 class="le-ops-page-title">Danh mục địa chỉ &amp; Khu vực phục vụ</h1>
+                    <p class="le-ops-page-subtitle">
+                        Tra cứu chuẩn địa giới hành chính 2 cấp (Tỉnh/Thành phố — Phường/Xã), tọa độ tâm và trạng thái phân vùng Hub.
+                    </p>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <button type="button" id="btn-refresh-addr" class="le-btn le-btn-tertiary">
+                        <i data-lucide="refresh-cw" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Làm mới</span>
+                    </button>
+                    <button type="button" id="btn-export-wards-csv" class="le-btn le-btn-tertiary">
+                        <i data-lucide="file-spreadsheet" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Xuất CSV Phường/Xã</span>
+                    </button>
+                    <a th:href="@{/ops/hubs}" class="le-btn le-btn-primary text-decoration-none">
+                        <i data-lucide="warehouse" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Mạng lưới Hub</span>
+                    </a>
+                </div>
+            </div>
+
+            <!-- Alert Banner -->
+            <div id="addr-alert" class="alert d-none mb-4" role="alert"></div>
+
+            <!-- 4 KPI Cards -->
+            <section aria-label="Tổng quan địa giới và độ phủ Hub" class="row g-3 mb-4">
+                <div class="col-6 col-xl-3">
+                    <div class="le-kpi-card">
+                        <div class="d-flex align-items-center justify-content-between gap-2">
+                            <span class="le-kpi-label">Tỉnh / Thành phố</span>
+                            <span class="le-badge le-badge-info">2 cấp</span>
+                        </div>
+                        <div class="le-kpi-value le-tabular" id="addr-kpi-provinces">--</div>
+                        <div class="le-kpi-sub" id="addr-kpi-regions-sub">Bắc: -- · Trung: -- · Nam: --</div>
+                    </div>
+                </div>
+
+                <div class="col-6 col-xl-3">
+                    <div class="le-kpi-card">
+                        <div class="d-flex align-items-center justify-content-between gap-2">
+                            <span class="le-kpi-label">Phường / Xã (Tỉnh chọn)</span>
+                            <span class="le-badge le-badge-neutral" id="addr-kpi-prov-code">--</span>
+                        </div>
+                        <div class="le-kpi-value le-tabular" id="addr-kpi-wards">--</div>
+                        <div class="le-kpi-sub text-truncate" id="addr-kpi-prov-name">Chưa chọn Tỉnh/Thành</div>
+                    </div>
+                </div>
+
+                <div class="col-6 col-xl-3">
+                    <div class="le-kpi-card">
+                        <div class="d-flex align-items-center justify-content-between gap-2">
+                            <span class="le-kpi-label">Độ phủ Hub (Tỉnh chọn)</span>
+                            <span class="le-badge le-badge-success">Coverage</span>
+                        </div>
+                        <div class="le-kpi-value le-tabular" style="color:var(--le-on-success-container);" id="addr-kpi-coverage">--</div>
+                        <div class="le-kpi-sub" id="addr-kpi-coverage-sub">Đã gán: -- / -- Phường/Xã</div>
+                    </div>
+                </div>
+
+                <div class="col-6 col-xl-3">
+                    <div class="le-kpi-card">
+                        <div class="d-flex align-items-center justify-content-between gap-2">
+                            <span class="le-kpi-label">Phường/Xã phủ toàn mạng</span>
+                            <span class="le-badge le-badge-teal" id="addr-kpi-hub-count">-- Hub</span>
+                        </div>
+                        <div class="le-kpi-value le-tabular" id="addr-kpi-global-wards">--</div>
+                        <div class="le-kpi-sub">Tổng vùng đang được Hub phục vụ</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Master-Detail Layout: Provinces (Left) + Wards (Right) -->
+            <div class="row g-4">
+                <!-- Left Column: Provinces -->
+                <div class="col-12 col-lg-4">
+                    <div class="le-card d-flex flex-column" style="max-height:720px;">
+                        <div class="p-3 border-bottom">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <h2 class="h6 fw-bold mb-0">Tỉnh / Thành phố</h2>
+                                <span class="small text-muted le-tabular" id="prov-list-count">0</span>
+                            </div>
+                            <div class="input-group input-group-sm mb-2">
+                                <span class="input-group-text bg-white border-end-0 text-muted">
+                                    <i data-lucide="search" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                </span>
+                                <input type="text" id="prov-search" class="form-control border-start-0 ps-0"
+                                       placeholder="Tìm Tỉnh / Thành phố hoặc mã...">
+                            </div>
+                            <div class="le-status-pills" role="group" aria-label="Lọc theo miền">
+                                <button type="button" class="le-pill-btn is-active" data-region="">Tất cả</button>
+                                <button type="button" class="le-pill-btn" data-region="NORTH">Miền Bắc</button>
+                                <button type="button" class="le-pill-btn" data-region="CENTRAL">Miền Trung</button>
+                                <button type="button" class="le-pill-btn" data-region="SOUTH">Miền Nam</button>
+                            </div>
+                        </div>
+
+                        <div id="province-list" class="overflow-y-auto flex-grow-1 p-2 d-flex flex-column gap-1">
+                            <div class="p-3">
+                                <div class="le-skeleton mb-2" style="height:36px;width:100%;"></div>
+                                <div class="le-skeleton mb-2" style="height:36px;width:95%;"></div>
+                                <div class="le-skeleton" style="height:36px;width:90%;"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right Column: Wards & Hub Coverage -->
+                <div class="col-12 col-lg-8">
+                    <div class="le-card">
+                        <div class="p-3 p-lg-4 border-bottom">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                <div>
+                                    <h2 class="h6 fw-bold mb-0" id="ward-panel-title">Danh sách Phường / Xã</h2>
+                                    <div class="small text-muted" id="ward-panel-subtitle">Chọn một Tỉnh/Thành ở cột bên trái để xem chi tiết địa bàn.</div>
+                                </div>
+                                <div class="d-flex align-items-center gap-2"
+                                     th:if="${currentRoles != null && currentRoles.contains('ADMIN')}">
+                                    <button type="button" id="btn-bulk-assign-hub" class="le-btn le-btn-primary d-none"
+                                            style="min-height:34px;padding:5px 12px;font-size:12px;">
+                                        <i data-lucide="map-pin-plus" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                        <span>Gán <span id="selected-ward-count">0</span> phường vào Hub</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Coverage Progress Bar -->
+                            <div class="mb-3">
+                                <div class="d-flex justify-content-between small mb-1">
+                                    <span class="text-muted">Tỷ lệ Phường/Xã đã có Hub phụ trách</span>
+                                    <span class="fw-semibold le-tabular" id="ward-coverage-bar-label">0%</span>
+                                </div>
+                                <div class="le-progress" style="height:8px;">
+                                    <div id="ward-coverage-bar" class="le-progress-bar" style="width:0%;"></div>
+                                </div>
+                            </div>
+
+                            <!-- Ward Filters -->
+                            <div class="row g-2 align-items-center">
+                                <div class="col-12 col-md-5">
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-white border-end-0 text-muted">
+                                            <i data-lucide="search" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                        </span>
+                                        <input type="text" id="ward-search" class="form-control border-start-0 ps-0"
+                                               placeholder="Tìm tên hoặc mã Phường / Xã..." style="font-size:13px;">
+                                    </div>
+                                </div>
+                                <div class="col-6 col-md-3">
+                                    <select id="ward-coverage-filter" class="form-select" style="font-size:13px;" aria-label="Lọc trạng thái phủ Hub">
+                                        <option value="">Tất cả trạng thái</option>
+                                        <option value="ASSIGNED">Đã gán Hub</option>
+                                        <option value="UNASSIGNED">Chưa có Hub</option>
+                                    </select>
+                                </div>
+                                <div class="col-6 col-md-4">
+                                    <select id="ward-hub-filter" class="form-select" style="font-size:13px;" aria-label="Lọc theo Hub phụ trách">
+                                        <option value="">Tất cả Hub phụ trách</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="table-responsive" style="max-height:520px;overflow-y:auto;">
+                            <table class="table le-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width:36px;" th:if="${currentRoles != null && currentRoles.contains('ADMIN')}">
+                                            <input type="checkbox" id="chk-select-all-wards" class="form-check-input" aria-label="Chọn tất cả phường xã">
+                                        </th>
+                                        <th>Mã</th>
+                                        <th>Phường / Xã</th>
+                                        <th>Hub phụ trách</th>
+                                        <th>Tọa độ tâm (Lat, Lng)</th>
+                                        <th class="text-end">Thao tác</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="ward-table-body">
+                                    <tr>
+                                        <td colspan="6" class="text-center py-5 text-muted">Đang tải dữ liệu địa chỉ...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </main>
+    </div>
+
+    <!-- Modal: Assign Selected Wards to Hub (ADMIN) -->
+    <div class="modal fade" id="assignWardHubModal" tabindex="-1" aria-labelledby="assignWardHubModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="assign-ward-hub-form" novalidate>
+                    <div class="modal-header">
+                        <div>
+                            <h2 class="modal-title h5 fw-bold" id="assignWardHubModalTitle">Phân vùng Phường/Xã cho Hub</h2>
+                            <div class="small text-muted" id="awh-subtitle">Gán các Phường/Xã đã chọn vào Hub phụ trách.</div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div id="awh-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
+
+                        <div class="mb-3">
+                            <label for="awh-hub-id" class="form-label small fw-semibold">Chọn Hub tiếp nhận vùng phục vụ *</label>
+                            <select id="awh-hub-id" class="form-select" required>
+                                <option value="">-- Chọn Hub --</option>
+                            </select>
+                            <div class="form-text">Hệ thống sẽ giữ nguyên các phường/xã hiện có của Hub và bổ sung thêm các phường vừa chọn.</div>
+                        </div>
+
+                        <div class="le-metric-box p-3 small">
+                            <div class="fw-semibold mb-1">Danh sách Phường/Xã sẽ được gán (<span id="awh-count">0</span>):</div>
+                            <div id="awh-preview-list" class="text-muted" style="max-height:130px;overflow-y:auto;"></div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
+                        <button type="submit" id="btn-confirm-assign-wards" class="le-btn le-btn-primary">Lưu phân vùng</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script th:src="@{/js/ops/ops-common.js}"></script>
+    <script th:src="@{/js/ops/addresses.js}"></script>
+</th:block>
+</html>
