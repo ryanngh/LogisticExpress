@@ -31,5 +31,19 @@ public record CreateRateCardRequest(
         @DecimalMin(value = "0.0", message = "Step price must be >= 0")
         BigDecimal stepPrice,
 
-        BigDecimal returnFeeRatio
-) {}
+        BigDecimal returnFeeRatio,
+
+        Boolean isActive
+) {
+    public CreateRateCardRequest(
+            UUID serviceTypeId,
+            ZoneType zoneType,
+            Integer baseWeightGram,
+            BigDecimal basePrice,
+            Integer stepWeightGram,
+            BigDecimal stepPrice,
+            BigDecimal returnFeeRatio
+    ) {
+        this(serviceTypeId, zoneType, baseWeightGram, basePrice, stepWeightGram, stepPrice, returnFeeRatio, true);
+    }
+}
