@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          'UTE EXPRESS — Tra cứu & Theo dõi vận đơn',
+          ~{::extraCss},
+          ~{::content},
+          ~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/landing/landing.css}">
+    <link rel="stylesheet" th:href="@{/css/public/public.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div th:replace="~{landing/fragments/header :: header(${isAuthenticated}, ${currentUsername}, ${dashboardUrl})}"></div>
+
+    <main id="main-content" class="le-public-main" th:attr="data-initial-code=${initialCode}">
+        <!-- Search Hero Banner -->
+        <section id="theo-doi-van-don" aria-labelledby="track-heading" class="le-public-hero">
+            <div class="le-container">
+                <div style="max-width:46rem;">
+                    <h1 id="track-heading" class="le-public-heading">Tra cứu &amp; Theo dõi vận đơn</h1>
+                    <p class="le-public-subtitle">
+                        Nhập mã vận đơn để kiểm tra hành trình giao nhận theo thời gian thực, trạng thái trung chuyển qua Hub và thông tin kiện hàng.
+                    </p>
+                </div>
+
+                <form id="track-form" class="mt-4 d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2" style="max-width:46rem;" novalidate>
+                    <div class="le-track-search-wrap">
+                        <i data-lucide="search" class="le-track-search-icon" style="width:17px;height:17px;" aria-hidden="true"></i>
+                        <label for="tracking-code" class="visually-hidden">Mã vận đơn</label>
+                        <input id="tracking-code" type="text"
+                               th:value="${initialCode}"
+                               placeholder="Nhập mã vận đơn (VD: LE261125A8F92C)"
+                               autocomplete="off"
+                               class="le-track-input">
+                    </div>
+                    <button type="submit" id="track-submit-btn" class="le-btn le-btn-primary" style="padding:0.75rem 1.35rem;">
+                        <i data-lucide="radar" style="width:16px;height:16px;" aria-hidden="true"></i>
+                        <span>Tra cứu vận đơn</span>
+                    </button>
+                </form>
+
+                <div class="mt-3 d-flex flex-wrap align-items-center gap-2">
+                    <span style="font-size:0.8rem;color:var(--le-muted);">Hoặc:</span>
+                    <a th:href="@{/track/quote}" class="le-sample-chip text-decoration-none d-inline-flex align-items-center gap-1">
+                        <i data-lucide="calculator" style="width:13px;height:13px;" aria-hidden="true"></i>
+                        <span>Ước tính cước phí vận chuyển</span>
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        <!-- Result Container -->
+        <section aria-label="Kết quả tra cứu vận đơn" class="le-public-section">
+            <div class="le-container">
+
+                <!-- State 0: Initial Empty Guide -->
+                <div id="track-state-empty" class="le-public-card text-center py-5">
+                    <div class="mx-auto mb-3 d-grid" style="width:56px;height:56px;place-items:center;border-radius:14px;background:var(--le-rose);color:var(--le-primary);">
+                        <i data-lucide="package-search" style="width:28px;height:28px;" aria-hidden="true"></i>
+                    </div>
+                    <h2 class="fw-bold" style="font-size:1.2rem;color:var(--le-on-surface);">Sẵn sàng tra cứu hành trình đơn hàng</h2>
+                    <p class="mx-auto mt-2 mb-0" style="max-width:34rem;font-size:0.9rem;color:var(--le-ink-body);">
+                        Nhập mã vận đơn do Shop hoặc UTE Express cung cấp vào ô tìm kiếm phía trên. Mọi thông tin cá nhân người nhận được che giấu bảo mật theo tiêu chuẩn bảo vệ dữ liệu.
+                    </p>
+                </div>
+
+                <!-- State 1: Skeleton Loading -->
+                <div id="track-state-loading" class="d-none">
+                    <div class="le-public-card le-public-card-accent mb-4">
+                        <div class="d-flex flex-wrap justify-content-between gap-3 pb-4 border-bottom">
+                            <div>
+                                <div class="le-skeleton-line mb-2" style="width:180px;height:16px;"></div>
+                                <div class="le-skeleton-line" style="width:240px;height:28px;"></div>
+                            </div>
+                            <div>
+                                <div class="le-skeleton-line mb-2" style="width:120px;height:14px;"></div>
+                                <div class="le-skeleton-line" style="width:170px;height:22px;"></div>
+                            </div>
+                        </div>
+                        <div class="le-stepper mt-4">
+                            <div class="d-flex gap-3 align-items-center"><div class="le-skeleton-line rounded-circle" style="width:36px;height:36px;"></div><div style="flex:1;"><div class="le-skeleton-line mb-2" style="width:90px;height:14px;"></div><div class="le-skeleton-line" style="width:70px;height:12px;"></div></div></div>
+                            <div class="d-flex gap-3 align-items-center"><div class="le-skeleton-line rounded-circle" style="width:36px;height:36px;"></div><div style="flex:1;"><div class="le-skeleton-line mb-2" style="width:90px;height:14px;"></div><div class="le-skeleton-line" style="width:70px;height:12px;"></div></div></div>
+                            <div class="d-flex gap-3 align-items-center"><div class="le-skeleton-line rounded-circle" style="width:36px;height:36px;"></div><div style="flex:1;"><div class="le-skeleton-line mb-2" style="width:110px;height:14px;"></div><div class="le-skeleton-line" style="width:70px;height:12px;"></div></div></div>
+                            <div class="d-flex gap-3 align-items-center"><div class="le-skeleton-line rounded-circle" style="width:36px;height:36px;"></div><div style="flex:1;"><div class="le-skeleton-line mb-2" style="width:100px;height:14px;"></div><div class="le-skeleton-line" style="width:70px;height:12px;"></div></div></div>
+                        </div>
+                    </div>
+                    <div class="row g-4">
+                        <div class="col-lg-7">
+                            <div class="le-public-card">
+                                <div class="le-skeleton-line mb-3" style="width:220px;height:22px;"></div>
+                                <div class="le-skeleton-line mb-3" style="width:100%;height:52px;"></div>
+                                <div class="le-skeleton-line mb-3" style="width:92%;height:52px;"></div>
+                                <div class="le-skeleton-line" style="width:86%;height:52px;"></div>
+                            </div>
+                        </div>
+                        <div class="col-lg-5">
+                            <div class="le-public-card">
+                                <div class="le-skeleton-line mb-3" style="width:180px;height:22px;"></div>
+                                <div class="le-skeleton-line mb-3" style="width:100%;height:38px;"></div>
+                                <div class="le-skeleton-line mb-3" style="width:100%;height:26px;"></div>
+                                <div class="le-skeleton-line" style="width:100%;height:26px;"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- State 2: Not Found -->
+                <div id="track-state-notfound" class="le-public-card text-center py-5 d-none">
+                    <div class="mx-auto mb-3 d-grid" style="width:58px;height:58px;place-items:center;border-radius:14px;background:var(--le-rose);color:var(--le-primary);">
+                        <i data-lucide="search-x" style="width:28px;height:28px;" aria-hidden="true"></i>
+                    </div>
+                    <h2 class="fw-bold" style="font-size:1.25rem;color:var(--le-on-surface);">Không tìm thấy vận đơn</h2>
+                    <p id="track-notfound-msg" class="mx-auto mt-2 mb-4" style="max-width:34rem;font-size:0.9rem;color:var(--le-ink-body);">
+                        Mã vận đơn không tồn tại trên hệ thống hoặc đã bị nhập sai ký tự. Vui lòng kiểm tra lại mã từ tin nhắn xác nhận đơn hàng.
+                    </p>
+                    <button type="button" id="track-retry-btn" class="le-btn le-btn-secondary">
+                        <i data-lucide="rotate-ccw" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Nhập lại mã khác</span>
+                    </button>
+                </div>
+
+                <!-- State 3: Found Result -->
+                <div id="track-state-result" class="d-none">
+                    <!-- Delivered Banner (only shown when DELIVERED) -->
+                    <div id="track-delivered-banner" class="le-delivered-banner mb-4 d-none">
+                        <i data-lucide="check-circle-2" style="width:26px;height:26px;flex-shrink:0;" aria-hidden="true"></i>
+                        <div>
+                            <div class="fw-bold" style="font-size:0.95rem;">Kiện hàng đã được giao thành công!</div>
+                            <div id="track-delivered-time" style="font-size:0.825rem;">Hoàn tất bàn giao tới người nhận.</div>
+                        </div>
+                    </div>
+
+                    <!-- Top Status & 4-Step Progress Card -->
+                    <div id="track-summary-card" class="le-public-card le-public-card-accent mb-4">
+                        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 pb-4 border-bottom">
+                            <div>
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <span class="fw-semibold text-uppercase" style="font-size:0.72rem;letter-spacing:0.06em;color:var(--le-muted);">Mã vận đơn</span>
+                                    <span id="res-service" class="le-status-pill is-neutral">Tiêu chuẩn</span>
+                                    <span id="res-status-pill" class="le-status-pill is-primary">Đang xử lý</span>
+                                </div>
+                                <div class="d-flex align-items-center gap-2 mt-2">
+                                    <p id="res-code" class="mb-0 fw-bold" style="font-size:1.45rem;font-variant-numeric:tabular-nums;color:var(--le-on-surface);">—</p>
+                                    <button type="button" id="copy-code-btn" class="btn btn-sm btn-light border" title="Sao chép mã vận đơn">
+                                        <i data-lucide="copy" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="text-md-end">
+                                <div style="font-size:0.8rem;color:var(--le-muted);">Ngày khởi tạo đơn</div>
+                                <div id="res-created" class="fw-bold mt-1" style="font-size:1rem;font-variant-numeric:tabular-nums;color:var(--le-wine);">—</div>
+                            </div>
+                        </div>
+
+                        <!-- 4-Step Stepper -->
+                        <div id="track-stepper" class="le-stepper mt-4">
+                            <div class="le-step-item" data-step="1">
+                                <span class="le-step-circle"><i data-lucide="file-check-2" style="width:16px;height:16px;" aria-hidden="true"></i></span>
+                                <div>
+                                    <p class="le-step-title">Đã tạo đơn</p>
+                                    <p class="le-step-sub">Tiếp nhận yêu cầu gửi</p>
+                                </div>
+                            </div>
+                            <div class="le-step-item" data-step="2">
+                                <span class="le-step-circle"><i data-lucide="package-check" style="width:16px;height:16px;" aria-hidden="true"></i></span>
+                                <div>
+                                    <p class="le-step-title">Đã lấy hàng</p>
+                                    <p class="le-step-sub">Shipper nhận kiện từ Shop</p>
+                                </div>
+                            </div>
+                            <div class="le-step-item" data-step="3">
+                                <span class="le-step-circle"><i data-lucide="warehouse" style="width:16px;height:16px;" aria-hidden="true"></i></span>
+                                <div>
+                                    <p class="le-step-title">Trung chuyển Hub</p>
+                                    <p class="le-step-sub">Phân loại &amp; điều tuyến</p>
+                                </div>
+                            </div>
+                            <div class="le-step-item" data-step="4">
+                                <span class="le-step-circle"><i data-lucide="truck" style="width:16px;height:16px;" aria-hidden="true"></i></span>
+                                <div>
+                                    <p id="res-step4-label" class="le-step-title">Giao hàng</p>
+                                    <p id="res-step4-sub" class="le-step-sub">Giao chặng cuối</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Two-Column Detail: Timeline + Package Info -->
+                    <div class="row g-4 align-items-start">
+                        <div class="col-lg-7">
+                            <div class="le-public-card">
+                                <h2 class="fw-bold mb-1" style="font-size:1.15rem;color:var(--le-on-surface);">Hành trình vận đơn chi tiết</h2>
+                                <p class="mb-0" style="font-size:0.825rem;color:var(--le-muted);">Cập nhật theo thời gian thực từ hệ thống Hub &amp; Shipper</p>
+                                <ol id="timeline-list" class="le-track-timeline"></ol>
+                            </div>
+                        </div>
+
+                        <div class="col-lg-5 d-flex flex-column gap-4">
+                            <div class="le-public-card">
+                                <h2 class="fw-bold mb-3" style="font-size:1.15rem;color:var(--le-on-surface);">Thông tin kiện hàng</h2>
+                                <div class="le-info-highlight mb-3">
+                                    <span style="font-size:0.82rem;color:var(--le-ink-body);">Tuyến vận chuyển</span>
+                                    <strong id="res-route" style="font-size:0.85rem;color:var(--le-wine);">—</strong>
+                                </div>
+                                <div class="le-info-row">
+                                    <span style="color:var(--le-ink-body);">Khu vực gửi</span>
+                                    <strong id="res-origin" style="color:var(--le-on-surface);text-align:right;">—</strong>
+                                </div>
+                                <div class="le-info-row">
+                                    <span style="color:var(--le-ink-body);">Khu vực nhận</span>
+                                    <strong id="res-dest" style="color:var(--le-on-surface);text-align:right;">—</strong>
+                                </div>
+                                <div class="le-info-row">
+                                    <span style="color:var(--le-ink-body);">Người nhận (đã che bảo mật)</span>
+                                    <strong id="res-recipient" style="color:var(--le-on-surface);">—</strong>
+                                </div>
+                                <div class="le-info-row">
+                                    <span style="color:var(--le-ink-body);">Số điện thoại</span>
+                                    <strong id="res-phone" style="font-variant-numeric:tabular-nums;color:var(--le-on-surface);">—</strong>
+                                </div>
+                                <div class="le-info-row">
+                                    <span style="color:var(--le-ink-body);">Trọng lượng tính cước</span>
+                                    <strong id="res-weight" style="font-variant-numeric:tabular-nums;color:var(--le-on-surface);">—</strong>
+                                </div>
+                                <div class="le-info-row le-info-row-total">
+                                    <span class="fw-semibold" style="color:var(--le-on-surface);">Tiền thu hộ COD</span>
+                                    <strong id="res-cod" style="font-size:1.15rem;font-variant-numeric:tabular-nums;color:var(--le-primary);">0 đ</strong>
+                                </div>
+                            </div>
+
+                            <div class="le-rose-callout">
+                                <div class="d-flex align-items-start gap-3">
+                                    <span class="d-grid flex-shrink-0" style="width:40px;height:40px;place-items:center;border-radius:10px;background:var(--le-primary);color:#fff;">
+                                        <i data-lucide="shield-check" style="width:20px;height:20px;" aria-hidden="true"></i>
+                                    </span>
+                                    <div>
+                                        <h3 class="fw-bold mb-1" style="font-size:0.95rem;color:var(--le-wine);">Bảo vệ dữ liệu cá nhân</h3>
+                                        <p class="mb-0" style="font-size:0.825rem;color:var(--le-ink-body);">
+                                            Họ tên, số điện thoại và địa chỉ chi tiết của người nhận được tự động che giấu trên trang tra cứu công khai.
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+    </main>
+
+    <div th:replace="~{landing/fragments/footer :: footer}"></div>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script th:src="@{/js/landing/landing.js}"></script>
+    <script th:src="@{/js/public/track.js}"></script>
+</th:block>
+</html>

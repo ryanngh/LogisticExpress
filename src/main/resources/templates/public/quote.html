@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          'UTE EXPRESS — Ước tính cước phí vận chuyển',
+          ~{::extraCss},
+          ~{::content},
+          ~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/landing/landing.css}">
+    <link rel="stylesheet" th:href="@{/css/public/public.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div th:replace="~{landing/fragments/header :: header(${isAuthenticated}, ${currentUsername}, ${dashboardUrl})}"></div>
+
+    <main id="main-content" class="le-public-main">
+        <section id="uoc-tinh-cuoc-phi" aria-labelledby="quote-heading" class="le-public-section">
+            <div class="le-container">
+                <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-end gap-3 mb-4">
+                    <div style="max-width:40rem;">
+                        <h1 id="quote-heading" class="le-public-heading">Ước tính cước phí vận chuyển nhanh</h1>
+                        <p class="le-public-subtitle mb-0">
+                            Nhập địa chỉ gửi/nhận, trọng lượng và kích thước kiện hàng để xem chi phí dự kiến theo biểu phí hiện hành.
+                        </p>
+                    </div>
+                    <a th:href="@{/track}" class="le-btn le-btn-secondary align-self-start">
+                        <i data-lucide="search" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Tra cứu vận đơn</span>
+                    </a>
+                </div>
+
+                <div class="row g-4 align-items-start">
+                    <!-- Left: Quote Input Form -->
+                    <div class="col-lg-7">
+                        <form id="quote-form" class="le-public-card" aria-label="Thông tin báo giá" novalidate>
+                            <div class="row g-3">
+                                <!-- Section 1: Route -->
+                                <div class="col-12">
+                                    <div class="le-form-section-title">
+                                        <i data-lucide="map-pin" style="width:16px;height:16px;color:var(--le-primary);" aria-hidden="true"></i>
+                                        <span>Hành trình vận chuyển</span>
+                                    </div>
+                                </div>
+
+                                <div class="col-sm-6">
+                                    <label for="sender-province" class="le-field-label">Tỉnh/Thành gửi</label>
+                                    <select id="sender-province" class="le-field-control">
+                                        <option value="">Đang tải Tỉnh/Thành...</option>
+                                    </select>
+                                </div>
+
+                                <div class="col-sm-6">
+                                    <label for="sender-ward" class="le-field-label">Phường/Xã gửi (tùy chọn)</label>
+                                    <select id="sender-ward" class="le-field-control">
+                                        <option value="">Chọn Tỉnh/Thành trước</option>
+                                    </select>
+                                </div>
+
+                                <div class="col-sm-6">
+                                    <label for="receiver-province" class="le-field-label">Tỉnh/Thành nhận</label>
+                                    <select id="receiver-province" class="le-field-control">
+                                        <option value="">Đang tải Tỉnh/Thành...</option>
+                                    </select>
+                                </div>
+
+                                <div class="col-sm-6">
+                                    <label for="receiver-ward" class="le-field-label">Phường/Xã nhận (tùy chọn)</label>
+                                    <select id="receiver-ward" class="le-field-control">
+                                        <option value="">Chọn Tỉnh/Thành trước</option>
+                                    </select>
+                                </div>
+
+                                <!-- Section 2: Package -->
+                                <div class="col-12 mt-4">
+                                    <div class="le-form-section-title">
+                                        <i data-lucide="box" style="width:16px;height:16px;color:var(--le-primary);" aria-hidden="true"></i>
+                                        <span>Thông tin kiện hàng &amp; Dịch vụ</span>
+                                    </div>
+                                </div>
+
+                                <div class="col-sm-6">
+                                    <label for="weight" class="le-field-label">Trọng lượng thực tế (gram)</label>
+                                    <input id="weight" type="number" min="1" step="50" value="1200" class="le-field-control">
+                                </div>
+
+                                <div class="col-sm-6">
+                                    <span class="le-field-label">Kích thước Dài × Rộng × Cao (cm)</span>
+                                    <div class="row g-2">
+                                        <div class="col-4">
+                                            <label for="length" class="visually-hidden">Dài (cm)</label>
+                                            <input id="length" type="number" min="1" value="30" placeholder="Dài" class="le-field-control px-2 text-center">
+                                        </div>
+                                        <div class="col-4">
+                                            <label for="width" class="visually-hidden">Rộng (cm)</label>
+                                            <input id="width" type="number" min="1" value="20" placeholder="Rộng" class="le-field-control px-2 text-center">
+                                        </div>
+                                        <div class="col-4">
+                                            <label for="height" class="visually-hidden">Cao (cm)</label>
+                                            <input id="height" type="number" min="1" value="15" placeholder="Cao" class="le-field-control px-2 text-center">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="col-12">
+                                    <div id="volume-hint" class="le-volume-hint">
+                                        Trọng lượng quy đổi thể tích:
+                                        <strong id="volume-weight" class="ms-1" style="color:var(--le-primary-hover);font-variant-numeric:tabular-nums;">1.500 gram</strong>
+                                        <span class="mx-1">·</span>
+                                        Trọng lượng tính cước:
+                                        <strong id="chargeable-weight" class="ms-1" style="color:var(--le-primary-hover);font-variant-numeric:tabular-nums;">1.500 gram</strong>
+                                    </div>
+                                </div>
+
+                                <div class="col-sm-6">
+                                    <label for="declared-value" class="le-field-label">Giá trị khai giá (VNĐ)</label>
+                                    <input id="declared-value" type="number" min="0" step="10000" value="2000000" class="le-field-control">
+                                </div>
+
+                                <div class="col-sm-6">
+                                    <label for="cod-amount" class="le-field-label">Tiền thu hộ COD (VNĐ)</label>
+                                    <input id="cod-amount" type="number" min="0" step="10000" value="0" class="le-field-control">
+                                </div>
+
+                                <div class="col-sm-6">
+                                    <label for="fee-payer" class="le-field-label">Người trả cước</label>
+                                    <select id="fee-payer" class="le-field-control">
+                                        <option value="SENDER" selected>Người gửi trả cước (Shop)</option>
+                                        <option value="RECEIVER">Người nhận trả cước</option>
+                                    </select>
+                                </div>
+
+                                <div class="col-sm-6">
+                                    <span class="le-field-label">Gói dịch vụ</span>
+                                    <div id="service-options" class="d-grid gap-2" style="grid-template-columns:repeat(2,minmax(0,1fr));">
+                                        <label class="le-service-radio">
+                                            <input type="radio" name="serviceTypeCode" value="STANDARD" checked>
+                                            <span>Tiêu chuẩn</span>
+                                        </label>
+                                        <label class="le-service-radio">
+                                            <input type="radio" name="serviceTypeCode" value="EXPRESS">
+                                            <span>Hỏa tốc</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- Right: Summary Card -->
+                    <div class="col-lg-5">
+                        <aside class="le-public-card le-public-card-accent" aria-label="Bảng tính chi tiết">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <div>
+                                    <h2 class="fw-bold mb-1" style="font-size:1.15rem;color:var(--le-on-surface);">Bảng tính chi tiết</h2>
+                                    <p class="mb-0" style="font-size:0.825rem;color:var(--le-muted);">Tính toán trực tiếp từ biểu phí UTE Express</p>
+                                </div>
+                                <span id="quote-loading-badge" class="le-status-pill is-neutral d-none">Đang tính...</span>
+                            </div>
+
+                            <div id="quote-error-box" class="alert alert-danger py-2 px-3 mt-3 mb-0 small d-none" role="alert"></div>
+
+                            <div class="mt-4">
+                                <div class="le-info-highlight mb-3">
+                                    <span style="font-size:0.85rem;color:var(--le-ink-body);">Phân vùng tuyến</span>
+                                    <strong id="res-zone" style="font-size:0.9rem;color:var(--le-wine);">—</strong>
+                                </div>
+
+                                <div class="le-info-row">
+                                    <span style="color:var(--le-ink-body);">Gói dịch vụ</span>
+                                    <strong id="res-service-name" style="color:var(--le-on-surface);">—</strong>
+                                </div>
+
+                                <div class="le-info-row">
+                                    <span style="color:var(--le-ink-body);">Cước cơ bản</span>
+                                    <strong id="res-base-fee" style="font-variant-numeric:tabular-nums;color:var(--le-on-surface);">0 đ</strong>
+                                </div>
+
+                                <div class="le-info-row">
+                                    <span style="color:var(--le-ink-body);">Phí bảo hiểm khai giá</span>
+                                    <strong id="res-insurance-fee" style="font-variant-numeric:tabular-nums;color:var(--le-on-surface);">0 đ</strong>
+                                </div>
+
+                                <div class="le-info-row">
+                                    <span style="color:var(--le-ink-body);">Cước hoàn (nếu phát sinh)</span>
+                                    <strong id="res-return-fee" style="font-variant-numeric:tabular-nums;color:var(--le-muted);">0 đ</strong>
+                                </div>
+
+                                <div class="le-info-row le-info-row-total">
+                                    <span class="fw-semibold" style="color:var(--le-on-surface);">Tổng cước vận chuyển</span>
+                                    <strong id="res-shipping-fee" style="font-size:1.5rem;font-variant-numeric:tabular-nums;color:var(--le-primary);">0 đ</strong>
+                                </div>
+
+                                <div class="le-info-row pt-2">
+                                    <span style="color:var(--le-ink-body);">Tổng thu người nhận (COD + Cước nếu có)</span>
+                                    <strong id="res-collect" style="font-variant-numeric:tabular-nums;color:var(--le-wine);">0 đ</strong>
+                                </div>
+                            </div>
+
+                            <p class="mt-3 mb-4" style="font-size:0.8rem;color:var(--le-muted);">
+                                Giá tham khảo theo biểu phí hiện hành, chưa bao gồm các phụ phí phát sinh ngoài tiêu chuẩn (nếu có).
+                            </p>
+
+                            <a th:href="@{/register}" class="le-btn le-btn-primary w-100 justify-content-center">
+                                <span>Đăng ký tài khoản Shop để tạo đơn ngay</span>
+                            </a>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <div th:replace="~{landing/fragments/footer :: footer}"></div>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script th:src="@{/js/landing/landing.js}"></script>
+    <script th:src="@{/js/public/quote.js}"></script>
+</th:block>
+</html>
