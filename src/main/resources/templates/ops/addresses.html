@@ -35,10 +35,16 @@
                         <i data-lucide="file-spreadsheet" style="width:15px;height:15px;" aria-hidden="true"></i>
                         <span>Xuất CSV Phường/Xã</span>
                     </button>
-                    <a th:href="@{/ops/hubs}" class="le-btn le-btn-primary text-decoration-none">
-                        <i data-lucide="warehouse" style="width:15px;height:15px;" aria-hidden="true"></i>
-                        <span>Mạng lưới Hub</span>
-                    </a>
+                    <button type="button" id="btn-open-import-csv" class="le-btn le-btn-secondary"
+                            th:if="${currentRoles != null && currentRoles.contains('ADMIN')}">
+                        <i data-lucide="upload" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Nhập dữ liệu địa giới (.csv)</span>
+                    </button>
+                    <button type="button" id="btn-open-create-admin-unit" class="le-btn le-btn-primary"
+                            th:if="${currentRoles != null && currentRoles.contains('ADMIN')}">
+                        <i data-lucide="plus" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Thêm đơn vị hành chính</span>
+                    </button>
                 </div>
             </div>
 
@@ -242,6 +248,251 @@
                     <div class="modal-footer">
                         <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
                         <button type="submit" id="btn-confirm-assign-wards" class="le-btn le-btn-primary">Lưu phân vùng</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Import Administrative Boundaries CSV (ADMIN) -->
+    <div class="modal fade" id="importAddressCsvModal" tabindex="-1"
+         aria-labelledby="importAddressCsvModalTitle" aria-hidden="true"
+         th:if="${currentRoles != null && currentRoles.contains('ADMIN')}">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <form id="import-address-csv-form" novalidate>
+                    <div class="modal-header">
+                        <div>
+                            <h2 class="modal-title h5 fw-bold" id="importAddressCsvModalTitle">Nhập dữ liệu địa giới hành chính (.csv)</h2>
+                            <div class="small text-muted">
+                                Nạp hàng loạt danh mục địa giới 2 cấp (Tỉnh/Thành phố hoặc Phường/Xã) theo định dạng CSV UTF-8.
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                    </div>
+
+                    <div class="modal-body d-flex flex-column gap-3">
+                        <div id="imp-csv-alert" class="alert d-none mb-0 py-2 small" role="alert" aria-live="polite"></div>
+
+                        <!-- Step 1: Data Type & Template Download -->
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <div>
+                                <div class="small fw-semibold mb-1" id="imp-entity-label">1. Loại danh mục nhập</div>
+                                <div class="le-segment" role="tablist" aria-labelledby="imp-entity-label">
+                                    <button type="button" role="tab" aria-selected="true"
+                                            class="le-segment-btn is-active" data-csv-entity="WARD">
+                                        Phường / Xã (Cấp 2)
+                                    </button>
+                                    <button type="button" role="tab" aria-selected="false"
+                                            class="le-segment-btn" data-csv-entity="PROVINCE">
+                                        Tỉnh / Thành phố (Cấp 1)
+                                    </button>
+                                </div>
+                            </div>
+
+                            <button type="button" id="btn-download-csv-template" class="le-btn le-btn-tertiary"
+                                    style="min-height:36px;padding:6px 12px;font-size:12px;">
+                                <i data-lucide="download" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                <span>Tải file mẫu (.csv)</span>
+                            </button>
+                        </div>
+
+                        <div class="le-metric-box py-2 px-3 small" style="height:auto;">
+                            <span class="fw-semibold">Cột bắt buộc:</span>
+                            <code id="imp-csv-schema-hint" class="ms-1">province_code, code, name, center_lat, center_lng</code>
+                            <div class="text-muted mt-1" id="imp-csv-schema-note">
+                                Cột <code>center_lat</code>, <code>center_lng</code> có thể để trống; <code>province_code</code> phải khớp mã Tỉnh/Thành hiện có.
+                            </div>
+                        </div>
+
+                        <!-- Step 2: File Dropzone -->
+                        <div>
+                            <label for="imp-csv-file" class="form-label small fw-semibold mb-2">2. Chọn tệp dữ liệu (.csv) *</label>
+                            <div id="imp-csv-dropzone" class="le-dropzone" tabindex="0" role="button"
+                                 aria-controls="imp-csv-file"
+                                 aria-label="Kéo thả tệp CSV vào đây hoặc bấm Enter để chọn tệp">
+                                <input type="file" id="imp-csv-file" class="visually-hidden" accept=".csv,text/csv">
+                                <div class="le-dropzone-icon" aria-hidden="true">
+                                    <i data-lucide="upload-cloud" style="width:20px;height:20px;"></i>
+                                </div>
+                                <div class="fw-semibold" style="font-size:13px;">
+                                    Kéo thả tệp <code>.csv</code> vào đây hoặc bấm để chọn từ máy
+                                </div>
+                                <div class="small text-muted mt-1">
+                                    Định dạng CSV mã hóa UTF-8 · Kích thước tối đa 5 MB
+                                </div>
+                            </div>
+
+                            <div id="imp-csv-file-bar" class="le-dropzone-file d-none mt-2">
+                                <div class="d-flex align-items-center gap-2 min-w-0">
+                                    <i data-lucide="file-spreadsheet" style="width:18px;height:18px;color:var(--le-success);flex-shrink:0;" aria-hidden="true"></i>
+                                    <div class="min-w-0">
+                                        <div class="fw-semibold text-truncate" style="font-size:13px;" id="imp-csv-file-name"></div>
+                                        <div class="small text-muted le-tabular" id="imp-csv-file-meta"></div>
+                                    </div>
+                                </div>
+                                <button type="button" id="btn-clear-csv-file" class="le-btn le-btn-tertiary"
+                                        style="min-height:32px;padding:4px 10px;font-size:12px;">
+                                    Xóa tệp
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Step 3: Validation Summary & Preview -->
+                        <div id="imp-csv-preview-wrap" class="d-none">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                <span class="small fw-semibold">3. Kiểm tra &amp; Xem trước dữ liệu (tối đa 10 dòng đầu)</span>
+                                <div class="d-flex flex-wrap align-items-center gap-2 le-tabular">
+                                    <span class="le-badge le-badge-neutral">Tổng: <span id="imp-stat-total">0</span></span>
+                                    <span class="le-badge le-badge-success">Hợp lệ: <span id="imp-stat-valid">0</span></span>
+                                    <span class="le-badge le-badge-danger">Lỗi: <span id="imp-stat-invalid">0</span></span>
+                                </div>
+                            </div>
+
+                            <div class="table-responsive border rounded" style="max-height:220px;overflow-y:auto;">
+                                <table class="table le-table table-sm mb-0">
+                                    <thead id="imp-csv-preview-head"></thead>
+                                    <tbody id="imp-csv-preview-body"></tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="imp-csv-upsert" checked>
+                            <label class="form-check-label small" for="imp-csv-upsert">
+                                Cập nhật thông tin nếu mã đơn vị hành chính đã tồn tại (Upsert)
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="modal-footer justify-content-between">
+                        <span class="small text-muted le-tabular" id="imp-csv-footer-hint">Chưa chọn tệp dữ liệu.</span>
+                        <div class="d-flex align-items-center gap-2">
+                            <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
+                            <button type="submit" id="btn-confirm-import-csv" class="le-btn le-btn-primary" disabled>
+                                <i data-lucide="upload" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                <span>Xác nhận nhập dữ liệu</span>
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Create Administrative Unit (Province / Ward) (ADMIN) -->
+    <div class="modal fade" id="createAdminUnitModal" tabindex="-1"
+         aria-labelledby="createAdminUnitModalTitle" aria-hidden="true"
+         th:if="${currentRoles != null && currentRoles.contains('ADMIN')}">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="create-admin-unit-form" novalidate>
+                    <div class="modal-header">
+                        <div>
+                            <h2 class="modal-title h5 fw-bold" id="createAdminUnitModalTitle">Thêm đơn vị hành chính</h2>
+                            <div class="small text-muted">
+                                Bổ sung Tỉnh/Thành phố hoặc Phường/Xã vào chuẩn địa giới hành chính 2 cấp.
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                    </div>
+
+                    <div class="modal-body d-flex flex-column gap-3">
+                        <div id="cau-alert" class="alert d-none mb-0 py-2 small" role="alert" aria-live="polite"></div>
+
+                        <div>
+                            <div class="small fw-semibold mb-1" id="cau-unit-type-label">Cấp đơn vị hành chính *</div>
+                            <div class="le-segment w-100" role="tablist" aria-labelledby="cau-unit-type-label">
+                                <button type="button" role="tab" aria-selected="true"
+                                        class="le-segment-btn is-active flex-fill" data-unit-type="WARD">
+                                    Phường / Xã (Cấp 2)
+                                </button>
+                                <button type="button" role="tab" aria-selected="false"
+                                        class="le-segment-btn flex-fill" data-unit-type="PROVINCE">
+                                    Tỉnh / Thành phố (Cấp 1)
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Province Fields -->
+                        <div id="cau-province-fields" class="d-none d-flex flex-column gap-3">
+                            <div>
+                                <label for="cau-prov-code" class="form-label small fw-semibold">Mã Tỉnh / Thành phố *</label>
+                                <input type="text" id="cau-prov-code" class="form-control font-monospace"
+                                       maxlength="20" placeholder="VD: 79, 01, 48..." autocomplete="off">
+                                <div class="invalid-feedback" id="cau-prov-code-err">Vui lòng nhập mã Tỉnh/Thành hợp lệ (tối đa 20 ký tự).</div>
+                            </div>
+                            <div>
+                                <label for="cau-prov-name" class="form-label small fw-semibold">Tên Tỉnh / Thành phố *</label>
+                                <input type="text" id="cau-prov-name" class="form-control"
+                                       maxlength="100" placeholder="VD: TP. Hồ Chí Minh" autocomplete="off">
+                                <div class="invalid-feedback" id="cau-prov-name-err">Vui lòng nhập tên Tỉnh/Thành phố.</div>
+                            </div>
+                            <div>
+                                <label for="cau-prov-region" class="form-label small fw-semibold">Khu vực / Miền *</label>
+                                <select id="cau-prov-region" class="form-select">
+                                    <option value="">-- Chọn khu vực --</option>
+                                    <option value="NORTH">Miền Bắc (NORTH)</option>
+                                    <option value="CENTRAL">Miền Trung (CENTRAL)</option>
+                                    <option value="SOUTH">Miền Nam (SOUTH)</option>
+                                </select>
+                                <div class="invalid-feedback" id="cau-prov-region-err">Vui lòng chọn khu vực miền để phân vùng cước.</div>
+                            </div>
+                        </div>
+
+                        <!-- Ward Fields -->
+                        <div id="cau-ward-fields" class="d-flex flex-column gap-3">
+                            <div>
+                                <label for="cau-ward-province" class="form-label small fw-semibold">Thuộc Tỉnh / Thành phố *</label>
+                                <select id="cau-ward-province" class="form-select">
+                                    <option value="">-- Chọn Tỉnh / Thành phố --</option>
+                                </select>
+                                <div class="invalid-feedback" id="cau-ward-province-err">Vui lòng chọn Tỉnh/Thành phố quản lý trực tiếp.</div>
+                            </div>
+                            <div class="row g-2">
+                                <div class="col-5">
+                                    <label for="cau-ward-code" class="form-label small fw-semibold">Mã Phường / Xã *</label>
+                                    <input type="text" id="cau-ward-code" class="form-control font-monospace"
+                                           maxlength="20" placeholder="VD: 26734" autocomplete="off">
+                                    <div class="invalid-feedback" id="cau-ward-code-err">Nhập mã Phường/Xã (≤ 20 ký tự).</div>
+                                </div>
+                                <div class="col-7">
+                                    <label for="cau-ward-name" class="form-label small fw-semibold">Tên Phường / Xã *</label>
+                                    <input type="text" id="cau-ward-name" class="form-control"
+                                           maxlength="120" placeholder="VD: Phường Sài Gòn" autocomplete="off">
+                                    <div class="invalid-feedback" id="cau-ward-name-err">Vui lòng nhập tên Phường/Xã.</div>
+                                </div>
+                            </div>
+                            <div class="row g-2">
+                                <div class="col-6">
+                                    <label for="cau-ward-lat" class="form-label small fw-semibold">Vĩ độ tâm (Lat)</label>
+                                    <input type="number" id="cau-ward-lat" class="form-control le-tabular"
+                                           step="0.000001" min="-90" max="90" placeholder="VD: 10.776900">
+                                    <div class="invalid-feedback" id="cau-ward-lat-err">Vĩ độ phải nằm trong [-90, 90].</div>
+                                </div>
+                                <div class="col-6">
+                                    <label for="cau-ward-lng" class="form-label small fw-semibold">Kinh độ tâm (Lng)</label>
+                                    <input type="number" id="cau-ward-lng" class="form-control le-tabular"
+                                           step="0.000001" min="-180" max="180" placeholder="VD: 106.700900">
+                                    <div class="invalid-feedback" id="cau-ward-lng-err">Kinh độ phải nằm trong [-180, 180].</div>
+                                </div>
+                            </div>
+                            <div>
+                                <label for="cau-ward-hub" class="form-label small fw-semibold">Hub phụ trách (tùy chọn)</label>
+                                <select id="cau-ward-hub" class="form-select">
+                                    <option value="">-- Chưa gán Hub --</option>
+                                </select>
+                                <div class="form-text">Có thể để trống và gán Hub sau từ danh sách Phường/Xã.</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
+                        <button type="submit" id="btn-confirm-create-unit" class="le-btn le-btn-primary">
+                            <i data-lucide="check" style="width:14px;height:14px;" aria-hidden="true"></i>
+                            <span>Lưu đơn vị hành chính</span>
+                        </button>
                     </div>
                 </form>
             </div>

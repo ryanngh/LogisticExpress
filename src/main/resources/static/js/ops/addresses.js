@@ -7,6 +7,9 @@
         SOUTH: { label: 'Miền Nam', cls: 'le-badge-teal' }
     };
 
+    const VALID_REGIONS = new Set(['NORTH', 'CENTRAL', 'SOUTH']);
+    const MAX_CSV_BYTES = 5 * 1024 * 1024;
+
     const state = {
         provinces: [],
         hubs: [],
@@ -16,10 +19,16 @@
         wards: [],
         selectedWardCodes: new Set(),
         pendingAssignCodes: [],
-        isAdmin: false
+        isAdmin: false,
+        csvEntityType: 'WARD',
+        csvFile: null,
+        csvParsed: null,
+        createUnitType: 'WARD'
     };
 
     let assignModalInstance = null;
+    let importCsvModalInstance = null;
+    let createUnitModalInstance = null;
 
     function showAlert(type, message) {
         const el = document.getElementById('addr-alert');
@@ -56,6 +65,29 @@
         const modalSel = document.getElementById('awh-hub-id');
         if (modalSel) {
             modalSel.innerHTML = '<option value="">-- Chọn Hub --</option>' + opts;
+        }
+
+        const createWardHubSel = document.getElementById('cau-ward-hub');
+        if (createWardHubSel) {
+            const prevHub = createWardHubSel.value;
+            createWardHubSel.innerHTML = '<option value="">-- Chưa gán Hub --</option>' + opts;
+            if (prevHub) createWardHubSel.value = prevHub;
+        }
+    }
+
+    function populateProvinceDropdowns() {
+        const esc = global.opsCommon.escapeHtml;
+        const sel = document.getElementById('cau-ward-province');
+        if (!sel) return;
+        const prev = sel.value;
+        const opts = state.provinces.map(function (p) {
+            return '<option value="' + esc(p.code) + '">' + esc(p.name) + ' (' + esc(p.code) + ')</option>';
+        }).join('');
+        sel.innerHTML = '<option value="">-- Chọn Tỉnh / Thành phố --</option>' + opts;
+        if (prev && state.provinces.some(function (p) { return p.code === prev; })) {
+            sel.value = prev;
+        } else if (state.selectedProvince) {
+            sel.value = state.selectedProvince.code;
         }
     }
 
@@ -372,6 +404,605 @@
         URL.revokeObjectURL(url);
     }
 
+    /* ==================== CSV IMPORT MODAL ==================== */
+
+    function setCsvModalAlert(type, message) {
+        const el = document.getElementById('imp-csv-alert');
+        if (!el) return;
+        if (!message) {
+            el.className = 'alert d-none mb-0 py-2 small';
+            el.textContent = '';
+            return;
+        }
+        el.className = 'alert alert-' + type + ' mb-0 py-2 small';
+        el.textContent = message;
+    }
+
+    function formatBytes(bytes) {
+        if (!bytes || bytes < 1024) return (bytes || 0) + ' B';
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+        return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+    }
+
+    function parseCsvText(rawText) {
+        const text = String(rawText || '').replace(/^\uFEFF/, '');
+        const rows = [];
+        let row = [];
+        let field = '';
+        let inQuotes = false;
+
+        for (let i = 0; i < text.length; i++) {
+            const ch = text[i];
+            if (inQuotes) {
+                if (ch === '"') {
+                    if (text[i + 1] === '"') {
+                        field += '"';
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    field += ch;
+                }
+            } else if (ch === '"') {
+                inQuotes = true;
+            } else if (ch === ',') {
+                row.push(field.trim());
+                field = '';
+            } else if (ch === '\r' || ch === '\n') {
+                if (ch === '\r' && text[i + 1] === '\n') i++;
+                row.push(field.trim());
+                if (row.some(function (cell) { return cell !== ''; })) {
+                    rows.push(row);
+                }
+                row = [];
+                field = '';
+            } else {
+                field += ch;
+            }
+        }
+        if (field.length > 0 || row.length > 0) {
+            row.push(field.trim());
+            if (row.some(function (cell) { return cell !== ''; })) {
+                rows.push(row);
+            }
+        }
+        return rows;
+    }
+
+    function validateCsvRows(rawRows, entityType) {
+        if (!rawRows || rawRows.length < 2) {
+            return {
+                headerError: 'Tệp CSV cần có ít nhất 1 dòng tiêu đề cột và 1 dòng dữ liệu.',
+                items: [],
+                total: 0,
+                valid: 0,
+                invalid: 0
+            };
+        }
+
+        const headerMap = {};
+        rawRows[0].forEach(function (col, idx) {
+            headerMap[col.toLowerCase().trim()] = idx;
+        });
+
+        const requiredCols = entityType === 'PROVINCE'
+            ? ['code', 'name', 'region']
+            : ['province_code', 'code', 'name'];
+        const missingCols = requiredCols.filter(function (c) { return headerMap[c] === undefined; });
+
+        if (missingCols.length > 0) {
+            return {
+                headerError: 'Thiếu cột bắt buộc: ' + missingCols.join(', ') + '. Vui lòng tải file mẫu để đối chiếu.',
+                items: [],
+                total: 0,
+                valid: 0,
+                invalid: 0
+            };
+        }
+
+        const seenCodes = new Set();
+        const items = [];
+        let validCount = 0;
+        let invalidCount = 0;
+
+        for (let r = 1; r < rawRows.length; r++) {
+            const cells = rawRows[r];
+            const errors = [];
+            const lineNo = r + 1;
+
+            if (entityType === 'PROVINCE') {
+                const code = (cells[headerMap.code] || '').trim();
+                const name = (cells[headerMap.name] || '').trim();
+                const region = (cells[headerMap.region] || '').trim().toUpperCase();
+
+                if (!code) errors.push('Thiếu mã tỉnh');
+                else if (code.length > 20) errors.push('Mã > 20 ký tự');
+                else if (seenCodes.has(code)) errors.push('Trùng mã trong tệp');
+                else seenCodes.add(code);
+
+                if (!name) errors.push('Thiếu tên tỉnh');
+                else if (name.length > 100) errors.push('Tên > 100 ký tự');
+
+                if (!VALID_REGIONS.has(region)) errors.push('Miền phải là NORTH/CENTRAL/SOUTH');
+
+                const isValid = errors.length === 0;
+                if (isValid) validCount++; else invalidCount++;
+                items.push({ lineNo: lineNo, code: code, name: name, region: region, valid: isValid, errors: errors });
+            } else {
+                const provinceCode = (cells[headerMap.province_code] || '').trim();
+                const code = (cells[headerMap.code] || '').trim();
+                const name = (cells[headerMap.name] || '').trim();
+                const latRaw = headerMap.center_lat !== undefined ? (cells[headerMap.center_lat] || '').trim() : '';
+                const lngRaw = headerMap.center_lng !== undefined ? (cells[headerMap.center_lng] || '').trim() : '';
+
+                if (!provinceCode) errors.push('Thiếu province_code');
+                else if (provinceCode.length > 20) errors.push('Mã tỉnh > 20 ký tự');
+
+                if (!code) errors.push('Thiếu mã phường/xã');
+                else if (code.length > 20) errors.push('Mã > 20 ký tự');
+                else if (seenCodes.has(code)) errors.push('Trùng mã trong tệp');
+                else seenCodes.add(code);
+
+                if (!name) errors.push('Thiếu tên phường/xã');
+                else if (name.length > 120) errors.push('Tên > 120 ký tự');
+
+                if ((latRaw && !lngRaw) || (!latRaw && lngRaw)) {
+                    errors.push('Cần nhập đủ cả Lat và Lng');
+                } else if (latRaw && lngRaw) {
+                    const lat = Number(latRaw);
+                    const lng = Number(lngRaw);
+                    if (!Number.isFinite(lat) || lat < -90 || lat > 90) errors.push('Lat ngoài [-90, 90]');
+                    if (!Number.isFinite(lng) || lng < -180 || lng > 180) errors.push('Lng ngoài [-180, 180]');
+                }
+
+                const isValid = errors.length === 0;
+                if (isValid) validCount++; else invalidCount++;
+                items.push({
+                    lineNo: lineNo,
+                    provinceCode: provinceCode,
+                    code: code,
+                    name: name,
+                    coords: latRaw && lngRaw ? (latRaw + ', ' + lngRaw) : '—',
+                    valid: isValid,
+                    errors: errors
+                });
+            }
+        }
+
+        return {
+            headerError: null,
+            items: items,
+            total: items.length,
+            valid: validCount,
+            invalid: invalidCount
+        };
+    }
+
+    function updateCsvEntityUI() {
+        const isProv = state.csvEntityType === 'PROVINCE';
+        document.querySelectorAll('[data-csv-entity]').forEach(function (btn) {
+            const active = btn.getAttribute('data-csv-entity') === state.csvEntityType;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+
+        const hint = document.getElementById('imp-csv-schema-hint');
+        const note = document.getElementById('imp-csv-schema-note');
+        if (hint) {
+            hint.textContent = isProv
+                ? 'code, name, region'
+                : 'province_code, code, name, center_lat, center_lng';
+        }
+        if (note) {
+            note.innerHTML = isProv
+                ? 'Giá trị <code>region</code> hợp lệ: <code>NORTH</code>, <code>CENTRAL</code> hoặc <code>SOUTH</code>.'
+                : 'Cột <code>center_lat</code>, <code>center_lng</code> có thể để trống; <code>province_code</code> phải khớp mã Tỉnh/Thành hiện có.';
+        }
+
+        if (state.csvFile) {
+            readAndValidateCsvFile(state.csvFile);
+        }
+    }
+
+    function clearCsvSelection() {
+        state.csvFile = null;
+        state.csvParsed = null;
+        const input = document.getElementById('imp-csv-file');
+        if (input) input.value = '';
+        const bar = document.getElementById('imp-csv-file-bar');
+        if (bar) bar.classList.add('d-none');
+        const preview = document.getElementById('imp-csv-preview-wrap');
+        if (preview) preview.classList.add('d-none');
+        const footerHint = document.getElementById('imp-csv-footer-hint');
+        if (footerHint) footerHint.textContent = 'Chưa chọn tệp dữ liệu.';
+        const submitBtn = document.getElementById('btn-confirm-import-csv');
+        if (submitBtn) submitBtn.disabled = true;
+        setCsvModalAlert(null, '');
+    }
+
+    function renderCsvPreview(parsed) {
+        const previewWrap = document.getElementById('imp-csv-preview-wrap');
+        const headEl = document.getElementById('imp-csv-preview-head');
+        const bodyEl = document.getElementById('imp-csv-preview-body');
+        const submitBtn = document.getElementById('btn-confirm-import-csv');
+        const footerHint = document.getElementById('imp-csv-footer-hint');
+        const esc = global.opsCommon.escapeHtml;
+
+        if (!parsed || parsed.headerError) {
+            if (previewWrap) previewWrap.classList.add('d-none');
+            if (submitBtn) submitBtn.disabled = true;
+            setCsvModalAlert('danger', parsed ? parsed.headerError : 'Không thể đọc tệp CSV.');
+            if (footerHint) footerHint.textContent = 'Tệp chưa đạt chuẩn định dạng.';
+            return;
+        }
+
+        setCsvModalAlert(null, '');
+        document.getElementById('imp-stat-total').textContent = String(parsed.total);
+        document.getElementById('imp-stat-valid').textContent = String(parsed.valid);
+        document.getElementById('imp-stat-invalid').textContent = String(parsed.invalid);
+
+        const isProv = state.csvEntityType === 'PROVINCE';
+        if (headEl) {
+            headEl.innerHTML = isProv
+                ? '<tr><th>Dòng</th><th>Mã tỉnh</th><th>Tên Tỉnh / Thành phố</th><th>Miền</th><th>Trạng thái</th></tr>'
+                : '<tr><th>Dòng</th><th>Mã tỉnh</th><th>Mã phường/xã</th><th>Tên Phường / Xã</th><th>Tọa độ</th><th>Trạng thái</th></tr>';
+        }
+
+        if (bodyEl) {
+            const sample = parsed.items.slice(0, 10);
+            bodyEl.innerHTML = sample.map(function (it) {
+                const statusBadge = it.valid
+                    ? '<span class="le-badge le-badge-success">Hợp lệ</span>'
+                    : '<span class="le-badge le-badge-danger">' + esc(it.errors.join('; ')) + '</span>';
+
+                if (isProv) {
+                    return '<tr>' +
+                        '<td class="le-tabular text-muted">' + it.lineNo + '</td>' +
+                        '<td class="font-monospace">' + esc(it.code || '—') + '</td>' +
+                        '<td class="fw-semibold">' + esc(it.name || '—') + '</td>' +
+                        '<td class="font-monospace">' + esc(it.region || '—') + '</td>' +
+                        '<td>' + statusBadge + '</td>' +
+                    '</tr>';
+                }
+                return '<tr>' +
+                    '<td class="le-tabular text-muted">' + it.lineNo + '</td>' +
+                    '<td class="font-monospace">' + esc(it.provinceCode || '—') + '</td>' +
+                    '<td class="font-monospace">' + esc(it.code || '—') + '</td>' +
+                    '<td class="fw-semibold">' + esc(it.name || '—') + '</td>' +
+                    '<td class="font-monospace small text-muted">' + esc(it.coords) + '</td>' +
+                    '<td>' + statusBadge + '</td>' +
+                '</tr>';
+            }).join('');
+        }
+
+        if (previewWrap) previewWrap.classList.remove('d-none');
+        if (submitBtn) submitBtn.disabled = parsed.valid === 0;
+        if (footerHint) {
+            footerHint.textContent = parsed.valid > 0
+                ? 'Sẵn sàng nhập ' + parsed.valid + ' / ' + parsed.total + ' dòng hợp lệ.'
+                : 'Không có dòng hợp lệ nào để nhập.';
+        }
+    }
+
+    function readAndValidateCsvFile(file) {
+        if (!file) return;
+        const nameLower = (file.name || '').toLowerCase();
+        if (!nameLower.endsWith('.csv') && file.type !== 'text/csv') {
+            clearCsvSelection();
+            setCsvModalAlert('danger', 'Định dạng tệp không hợp lệ. Vui lòng chọn tệp có phần mở rộng .csv.');
+            return;
+        }
+        if (file.size > MAX_CSV_BYTES) {
+            clearCsvSelection();
+            setCsvModalAlert('danger', 'Tệp vượt quá giới hạn 5 MB (' + formatBytes(file.size) + ').');
+            return;
+        }
+
+        state.csvFile = file;
+        document.getElementById('imp-csv-file-name').textContent = file.name;
+        document.getElementById('imp-csv-file-meta').textContent = formatBytes(file.size) + ' · Đang phân tích...';
+        document.getElementById('imp-csv-file-bar').classList.remove('d-none');
+
+        const reader = new FileReader();
+        reader.onload = function (ev) {
+            const rawRows = parseCsvText(ev.target.result);
+            const parsed = validateCsvRows(rawRows, state.csvEntityType);
+            state.csvParsed = parsed;
+            document.getElementById('imp-csv-file-meta').textContent =
+                formatBytes(file.size) + ' · ' + parsed.total + ' dòng dữ liệu';
+            renderCsvPreview(parsed);
+        };
+        reader.onerror = function () {
+            setCsvModalAlert('danger', 'Không thể đọc nội dung tệp từ trình duyệt.');
+        };
+        reader.readAsText(file, 'UTF-8');
+    }
+
+    function downloadCsvTemplate() {
+        const isProv = state.csvEntityType === 'PROVINCE';
+        const lines = isProv
+            ? [
+                'code,name,region',
+                '79,"TP. Hồ Chí Minh",SOUTH',
+                '01,"TP. Hà Nội",NORTH',
+                '48,"TP. Đà Nẵng",CENTRAL'
+            ]
+            : [
+                'province_code,code,name,center_lat,center_lng',
+                '79,26734,"Phường Sài Gòn",10.776900,106.700900',
+                '79,26740,"Phường Tân Bình",10.801400,106.652600',
+                '01,00166,"Phường Cầu Giấy",21.031300,105.798900'
+            ];
+        const csv = '\uFEFF' + lines.join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = isProv ? 'mau-tinh-thanh-2cap.csv' : 'mau-phuong-xa-2cap.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    }
+
+    function openImportCsvModal() {
+        clearCsvSelection();
+        state.csvEntityType = 'WARD';
+        updateCsvEntityUI();
+        if (!importCsvModalInstance && global.bootstrap) {
+            importCsvModalInstance = new global.bootstrap.Modal(document.getElementById('importAddressCsvModal'));
+        }
+        if (importCsvModalInstance) importCsvModalInstance.show();
+    }
+
+    async function handleImportCsvSubmit(e) {
+        e.preventDefault();
+        if (!state.csvFile || !state.csvParsed || state.csvParsed.valid === 0) {
+            setCsvModalAlert('danger', 'Vui lòng chọn tệp CSV có ít nhất 1 dòng hợp lệ.');
+            return;
+        }
+
+        const btn = document.getElementById('btn-confirm-import-csv');
+        btn.disabled = true;
+        setCsvModalAlert(null, '');
+
+        const formData = new FormData();
+        formData.append('file', state.csvFile);
+        formData.append('entityType', state.csvEntityType);
+        formData.append('upsert', document.getElementById('imp-csv-upsert').checked ? 'true' : 'false');
+
+        try {
+            const res = await global.apiFetch('/api/ops/addresses/import-csv', {
+                method: 'POST',
+                body: formData
+            });
+
+            if (res.status === 404 || res.status === 405 || res.status === 501) {
+                setCsvModalAlert(
+                    'warning',
+                    'Đã kiểm tra hợp lệ ' + state.csvParsed.valid + '/' + state.csvParsed.total +
+                    ' dòng trên giao diện, nhưng API backend POST /api/ops/addresses/import-csv chưa được triển khai (đã ghi nhận tại ui-public-track-and-quote.md).'
+                );
+                return;
+            }
+
+            if (!res.ok) {
+                let msg = 'Không thể nhập dữ liệu địa giới từ tệp CSV.';
+                try {
+                    const data = await res.json();
+                    if (data && data.message) msg = data.message;
+                } catch (_) { /* ignore */ }
+                setCsvModalAlert('danger', msg);
+                return;
+            }
+
+            if (importCsvModalInstance) importCsvModalInstance.hide();
+            showAlert('success', 'Đã nhập thành công ' + state.csvParsed.valid + ' bản ghi địa giới hành chính từ tệp CSV.');
+            await loadAddressData(state.selectedProvince ? state.selectedProvince.code : null);
+        } catch (_) {
+            setCsvModalAlert('danger', 'Lỗi kết nối máy chủ khi gửi tệp CSV.');
+        } finally {
+            btn.disabled = !state.csvParsed || state.csvParsed.valid === 0;
+        }
+    }
+
+    /* ==================== CREATE ADMINISTRATIVE UNIT MODAL ==================== */
+
+    function setCreateUnitAlert(type, message) {
+        const el = document.getElementById('cau-alert');
+        if (!el) return;
+        if (!message) {
+            el.className = 'alert d-none mb-0 py-2 small';
+            el.textContent = '';
+            return;
+        }
+        el.className = 'alert alert-' + type + ' mb-0 py-2 small';
+        el.textContent = message;
+    }
+
+    function clearCreateUnitValidation() {
+        const form = document.getElementById('create-admin-unit-form');
+        if (!form) return;
+        form.querySelectorAll('.is-invalid').forEach(function (el) {
+            el.classList.remove('is-invalid');
+        });
+        setCreateUnitAlert(null, '');
+    }
+
+    function setFieldError(inputId, errId, message) {
+        const input = document.getElementById(inputId);
+        const errEl = document.getElementById(errId);
+        if (input) input.classList.add('is-invalid');
+        if (errEl && message) errEl.textContent = message;
+        return input;
+    }
+
+    function updateCreateUnitTypeUI(unitType) {
+        state.createUnitType = unitType === 'PROVINCE' ? 'PROVINCE' : 'WARD';
+        const isProv = state.createUnitType === 'PROVINCE';
+
+        document.querySelectorAll('[data-unit-type]').forEach(function (btn) {
+            const active = btn.getAttribute('data-unit-type') === state.createUnitType;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+
+        const provFields = document.getElementById('cau-province-fields');
+        const wardFields = document.getElementById('cau-ward-fields');
+        if (provFields) provFields.classList.toggle('d-none', !isProv);
+        if (wardFields) wardFields.classList.toggle('d-none', isProv);
+
+        clearCreateUnitValidation();
+    }
+
+    function openCreateAdminUnitModal() {
+        const form = document.getElementById('create-admin-unit-form');
+        if (form) form.reset();
+        populateProvinceDropdowns();
+        populateHubDropdowns();
+
+        const defaultType = state.provinces.length > 0 ? 'WARD' : 'PROVINCE';
+        updateCreateUnitTypeUI(defaultType);
+
+        if (state.selectedProvince) {
+            const provSel = document.getElementById('cau-ward-province');
+            if (provSel) provSel.value = state.selectedProvince.code;
+        }
+
+        if (!createUnitModalInstance && global.bootstrap) {
+            createUnitModalInstance = new global.bootstrap.Modal(document.getElementById('createAdminUnitModal'));
+        }
+        if (createUnitModalInstance) createUnitModalInstance.show();
+    }
+
+    async function handleCreateAdminUnitSubmit(e) {
+        e.preventDefault();
+        clearCreateUnitValidation();
+
+        const isProv = state.createUnitType === 'PROVINCE';
+        let firstInvalid = null;
+        let endpoint = '';
+        let payload = null;
+        let keepProvinceCode = state.selectedProvince ? state.selectedProvince.code : null;
+        let successLabel = '';
+
+        if (isProv) {
+            const code = (document.getElementById('cau-prov-code').value || '').trim().toUpperCase();
+            const name = (document.getElementById('cau-prov-name').value || '').trim();
+            const region = (document.getElementById('cau-prov-region').value || '').trim().toUpperCase();
+
+            if (!code || code.length > 20) {
+                firstInvalid = firstInvalid || setFieldError('cau-prov-code', 'cau-prov-code-err', 'Vui lòng nhập mã Tỉnh/Thành (1–20 ký tự).');
+            } else if (state.provinces.some(function (p) { return (p.code || '').toUpperCase() === code; })) {
+                firstInvalid = firstInvalid || setFieldError('cau-prov-code', 'cau-prov-code-err', 'Mã Tỉnh/Thành "' + code + '" đã tồn tại trong danh mục.');
+            }
+
+            if (!name || name.length > 100) {
+                firstInvalid = firstInvalid || setFieldError('cau-prov-name', 'cau-prov-name-err', 'Vui lòng nhập tên Tỉnh/Thành phố (1–100 ký tự).');
+            }
+
+            if (!VALID_REGIONS.has(region)) {
+                firstInvalid = firstInvalid || setFieldError('cau-prov-region', 'cau-prov-region-err', 'Vui lòng chọn khu vực miền (Bắc / Trung / Nam).');
+            }
+
+            endpoint = '/api/ops/addresses/provinces';
+            payload = { code: code, name: name, region: region };
+            keepProvinceCode = code;
+            successLabel = 'Tỉnh/Thành phố "' + name + '" (' + code + ')';
+        } else {
+            const provinceCode = (document.getElementById('cau-ward-province').value || '').trim();
+            const code = (document.getElementById('cau-ward-code').value || '').trim().toUpperCase();
+            const name = (document.getElementById('cau-ward-name').value || '').trim();
+            const latRaw = (document.getElementById('cau-ward-lat').value || '').trim();
+            const lngRaw = (document.getElementById('cau-ward-lng').value || '').trim();
+            const hubId = (document.getElementById('cau-ward-hub').value || '').trim();
+
+            if (!provinceCode) {
+                firstInvalid = firstInvalid || setFieldError('cau-ward-province', 'cau-ward-province-err', 'Vui lòng chọn Tỉnh/Thành phố trực thuộc.');
+            }
+
+            if (!code || code.length > 20) {
+                firstInvalid = firstInvalid || setFieldError('cau-ward-code', 'cau-ward-code-err', 'Vui lòng nhập mã Phường/Xã (1–20 ký tự).');
+            } else if (state.selectedProvince && state.selectedProvince.code === provinceCode &&
+                state.wards.some(function (w) { return (w.code || '').toUpperCase() === code; })) {
+                firstInvalid = firstInvalid || setFieldError('cau-ward-code', 'cau-ward-code-err', 'Mã Phường/Xã "' + code + '" đã tồn tại trong Tỉnh này.');
+            }
+
+            if (!name || name.length > 120) {
+                firstInvalid = firstInvalid || setFieldError('cau-ward-name', 'cau-ward-name-err', 'Vui lòng nhập tên Phường/Xã (1–120 ký tự).');
+            }
+
+            let centerLat = null;
+            let centerLng = null;
+            if ((latRaw && !lngRaw) || (!latRaw && lngRaw)) {
+                firstInvalid = firstInvalid || setFieldError(latRaw ? 'cau-ward-lng' : 'cau-ward-lat', latRaw ? 'cau-ward-lng-err' : 'cau-ward-lat-err', 'Cần nhập đầy đủ cả Vĩ độ (Lat) và Kinh độ (Lng).');
+            } else if (latRaw && lngRaw) {
+                centerLat = Number(latRaw);
+                centerLng = Number(lngRaw);
+                if (!Number.isFinite(centerLat) || centerLat < -90 || centerLat > 90) {
+                    firstInvalid = firstInvalid || setFieldError('cau-ward-lat', 'cau-ward-lat-err', 'Vĩ độ phải nằm trong khoảng [-90, 90].');
+                }
+                if (!Number.isFinite(centerLng) || centerLng < -180 || centerLng > 180) {
+                    firstInvalid = firstInvalid || setFieldError('cau-ward-lng', 'cau-ward-lng-err', 'Kinh độ phải nằm trong khoảng [-180, 180].');
+                }
+            }
+
+            endpoint = '/api/ops/addresses/wards';
+            payload = {
+                provinceCode: provinceCode,
+                code: code,
+                name: name,
+                centerLat: centerLat,
+                centerLng: centerLng,
+                assignedHubId: hubId || null
+            };
+            keepProvinceCode = provinceCode;
+            successLabel = 'Phường/Xã "' + name + '" (' + code + ')';
+        }
+
+        if (firstInvalid) {
+            firstInvalid.focus();
+            return;
+        }
+
+        const btn = document.getElementById('btn-confirm-create-unit');
+        btn.disabled = true;
+        try {
+            const res = await global.apiFetch(endpoint, {
+                method: 'POST',
+                body: payload
+            });
+
+            if (res.status === 404 || res.status === 405 || res.status === 501) {
+                setCreateUnitAlert(
+                    'warning',
+                    'Dữ liệu ' + successLabel + ' đã hợp lệ, nhưng API backend POST ' + endpoint +
+                    ' chưa được triển khai (đã ghi nhận tại ui-public-track-and-quote.md).'
+                );
+                return;
+            }
+
+            if (!res.ok) {
+                let msg = 'Không thể lưu đơn vị hành chính mới.';
+                try {
+                    const data = await res.json();
+                    if (data && data.message) msg = data.message;
+                } catch (_) { /* ignore */ }
+                setCreateUnitAlert('danger', msg);
+                return;
+            }
+
+            if (createUnitModalInstance) createUnitModalInstance.hide();
+            showAlert('success', 'Đã thêm mới ' + successLabel + ' vào danh mục địa giới 2 cấp.');
+            await loadAddressData(keepProvinceCode);
+        } catch (_) {
+            setCreateUnitAlert('danger', 'Lỗi kết nối máy chủ khi lưu đơn vị hành chính.');
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
     async function loadAddressData(keepProvinceCode) {
         const [provinces, hubs] = await Promise.all([
             safeJson('/api/public/provinces'),
@@ -384,6 +1015,7 @@
         state.hubs.forEach(function (h) { state.hubMap[h.id] = h; });
 
         populateHubDropdowns();
+        populateProvinceDropdowns();
         updateGlobalKpis();
         renderProvinceList();
 
@@ -449,6 +1081,73 @@
 
         const exportBtn = document.getElementById('btn-export-wards-csv');
         if (exportBtn) exportBtn.addEventListener('click', exportWardsCsv);
+
+        // Import CSV modal bindings
+        const openImportBtn = document.getElementById('btn-open-import-csv');
+        if (openImportBtn) openImportBtn.addEventListener('click', openImportCsvModal);
+
+        document.querySelectorAll('[data-csv-entity]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                state.csvEntityType = btn.getAttribute('data-csv-entity') || 'WARD';
+                updateCsvEntityUI();
+            });
+        });
+
+        const downloadTplBtn = document.getElementById('btn-download-csv-template');
+        if (downloadTplBtn) downloadTplBtn.addEventListener('click', downloadCsvTemplate);
+
+        const csvInput = document.getElementById('imp-csv-file');
+        const dropzone = document.getElementById('imp-csv-dropzone');
+        if (dropzone && csvInput) {
+            dropzone.addEventListener('click', function (ev) {
+                if (ev.target !== csvInput) csvInput.click();
+            });
+            dropzone.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Enter' || ev.key === ' ') {
+                    ev.preventDefault();
+                    csvInput.click();
+                }
+            });
+            ['dragenter', 'dragover'].forEach(function (type) {
+                dropzone.addEventListener(type, function (ev) {
+                    ev.preventDefault();
+                    dropzone.classList.add('is-dragover');
+                });
+            });
+            ['dragleave', 'drop'].forEach(function (type) {
+                dropzone.addEventListener(type, function (ev) {
+                    ev.preventDefault();
+                    dropzone.classList.remove('is-dragover');
+                });
+            });
+            dropzone.addEventListener('drop', function (ev) {
+                const file = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+                if (file) readAndValidateCsvFile(file);
+            });
+            csvInput.addEventListener('change', function () {
+                const file = csvInput.files && csvInput.files[0];
+                if (file) readAndValidateCsvFile(file);
+            });
+        }
+
+        const clearCsvBtn = document.getElementById('btn-clear-csv-file');
+        if (clearCsvBtn) clearCsvBtn.addEventListener('click', clearCsvSelection);
+
+        const importCsvForm = document.getElementById('import-address-csv-form');
+        if (importCsvForm) importCsvForm.addEventListener('submit', handleImportCsvSubmit);
+
+        // Create Administrative Unit modal bindings
+        const openCreateUnitBtn = document.getElementById('btn-open-create-admin-unit');
+        if (openCreateUnitBtn) openCreateUnitBtn.addEventListener('click', openCreateAdminUnitModal);
+
+        document.querySelectorAll('[data-unit-type]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                updateCreateUnitTypeUI(btn.getAttribute('data-unit-type'));
+            });
+        });
+
+        const createUnitForm = document.getElementById('create-admin-unit-form');
+        if (createUnitForm) createUnitForm.addEventListener('submit', handleCreateAdminUnitSubmit);
 
         loadAddressData(null);
     });

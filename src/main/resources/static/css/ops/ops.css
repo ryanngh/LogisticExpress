@@ -757,6 +757,48 @@
   color: var(--le-primary-hover);
 }
 
+/* CSV Upload Dropzone */
+.le-dropzone {
+  position: relative;
+  border: 1.5px dashed var(--le-outline-strong);
+  border-radius: var(--le-radius-md);
+  background: var(--le-surface-alt);
+  padding: 24px 16px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color var(--le-ease-state), background-color var(--le-ease-state);
+}
+
+.le-dropzone:hover,
+.le-dropzone:focus-within,
+.le-dropzone.is-dragover {
+  border-color: var(--le-primary);
+  background: var(--le-rose-tint);
+}
+
+.le-dropzone-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--le-radius-md);
+  background: var(--le-surface);
+  border: 1px solid var(--le-outline);
+  color: var(--le-primary);
+  display: inline-grid;
+  place-items: center;
+  margin-bottom: 10px;
+}
+
+.le-dropzone-file {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--le-outline);
+  border-radius: var(--le-radius);
+  background: var(--le-surface);
+}
+
 /* Print Styles for Shipping Label */
 @media print {
   .le-ops-sidebar,
