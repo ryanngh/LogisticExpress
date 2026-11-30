@@ -26,6 +26,21 @@ spring:
     multipart:
       max-file-size: 5MB
       max-request-size: 6MB
+  mail:
+    host: ${SPRING_MAIL_HOST:smtp.gmail.com}
+    port: ${SPRING_MAIL_PORT:587}
+    username: ${SPRING_MAIL_USERNAME:}
+    password: ${SPRING_MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
 
 server:
   port: ${SERVER_PORT:8080}
@@ -35,10 +50,20 @@ server:
       internal-proxies: ${TRUSTED_PROXY_REGEX:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.1[6-9]\.\d{1,3}\.\d{1,3}|172\.2[0-9]\.\d{1,3}\.\d{1,3}|172\.3[0-1]\.\d{1,3}\.\d{1,3}|0:0:0:0:0:0:0:1|::1}
 
 app:
+  base-url: ${APP_BASE_URL:http://localhost:8080}
+  mail:
+    from: ${APP_MAIL_FROM:no-reply@logisticexpress.local}
   cookie:
     secure: ${APP_COOKIE_SECURE:false}
   storage:
     pod-dir: ${APP_POD_STORAGE_DIR:uploads/pod}
+  auth:
+    require-email-verification: ${APP_AUTH_REQUIRE_EMAIL_VERIFICATION:true}
+    login-rate-limit:
+      max-attempts: ${APP_AUTH_LOGIN_RATE_LIMIT_MAX_ATTEMPTS:10}
+      window-seconds: ${APP_AUTH_LOGIN_RATE_LIMIT_WINDOW_SECONDS:300}
+  outbox:
+    poll-delay-ms: ${APP_OUTBOX_POLL_DELAY_MS:5000}
 
 jwt:
   secret: ${JWT_SECRET}

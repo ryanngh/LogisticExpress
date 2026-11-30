@@ -47,12 +47,38 @@ public class AuthController {
             @RequestHeader(value = "User-Agent", required = false) String userAgent
     ) {
         TokenResponse response = authService.registerShop(request, resolveClientIp(httpRequest), userAgent);
-        ResponseCookie accessCookie = authService.createAuthCookie(response.accessToken());
-        ResponseCookie refreshCookie = authService.createRefreshTokenCookie(response.refreshToken());
         rotateCsrfToken(httpRequest, httpResponse);
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .header(HttpHeaders.SET_COOKIE, accessCookie.toString(), refreshCookie.toString())
-                .body(response);
+        if (StringUtils.hasText(response.accessToken()) && StringUtils.hasText(response.refreshToken())) {
+            ResponseCookie accessCookie = authService.createAuthCookie(response.accessToken());
+            ResponseCookie refreshCookie = authService.createRefreshTokenCookie(response.refreshToken());
+            return ResponseEntity.status(HttpStatus.CREATED)
+                    .header(HttpHeaders.SET_COOKIE, accessCookie.toString(), refreshCookie.toString())
+                    .body(response);
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @PostMapping("/verify-email")
+    public ResponseEntity<Map<String, String>> verifyEmail(
+            @Valid @RequestBody VerifyEmailRequest request
+    ) {
+        authService.verifyEmail(request.token());
+        return ResponseEntity.ok(Map.of(
+                "status", "VERIFIED",
+                "message", "Email verified successfully"
+        ));
+    }
+
+    @PostMapping("/resend-verification")
+    public ResponseEntity<Map<String, String>> resendVerification(
+            @Valid @RequestBody ForgotPasswordRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        authService.resendEmailVerification(request.email(), resolveClientIp(httpRequest));
+        return ResponseEntity.ok(Map.of(
+                "status", "OK",
+                "message", "If the account is pending verification, a verification email has been sent"
+        ));
     }
 
     @PostMapping("/login")

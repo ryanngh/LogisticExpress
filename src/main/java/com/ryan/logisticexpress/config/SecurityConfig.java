@@ -81,7 +81,7 @@ public class SecurityConfig {
                 )
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.GET, "/login", "/register", "/forgot-password").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/login", "/register", "/forgot-password", "/verify-email").permitAll()
                         .requestMatchers(
                                 "/",
                                 "/error",
@@ -89,6 +89,8 @@ public class SecurityConfig {
                                 "/api/public/**",
                                 "/auth/login",
                                 "/auth/register",
+                                "/auth/verify-email",
+                                "/auth/resend-verification",
                                 "/auth/refresh",
                                 "/auth/logout",
                                 "/auth/forgot-password",
