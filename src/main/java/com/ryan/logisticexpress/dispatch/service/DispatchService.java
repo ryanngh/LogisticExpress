@@ -235,6 +235,48 @@ public class DispatchService {
         return DispatchRouteResponse.from(route, stops);
     }
 
+    @Transactional
+    public DispatchRouteResponse startPlannedRoute(UUID routeId, UUID actorUserId) {
+        DispatchRoute route = getRouteOrThrow(routeId);
+        User actor = userService.getUserEntityById(actorUserId);
+        assertHubAccess(actor, route.getHub());
+
+        if (route.getStatus() == RouteStatus.IN_PROGRESS) {
+            return getRouteForOps(routeId, actorUserId);
+        }
+        if (route.getStatus() != RouteStatus.PLANNED) {
+            throw new ConflictException("INVALID_ROUTE_STATUS", "Only PLANNED routes can be started");
+        }
+
+        List<DeliveryStop> stops = deliveryStopRepository.findByRouteIdOrderByStopSequenceAsc(routeId);
+        String note = "Dispatched planned route to shipper " + route.getShipper().getUsername();
+        for (DeliveryStop stop : stops) {
+            if (!stop.getStopStatus().isActive()) {
+                continue;
+            }
+            Shipment shipment = shipmentService.getShipmentForUpdateOrThrow(stop.getShipment().getId());
+            if (shipment.getCurrentStatus() == ShipmentStatus.AT_DEST_HUB) {
+                shipment.assignDeliveryShipper(route.getShipper());
+                shipmentStateMachine.validateAndTransition(
+                        shipment,
+                        ShipmentStatus.OUT_FOR_DELIVERY,
+                        actor,
+                        "OUT_FOR_DELIVERY",
+                        note,
+                        route.getHub(),
+                        null,
+                        null
+                );
+            }
+        }
+        route.markInProgress();
+        DispatchRoute saved = dispatchRouteRepository.saveAndFlush(route);
+        List<DeliveryStopResponse> stopDtos = stops.stream()
+                .map(s -> DeliveryStopResponse.from(s, ShipmentResponse.from(s.getShipment())))
+                .toList();
+        return DispatchRouteResponse.from(saved, stopDtos);
+    }
+
     @Transactional(readOnly = true)
     public ShipperTasksResponse getShipperTasks(UUID shipperUserId, LocalDate routeDate) {
         LocalDate targetDate = routeDate != null ? routeDate : LocalDate.now(VN_ZONE);

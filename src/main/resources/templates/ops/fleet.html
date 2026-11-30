@@ -9,6 +9,7 @@
 
 <th:block th:fragment="extraCss">
     <link rel="stylesheet" th:href="@{/css/ops/ops.css}">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 </th:block>
 
 <th:block th:fragment="content">
@@ -104,6 +105,9 @@
                 </button>
                 <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-fleet-tab="panel-hub-cap">
                     Năng lực theo Hub (<span id="tab-hub-cap-count">0</span>)
+                </button>
+                <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-fleet-tab="panel-vrptw">
+                    Tối ưu tuyến VRPTW &amp; Bản đồ
                 </button>
             </div>
 
@@ -227,6 +231,88 @@
                 </div>
             </section>
 
+            <!-- ================= TAB 4: VRPTW ROUTE OPTIMIZATION & LEAFLET MAP ================= -->
+            <section id="panel-vrptw" role="tabpanel" class="d-none">
+                <div class="le-card p-3 p-lg-4 mb-3">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-12 col-md-4">
+                            <label for="vrptw-hub-filter" class="form-label small fw-semibold mb-1">Hub đích *</label>
+                            <select id="vrptw-hub-filter" class="form-select" style="font-size:13px;">
+                                <option value="">-- Chọn Hub đích --</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label for="vrptw-route-date" class="form-label small fw-semibold mb-1">Ngày giao</label>
+                            <input type="date" id="vrptw-route-date" class="form-control" style="font-size:13px;">
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label for="vrptw-shift-start" class="form-label small fw-semibold mb-1">Giờ xuất phát</label>
+                            <input type="time" id="vrptw-shift-start" class="form-control" value="08:00" style="font-size:13px;">
+                        </div>
+                        <div class="col-12 col-md-4 d-flex gap-2 justify-content-md-end">
+                            <button type="button" id="btn-vrptw-clusters" class="le-btn le-btn-tertiary">Gom cụm Phường/Xã</button>
+                            <button type="button" id="btn-vrptw-optimize" class="le-btn le-btn-primary">Chạy tối ưu VRPTW</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 6 Benchmark Metrics -->
+                <div class="row g-3 mb-3">
+                    <div class="col-6 col-lg-2">
+                        <div class="le-kpi-card">
+                            <span class="le-kpi-label">Đơn đã phân tuyến</span>
+                            <div class="le-kpi-value le-tabular" id="vrptw-m-assigned">--</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-lg-2">
+                        <div class="le-kpi-card">
+                            <span class="le-kpi-label">Đơn chưa phân tuyến</span>
+                            <div class="le-kpi-value le-tabular" id="vrptw-m-unassigned">--</div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-lg-3">
+                        <div class="le-kpi-card">
+                            <span class="le-kpi-label">Quãng đường Trước / Sau</span>
+                            <div class="le-kpi-value le-tabular" id="vrptw-m-distance">--</div>
+                            <div class="le-kpi-sub text-success fw-semibold" id="vrptw-m-savings">Tiết kiệm: --%</div>
+                        </div>
+                    </div>
+                    <div class="col-4 col-lg-1">
+                        <div class="le-kpi-card">
+                            <span class="le-kpi-label">Shipper</span>
+                            <div class="le-kpi-value le-tabular" id="vrptw-m-vehicles">--</div>
+                        </div>
+                    </div>
+                    <div class="col-4 col-lg-2">
+                        <div class="le-kpi-card">
+                            <span class="le-kpi-label">Tổng thời gian</span>
+                            <div class="le-kpi-value le-tabular" id="vrptw-m-duration">--</div>
+                        </div>
+                    </div>
+                    <div class="col-4 col-lg-2">
+                        <div class="le-kpi-card">
+                            <span class="le-kpi-label">Vi phạm khung giờ</span>
+                            <div class="le-kpi-value le-tabular" id="vrptw-m-violations">--</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row g-3">
+                    <div class="col-12 col-lg-7">
+                        <div class="le-card p-2">
+                            <div id="vrptw-map" style="height: 460px; width: 100%; border-radius: 8px;"></div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-lg-5">
+                        <div class="le-card p-3" style="max-height: 478px; overflow-y: auto;">
+                            <h2 class="h6 fw-bold mb-2">Cụm Phường/Xã &amp; Tuyến đề xuất</h2>
+                            <div id="vrptw-clusters-box" class="mb-3 small text-muted">Chọn Hub đích và nhấn "Gom cụm Phường/Xã" hoặc "Chạy tối ưu VRPTW".</div>
+                            <div id="vrptw-routes-box" class="d-flex flex-column gap-2"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
         </main>
     </div>
 
@@ -329,7 +415,9 @@
 </th:block>
 
 <th:block th:fragment="extraScripts">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
     <script th:src="@{/js/ops/ops-common.js}"></script>
     <script th:src="@{/js/ops/fleet.js}"></script>
+    <script th:src="@{/js/ops/vrptw-map.js}"></script>
 </th:block>
 </html>
