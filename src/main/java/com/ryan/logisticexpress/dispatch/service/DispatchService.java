@@ -277,7 +277,7 @@ public class DispatchService {
         return DispatchRouteResponse.from(saved, stopDtos);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public ShipperTasksResponse getShipperTasks(UUID shipperUserId, LocalDate routeDate) {
         LocalDate targetDate = routeDate != null ? routeDate : LocalDate.now(VN_ZONE);
         List<DispatchRoute> routes = dispatchRouteRepository
@@ -312,7 +312,7 @@ public class DispatchService {
         return new ShipperTasksResponse(targetDate, routeResponses, returnTasks);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public DeliveryStopResponse getStopForShipper(UUID stopId, UUID shipperUserId) {
         DeliveryStop stop = getStopOrThrow(stopId);
         assertShipperOwnership(stop, shipperUserId);
@@ -372,7 +372,8 @@ public class DispatchService {
         if (!isOps) {
             boolean isAssignedShipper = stop.getRoute().getShipper().getId().equals(actorUserId);
             boolean isShopOwner = stop.getShipment().getShop().getId().equals(actorUserId);
-            if (!isAssignedShipper && !isShopOwner) {
+            boolean isDeliveredReceiver = isDeliveredReceiver(stop.getShipment(), actorUserId);
+            if (!isAssignedShipper && !isShopOwner && !isDeliveredReceiver) {
                 throw new ForbiddenException("ACCESS_DENIED", "You do not have permission to view this POD image");
             }
         }
@@ -740,6 +741,30 @@ public class DispatchService {
             return MediaType.parseMediaType("image/webp");
         }
         return MediaType.IMAGE_JPEG;
+    }
+
+    private boolean isDeliveredReceiver(Shipment shipment, UUID actorUserId) {
+        if (shipment == null || actorUserId == null || shipment.getCurrentStatus() != ShipmentStatus.DELIVERED) {
+            return false;
+        }
+        String receiverPhone = normalizePhone(shipment.getReceiverPhone());
+        if (receiverPhone == null) {
+            return false;
+        }
+        User actor = userService.getUserEntityById(actorUserId);
+        String actorPhone = actor.getProfile() != null ? normalizePhone(actor.getProfile().getPhone()) : null;
+        return receiverPhone.equals(actorPhone);
+    }
+
+    private String normalizePhone(String phone) {
+        if (!hasText(phone)) {
+            return null;
+        }
+        String compact = phone.replaceAll("\\s+", "");
+        if (compact.startsWith("+84")) {
+            return "0" + compact.substring(3);
+        }
+        return compact;
     }
 
     private boolean hasText(String value) {
