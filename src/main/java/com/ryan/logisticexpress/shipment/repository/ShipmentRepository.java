@@ -14,6 +14,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -43,9 +44,27 @@ public interface ShipmentRepository extends JpaRepository<Shipment, UUID>, JpaSp
             UUID excludeDestHubId
     );
 
+    @EntityGraph(attributePaths = {"deliveryAddress", "deliveryAddress.ward", "serviceType"})
+    List<Shipment> findByDestHubIdAndCurrentStatus(UUID destHubId, ShipmentStatus status);
+
     boolean existsByTrackingCode(String trackingCode);
 
     Optional<Shipment> findByShopIdAndIdempotencyKey(UUID shopId, String idempotencyKey);
+
+    @Query("""
+            SELECT s.id FROM Shipment s
+            WHERE s.currentStatus = :holdStatus
+              AND EXISTS (
+                  SELECT 1 FROM TrackingEvent te
+                  WHERE te.shipment = s
+                    AND te.status = :holdStatus
+                    AND te.occurredAt <= :cutoff
+              )
+            """)
+    List<UUID> findExpiredOnHoldShipmentIds(
+            @Param("holdStatus") ShipmentStatus holdStatus,
+            @Param("cutoff") Instant cutoff
+    );
 
     @Override
     @EntityGraph(attributePaths = {
