@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='Shop Portal — Hồ sơ & Cài đặt',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/shop/shop.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div class="le-shop-wrapper">
+        <th:block th:replace="~{shop/fragments/sidebar :: sidebar(${activeNav}, ${shopDisplayName}, ${shopPhone}, ${shopInitials})}"></th:block>
+
+        <main id="main-content" class="le-shop-main">
+            <div class="w-100 d-flex flex-column gap-4" style="max-width:1120px;">
+
+                <!-- 1. Header -->
+                <header>
+                    <h1 class="le-shop-page-title">Hồ sơ &amp; Cài đặt</h1>
+                    <p class="le-shop-page-subtitle">Quản lý thông tin cửa hàng, địa chỉ lấy hàng 2 cấp mặc định, tài khoản nhận COD và mật khẩu.</p>
+                </header>
+
+                <!-- 2. Card 1: Thông tin cá nhân & Địa chỉ lấy hàng mặc định -->
+                <section class="le-shop-card" aria-labelledby="profile-info-heading">
+                    <div class="p-4 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-3"
+                         style="border-color:var(--le-outline) !important;">
+                        <div class="d-flex align-items-center gap-3 min-w-0">
+                            <span id="prof-avatar-initials" class="le-shop-avatar" style="width:48px;height:48px;font-size:16px;"
+                                  th:text="${shopInitials != null ? shopInitials : 'SH'}">SH</span>
+                            <div class="min-w-0">
+                                <h2 id="profile-info-heading" class="fw-bold mb-0 text-truncate" style="font-size:17px;color:var(--le-on-surface);"
+                                    th:text="${shopDisplayName}">Shop</h2>
+                                <p id="prof-email" class="mb-0 text-truncate" style="font-size:13px;color:var(--le-ink-nav);">—</p>
+                            </div>
+                        </div>
+                        <span id="prof-status-badge" class="le-shop-badge le-badge-success">Đang hoạt động</span>
+                    </div>
+
+                    <div class="p-4 d-flex flex-column gap-4">
+                        <div class="row g-3">
+                            <div class="col-12 col-sm-6">
+                                <label for="owner-name" class="le-shop-label">Họ tên chủ tài khoản <span class="text-danger">*</span></label>
+                                <input id="owner-name" type="text" class="le-shop-input" placeholder="Nhập họ tên">
+                            </div>
+                            <div class="col-12 col-sm-6">
+                                <label for="owner-phone" class="le-shop-label">Số điện thoại <span class="text-danger">*</span></label>
+                                <input id="owner-phone" type="tel" class="le-shop-input le-tabular" placeholder="0909123456">
+                            </div>
+                            <div class="col-12">
+                                <label for="shop-name" class="le-shop-label fw-medium">Tên Shop / Cửa hàng (nếu để trống sẽ dùng họ tên)</label>
+                                <input id="shop-name" type="text" class="le-shop-input" placeholder="Tên cửa hàng">
+                            </div>
+                        </div>
+
+                        <div class="border-top pt-4 d-flex flex-column gap-3" style="border-color:var(--le-outline) !important;">
+                            <p class="fw-semibold mb-0" style="font-size:15px;color:var(--le-on-surface);">Địa chỉ lấy hàng mặc định (2 cấp)</p>
+                            <div class="row g-3">
+                                <div class="col-12 col-sm-6">
+                                    <label for="pickup-province" class="le-shop-label">Tỉnh / Thành phố <span class="text-danger">*</span></label>
+                                    <select id="pickup-province" class="le-shop-select"></select>
+                                </div>
+                                <div class="col-12 col-sm-6">
+                                    <label for="pickup-ward" class="le-shop-label">Phường / Xã <span class="text-danger">*</span></label>
+                                    <select id="pickup-ward" class="le-shop-select">
+                                        <option value="">— Chọn Tỉnh/Thành trước —</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div>
+                                <label for="pickup-street" class="le-shop-label">Số nhà, tên đường chi tiết <span class="text-danger">*</span></label>
+                                <input id="pickup-street" type="text" class="le-shop-input" placeholder="VD: 128 Nguyễn Huệ">
+                            </div>
+                            <p class="mb-0" style="font-size:13px;color:var(--le-ink-nav);">
+                                Sửa địa chỉ lấy hàng chỉ áp dụng cho đơn tạo mới; vận đơn cũ giữ nguyên địa chỉ gốc.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="px-4 py-3 border-top d-flex justify-content-end" style="background:var(--le-surface-alt);border-color:var(--le-outline) !important;">
+                        <button type="button" id="btn-save-profile" class="le-shop-btn le-shop-btn-primary">Lưu hồ sơ</button>
+                    </div>
+                </section>
+
+                <!-- 3. Card 2: Tài khoản ngân hàng nhận tiền COD -->
+                <section id="bank-section" class="le-shop-card" aria-labelledby="bank-account-heading">
+                    <div class="px-4 py-3 border-bottom" style="border-color:var(--le-outline) !important;">
+                        <h2 id="bank-account-heading" class="fw-bold mb-0" style="font-size:17px;color:var(--le-on-surface);">Tài khoản ngân hàng nhận tiền COD</h2>
+                    </div>
+
+                    <div class="p-4 d-flex flex-column gap-3">
+                        <div class="d-flex justify-content-between align-items-center pb-3 border-bottom" style="border-color:var(--le-outline) !important;font-size:13px;">
+                            <span style="color:var(--le-ink-nav);">Nợ tồn hiện tại</span>
+                            <span id="prof-debt-balance" class="fw-bold le-tabular" style="color:var(--le-on-surface);">0 đ</span>
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-12 col-sm-4">
+                                <label for="bank-name" class="le-shop-label fw-medium">Tên ngân hàng</label>
+                                <input id="bank-name" type="text" class="le-shop-input" placeholder="VD: Vietcombank">
+                            </div>
+                            <div class="col-12 col-sm-4">
+                                <label for="bank-number" class="le-shop-label fw-medium">Số tài khoản (6–20 chữ số)</label>
+                                <input id="bank-number" type="text" class="le-shop-input le-tabular" placeholder="VD: 0071001238821">
+                            </div>
+                            <div class="col-12 col-sm-4">
+                                <label for="bank-holder" class="le-shop-label fw-medium">Tên chủ tài khoản (không dấu)</label>
+                                <input id="bank-holder" type="text" class="le-shop-input" placeholder="VD: NGUYEN MINH ANH">
+                            </div>
+                        </div>
+
+                        <p class="mb-0" style="font-size:13px;color:var(--le-ink-nav);">
+                            Điền đủ cả 3 thông tin hoặc để trống cả 3. Bắt buộc có tài khoản ngân hàng để nhận chuyển khoản đối soát khi Thực nhận &gt; 0.
+                        </p>
+                    </div>
+
+                    <div class="px-4 py-3 border-top d-flex justify-content-end" style="background:var(--le-surface-alt);border-color:var(--le-outline) !important;">
+                        <button type="button" id="btn-save-bank" class="le-shop-btn le-shop-btn-dark">Cập nhật tài khoản ngân hàng</button>
+                    </div>
+                </section>
+
+                <!-- 4. Card 3: Bảo mật & Đổi mật khẩu -->
+                <section class="le-shop-card" aria-labelledby="security-heading">
+                    <div class="px-4 py-3 border-bottom" style="border-color:var(--le-outline) !important;">
+                        <h2 id="security-heading" class="fw-bold mb-0" style="font-size:17px;color:var(--le-on-surface);">Bảo mật &amp; Đổi mật khẩu</h2>
+                    </div>
+
+                    <div class="p-4 d-flex flex-column gap-3">
+                        <div class="row g-3">
+                            <div class="col-12 col-sm-4">
+                                <label for="current-password" class="le-shop-label fw-medium">Mật khẩu hiện tại <span class="text-danger">*</span></label>
+                                <div class="position-relative">
+                                    <input id="current-password" type="password" class="le-shop-input" style="padding-right:38px;" placeholder="Nhập mật khẩu hiện tại">
+                                    <button type="button" data-toggle-password="current-password" aria-label="Hiện mật khẩu hiện tại"
+                                            class="le-shop-icon-btn position-absolute top-50 end-0 translate-middle-y" style="width:34px;height:34px;">
+                                        <i data-lucide="eye" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="col-12 col-sm-4">
+                                <label for="new-password" class="le-shop-label fw-medium">Mật khẩu mới <span class="text-danger">*</span></label>
+                                <div class="position-relative">
+                                    <input id="new-password" type="password" class="le-shop-input" style="padding-right:38px;" placeholder="Tối thiểu 6 ký tự">
+                                    <button type="button" data-toggle-password="new-password" aria-label="Hiện mật khẩu mới"
+                                            class="le-shop-icon-btn position-absolute top-50 end-0 translate-middle-y" style="width:34px;height:34px;">
+                                        <i data-lucide="eye" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="col-12 col-sm-4">
+                                <label for="confirm-password" class="le-shop-label fw-medium">Xác nhận mật khẩu mới <span class="text-danger">*</span></label>
+                                <div class="position-relative">
+                                    <input id="confirm-password" type="password" class="le-shop-input" style="padding-right:38px;" placeholder="Nhập lại mật khẩu mới">
+                                    <button type="button" data-toggle-password="confirm-password" aria-label="Hiện xác nhận mật khẩu mới"
+                                            class="le-shop-icon-btn position-absolute top-50 end-0 translate-middle-y" style="width:34px;height:34px;">
+                                        <i data-lucide="eye" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <p class="mb-0" style="font-size:13px;color:var(--le-ink-nav);">
+                            Sau khi đổi mật khẩu, tất cả phiên đăng nhập sẽ tự động đăng xuất để bảo vệ tài khoản.
+                        </p>
+                    </div>
+
+                    <div class="px-4 py-3 border-top d-flex justify-content-end" style="background:var(--le-surface-alt);border-color:var(--le-outline) !important;">
+                        <button type="button" id="btn-change-password" class="le-shop-btn le-shop-btn-outline">Đổi mật khẩu</button>
+                    </div>
+                </section>
+
+            </div>
+        </main>
+    </div>
+
+    <th:block th:replace="~{shop/fragments/sidebar :: notificationDrawer}"></th:block>
+    <th:block th:replace="~{shop/fragments/sidebar :: toastBanner}"></th:block>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script th:src="@{/js/shop/shop-common.js}"></script>
+    <script th:src="@{/js/shop/profile.js}"></script>
+</th:block>
+</html>

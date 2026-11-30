@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='Shop Portal — Đối soát & Dòng tiền COD',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/shop/shop.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div class="le-shop-wrapper">
+        <th:block th:replace="~{shop/fragments/sidebar :: sidebar(${activeNav}, ${shopDisplayName}, ${shopPhone}, ${shopInitials})}"></th:block>
+
+        <main id="main-content" class="le-shop-main" th:attr="data-initial-cod-tab=${initialCodTab}">
+            <div class="w-100 d-flex flex-column gap-4">
+
+                <!-- 1. Page Header -->
+                <header class="d-flex flex-wrap align-items-start justify-content-between gap-3">
+                    <div>
+                        <h1 class="le-shop-page-title">Đối soát &amp; Dòng tiền COD</h1>
+                        <p class="le-shop-page-subtitle">Theo dõi tiền thu hộ đang ở đâu, số tiền thực nhận sau cấn trừ và tra cứu sổ giao dịch.</p>
+                    </div>
+                    <button id="cod-refresh-btn" type="button" class="le-shop-btn le-shop-btn-outline">
+                        <i data-lucide="refresh-cw" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Làm mới</span>
+                    </button>
+                </header>
+
+                <!-- 2. Main 3 Tabs -->
+                <div class="le-shop-tabs" role="tablist" aria-label="Phân hệ đối soát COD">
+                    <button type="button" role="tab" id="tab-btn-overview" data-cod-tab="overview"
+                            aria-controls="cod-panel-overview" aria-selected="true" class="le-shop-tab is-active">
+                        <i data-lucide="wallet" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Tổng quan</span>
+                    </button>
+                    <button type="button" role="tab" id="tab-btn-settlements" data-cod-tab="settlements"
+                            aria-controls="cod-panel-settlements" aria-selected="false" class="le-shop-tab">
+                        <i data-lucide="receipt-text" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Lịch sử thanh toán</span>
+                        <span id="cod-tab-batch-count" class="le-shop-badge le-badge-neutral le-tabular">0</span>
+                    </button>
+                    <button type="button" role="tab" id="tab-btn-ledger" data-cod-tab="ledger"
+                            aria-controls="cod-panel-ledger" aria-selected="false" class="le-shop-tab">
+                        <i data-lucide="book-open" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Sổ giao dịch</span>
+                    </button>
+                </div>
+
+                <!-- =========================================================
+                     TAB 1: TỔNG QUAN (Shopee / GHN Hybrid Overview)
+                     ========================================================= -->
+                <section id="cod-panel-overview" role="tabpanel" aria-labelledby="tab-btn-overview" class="d-flex flex-column gap-4">
+
+                    <!-- A. Dòng tiền COD của bạn (4 KPI Cards) -->
+                    <section class="d-flex flex-column gap-3" aria-label="Dòng tiền COD của bạn">
+                        <div class="le-cod-section-head">
+                            <div>
+                                <h2 class="le-cod-section-title">Dòng tiền COD của bạn</h2>
+                                <p class="le-cod-section-desc">Theo dõi tiền thu hộ từ các đơn hàng.</p>
+                            </div>
+                            <span id="cod-awaiting-pill" class="le-shop-badge le-badge-info d-none">
+                                <i data-lucide="clock-3" style="width:13px;height:13px;" aria-hidden="true"></i>
+                                <span>Có khoản chờ thanh toán</span>
+                            </span>
+                        </div>
+
+                        <!-- Error banner for summary -->
+                        <div id="cod-summary-error" class="le-cod-error-box" hidden>
+                            <div class="d-flex align-items-center gap-2">
+                                <i data-lucide="alert-circle" style="width:18px;height:18px;flex-shrink:0;" aria-hidden="true"></i>
+                                <span id="cod-summary-error-msg">Không thể tải số liệu tổng quan COD.</span>
+                            </div>
+                            <button id="cod-summary-retry-btn" type="button" class="le-shop-btn le-shop-btn-outline" style="min-height:34px;">Thử lại</button>
+                        </div>
+
+                        <div class="row g-3">
+                            <!-- Card 1: Shipper đang giữ -->
+                            <div class="col-12 col-sm-6 col-xl-3">
+                                <button id="kpi-card-holding" type="button" data-open-step="1" class="le-cod-kpi-card is-amber">
+                                    <div class="d-flex align-items-start justify-content-between gap-2 w-100">
+                                        <div>
+                                            <p class="le-cod-kpi-title">Shipper đang giữ</p>
+                                            <p id="kpi-val-holding" class="le-cod-kpi-amount">
+                                                <span class="le-cod-skeleton" style="width:132px;height:28px;"></span>
+                                            </p>
+                                        </div>
+                                        <span class="le-cod-kpi-icon" aria-hidden="true">
+                                            <i data-lucide="bike" style="width:20px;height:20px;"></i>
+                                        </span>
+                                    </div>
+                                    <div class="d-flex flex-column gap-1 w-100">
+                                        <p class="le-cod-kpi-desc">Shipper đã thu tiền từ người nhận, chờ nộp về bưu cục xác nhận.</p>
+                                        <span class="le-cod-kpi-link">
+                                            <span>Xem đơn đang giữ</span>
+                                            <i data-lucide="chevron-right" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                        </span>
+                                    </div>
+                                </button>
+                            </div>
+
+                            <!-- Card 2: Chờ thanh toán -->
+                            <div class="col-12 col-sm-6 col-xl-3">
+                                <button id="kpi-card-awaiting" type="button" data-open-step="3" class="le-cod-kpi-card is-blue">
+                                    <div class="d-flex align-items-start justify-content-between gap-2 w-100">
+                                        <div>
+                                            <p class="le-cod-kpi-title">Chờ thanh toán</p>
+                                            <p id="kpi-val-awaiting" class="le-cod-kpi-amount">
+                                                <span class="le-cod-skeleton" style="width:132px;height:28px;"></span>
+                                            </p>
+                                        </div>
+                                        <span class="le-cod-kpi-icon" aria-hidden="true">
+                                            <i data-lucide="clock-3" style="width:20px;height:20px;"></i>
+                                        </span>
+                                    </div>
+                                    <div class="d-flex flex-column gap-1 w-100">
+                                        <p class="le-cod-kpi-desc">Logistics đã nhận tiền từ Shipper, đang chờ đối soát và thanh toán cho Shop.</p>
+                                        <span class="le-cod-kpi-link">
+                                            <span>Xem khoản chờ thanh toán</span>
+                                            <i data-lucide="chevron-right" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                        </span>
+                                    </div>
+                                </button>
+                            </div>
+
+                            <!-- Card 3: Đã thanh toán -->
+                            <div class="col-12 col-sm-6 col-xl-3">
+                                <button id="kpi-card-settled" type="button" data-open-step="4" class="le-cod-kpi-card is-green">
+                                    <div class="d-flex align-items-start justify-content-between gap-2 w-100">
+                                        <div>
+                                            <p class="le-cod-kpi-title">Đã thanh toán</p>
+                                            <p id="kpi-val-settled" class="le-cod-kpi-amount">
+                                                <span class="le-cod-skeleton" style="width:132px;height:28px;"></span>
+                                            </p>
+                                        </div>
+                                        <span class="le-cod-kpi-icon" aria-hidden="true">
+                                            <i data-lucide="circle-check-big" style="width:20px;height:20px;"></i>
+                                        </span>
+                                    </div>
+                                    <div class="d-flex flex-column gap-1 w-100">
+                                        <p class="le-cod-kpi-desc">Tổng tiền hàng COD của các phiên đã thanh toán trên hệ thống.</p>
+                                        <span id="kpi-sub-settled" class="le-cod-kpi-link">
+                                            <span>Xem các phiên đã thanh toán</span>
+                                            <i data-lucide="chevron-right" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                        </span>
+                                    </div>
+                                </button>
+                            </div>
+
+                            <!-- Card 4: Công nợ (Neutral when 0, Red Alert only when > 0) -->
+                            <div class="col-12 col-sm-6 col-xl-3">
+                                <div id="kpi-card-debt" class="le-cod-kpi-card is-neutral">
+                                    <div class="d-flex align-items-start justify-content-between gap-2 w-100">
+                                        <div>
+                                            <div class="d-flex align-items-center gap-2">
+                                                <p class="le-cod-kpi-title">Công nợ</p>
+                                                <span id="kpi-debt-badge" class="le-shop-badge le-badge-danger d-none">Cần cấn trừ</span>
+                                            </div>
+                                            <p id="kpi-val-debt" class="le-cod-kpi-amount">
+                                                <span class="le-cod-skeleton" style="width:110px;height:28px;"></span>
+                                            </p>
+                                        </div>
+                                        <span class="le-cod-kpi-icon" aria-hidden="true">
+                                            <i id="kpi-debt-icon" data-lucide="scale" style="width:20px;height:20px;"></i>
+                                        </span>
+                                    </div>
+                                    <p id="kpi-note-debt" class="le-cod-kpi-desc">Hiện không có công nợ cần cấn trừ.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- B. Tài khoản ngân hàng nhận thanh toán -->
+                    <section id="cod-bank-card" class="le-shop-card px-4 py-3 d-flex flex-wrap align-items-center justify-content-between gap-3"
+                             aria-label="Tài khoản ngân hàng nhận thanh toán">
+                        <div class="d-flex align-items-center gap-3">
+                            <span class="le-cod-kpi-icon" style="background:var(--le-surface-subtle);color:var(--le-ink-label);width:38px;height:38px;" aria-hidden="true">
+                                <i data-lucide="landmark" style="width:18px;height:18px;"></i>
+                            </span>
+                            <div>
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <span style="font-size:12px;font-weight:600;color:var(--le-ink-nav);">Tài khoản ngân hàng nhận thanh toán</span>
+                                    <span id="cod-bank-status-pill" class="le-shop-badge le-badge-neutral">Đang kiểm tra</span>
+                                </div>
+                                <p id="cod-bank-summary" class="mb-0 mt-1 fw-semibold le-tabular" style="font-size:13px;color:var(--le-on-surface);">
+                                    Đang tải thông tin ngân hàng...
+                                </p>
+                            </div>
+                        </div>
+                        <a th:href="@{/shop/profile#bank-section}" class="le-shop-btn le-shop-btn-outline" style="min-height:34px;">
+                            <i data-lucide="settings-2" style="width:14px;height:14px;" aria-hidden="true"></i>
+                            <span>Quản lý tài khoản</span>
+                        </a>
+                    </section>
+
+                    <!-- C. Tiến trình dòng tiền COD (4 Bước tương tác) -->
+                    <section class="le-shop-card le-shop-card-pad d-flex flex-column gap-3" aria-label="Tiền COD được luân chuyển như thế nào">
+                        <div class="le-cod-section-head">
+                            <div>
+                                <h2 class="le-cod-section-title">Tiền COD được luân chuyển như thế nào?</h2>
+                                <p class="le-cod-section-desc">Nhấn vào từng bước bên dưới để kiểm tra dữ liệu thực tế ở giai đoạn tương ứng.</p>
+                            </div>
+                        </div>
+
+                        <div class="le-cod-stepper" role="group" aria-label="Các bước luân chuyển tiền COD">
+                            <!-- Bước 1 -->
+                            <button type="button" class="le-cod-step is-step-1" data-flow-step="1" aria-expanded="false" aria-controls="cod-step-panel">
+                                <div>
+                                    <span class="le-cod-step-badge">Bước 1 · Thu hộ</span>
+                                    <p class="le-cod-step-title">Shipper thu tiền</p>
+                                    <p id="step1-amount" class="le-cod-step-amount">0 đ đang giữ</p>
+                                    <ul class="le-cod-step-list">
+                                        <li><span class="le-cod-step-dot" aria-hidden="true"></span><span>Đơn hàng được giao thành công.</span></li>
+                                        <li><span class="le-cod-step-dot" aria-hidden="true"></span><span>Shipper thu tiền COD từ người nhận.</span></li>
+                                        <li><span class="le-cod-step-dot" aria-hidden="true"></span><span>Tiền đang do Shipper giữ.</span></li>
+                                    </ul>
+                                </div>
+                                <span class="le-cod-step-cta">
+                                    <span>Xem danh sách liên quan</span>
+                                    <i data-lucide="chevron-down" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                </span>
+                            </button>
+
+                            <!-- Bước 2 -->
+                            <button type="button" class="le-cod-step is-step-2" data-flow-step="2" aria-expanded="false" aria-controls="cod-step-panel">
+                                <div>
+                                    <span class="le-cod-step-badge">Bước 2 · Nộp quỹ</span>
+                                    <p class="le-cod-step-title">Bưu cục tiếp nhận</p>
+                                    <p id="step2-amount" class="le-cod-step-amount">0 đ đã nộp</p>
+                                    <ul class="le-cod-step-list">
+                                        <li><span class="le-cod-step-dot" aria-hidden="true"></span><span>Shipper nộp tiền về bưu cục (Hub).</span></li>
+                                        <li><span class="le-cod-step-dot" aria-hidden="true"></span><span>Hub xác nhận đã nhận tiền.</span></li>
+                                        <li><span class="le-cod-step-dot" aria-hidden="true"></span><span>Chuyển sang trạng thái chờ đối soát.</span></li>
+                                    </ul>
+                                </div>
+                                <span class="le-cod-step-cta">
+                                    <span>Xem giao dịch nộp quỹ</span>
+                                    <i data-lucide="chevron-down" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                </span>
+                            </button>
+
+                            <!-- Bước 3 -->
+                            <button type="button" class="le-cod-step is-step-3" data-flow-step="3" aria-expanded="false" aria-controls="cod-step-panel">
+                                <div>
+                                    <span class="le-cod-step-badge">Bước 3 · Đối soát</span>
+                                    <p class="le-cod-step-title">Chờ thanh toán</p>
+                                    <p id="step3-amount" class="le-cod-step-amount">0 đ chờ trả</p>
+                                    <ul class="le-cod-step-list">
+                                        <li><span class="le-cod-step-dot" aria-hidden="true"></span><span>Logistics tổng hợp tiền hàng COD.</span></li>
+                                        <li><span class="le-cod-step-dot" aria-hidden="true"></span><span>Kế toán thực hiện đối soát.</span></li>
+                                        <li><span class="le-cod-step-dot" aria-hidden="true"></span><span>Khấu trừ cước, phí hoàn và công nợ.</span></li>
+                                    </ul>
+                                </div>
+                                <span class="le-cod-step-cta">
+                                    <span>Xem khoản chờ thanh toán</span>
+                                    <i data-lucide="chevron-down" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                </span>
+                            </button>
+
+                            <!-- Bước 4 -->
+                            <button type="button" class="le-cod-step is-step-4" data-flow-step="4" aria-expanded="false" aria-controls="cod-step-panel">
+                                <div>
+                                    <span class="le-cod-step-badge">Bước 4 · Tất toán</span>
+                                    <p class="le-cod-step-title">Thanh toán cho Shop</p>
+                                    <p id="step4-amount" class="le-cod-step-amount">0 đ đã thanh toán</p>
+                                    <ul class="le-cod-step-list">
+                                        <li><span class="le-cod-step-dot" aria-hidden="true"></span><span>Phiên đối soát hoàn tất.</span></li>
+                                        <li><span class="le-cod-step-dot" aria-hidden="true"></span><span>Hệ thống ghi nhận đã thanh toán.</span></li>
+                                        <li><span class="le-cod-step-dot" aria-hidden="true"></span><span>Thanh toán theo số tiền thực nhận.</span></li>
+                                    </ul>
+                                </div>
+                                <span class="le-cod-step-cta">
+                                    <span>Xem các phiên đã thanh toán</span>
+                                    <i data-lucide="chevron-down" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                </span>
+                            </button>
+                        </div>
+
+                        <p class="mb-0" style="font-size:12px;color:var(--le-muted);">
+                            <i data-lucide="info" style="width:13px;height:13px;vertical-align:-2px;" aria-hidden="true"></i>
+                            Lưu ý: <strong>Công nợ</strong> là trạng thái tài chính riêng khi cước phí hoặc nợ tồn vượt quá tiền hàng COD, không phải một bước trong tiến trình luân chuyển COD.
+                        </p>
+
+                        <!-- Interactive Step Drilldown Panel -->
+                        <div id="cod-step-panel" class="le-cod-step-panel" hidden>
+                            <div class="px-4 py-3 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2"
+                                 style="background:var(--le-surface-alt);border-color:var(--le-outline) !important;">
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <h3 id="cod-step-panel-title" class="mb-0 fw-bold" style="font-size:14px;color:var(--le-on-surface);">Chi tiết bước</h3>
+                                    <span id="cod-step-panel-badge" class="le-shop-badge le-badge-neutral le-tabular">—</span>
+                                </div>
+                                <button id="cod-step-panel-close" type="button" class="le-shop-icon-btn" aria-label="Đóng chi tiết bước">
+                                    <i data-lucide="x" style="width:16px;height:16px;" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                            <div id="cod-step-panel-body" class="p-4 d-flex flex-column gap-3"></div>
+                        </div>
+                    </section>
+
+                    <!-- D. Khu vực Thanh toán COD (Ưu tiên số tiền thực nhận) -->
+                    <section id="cod-payout-section" class="le-shop-card le-shop-card-pad d-flex flex-column gap-3" aria-label="Thanh toán COD">
+                        <div class="le-cod-section-head">
+                            <div>
+                                <h2 class="le-cod-section-title">Thanh toán COD</h2>
+                                <p id="cod-payout-subtitle" class="le-cod-section-desc">
+                                    Tổng hợp khoản thực nhận sau khi khấu trừ cước vận chuyển, phí hoàn hàng và công nợ kỳ trước.
+                                </p>
+                            </div>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <div id="cod-payout-select-wrap" hidden>
+                                    <label for="cod-payout-batch-select" class="visually-hidden">Chọn phiên đối soát để xem số tiền thực nhận</label>
+                                    <select id="cod-payout-batch-select" class="le-shop-select le-tabular" style="min-width:220px;padding-top:6px;padding-bottom:6px;"></select>
+                                </div>
+                                <button id="cod-go-settlements-btn" type="button" class="le-shop-btn le-shop-btn-outline" style="min-height:34px;">
+                                    <span>Lịch sử thanh toán</span>
+                                    <i data-lucide="arrow-right" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Loading State -->
+                        <div id="cod-payout-loading" class="row g-3">
+                            <div class="col-12 col-lg-7">
+                                <div class="le-cod-skeleton w-100" style="height:176px;"></div>
+                            </div>
+                            <div class="col-12 col-lg-5">
+                                <div class="le-cod-skeleton w-100" style="height:176px;"></div>
+                            </div>
+                        </div>
+
+                        <!-- Error State -->
+                        <div id="cod-payout-error" class="le-cod-error-box" hidden>
+                            <div class="d-flex align-items-center gap-2">
+                                <i data-lucide="alert-circle" style="width:18px;height:18px;flex-shrink:0;" aria-hidden="true"></i>
+                                <span id="cod-payout-error-msg">Không thể tải thông tin thanh toán COD.</span>
+                            </div>
+                            <button id="cod-payout-retry-btn" type="button" class="le-shop-btn le-shop-btn-outline" style="min-height:34px;">Thử lại</button>
+                        </div>
+
+                        <!-- Empty State -->
+                        <div id="cod-payout-empty" class="le-cod-empty" hidden>
+                            <span class="le-cod-empty-icon" aria-hidden="true">
+                                <i data-lucide="receipt-text" style="width:22px;height:22px;"></i>
+                            </span>
+                            <p class="fw-semibold mb-0" style="font-size:14px;color:var(--le-on-surface);">Chưa có phiên thanh toán COD nào</p>
+                            <p class="mb-0" style="font-size:13px;color:var(--le-ink-nav);max-width:520px;">
+                                Khi các đơn hàng đã giao thành công được bưu cục xác nhận nộp quỹ và kế toán lập phiên đối soát, bảng tính chi tiết số tiền thực nhận sẽ hiển thị tại đây.
+                            </p>
+                            <a th:href="@{/shop/profile#bank-section}" class="le-shop-btn le-shop-btn-outline mt-1">Kiểm tra tài khoản ngân hàng</a>
+                        </div>
+
+                        <!-- Populated Content -->
+                        <div id="cod-payout-content" hidden>
+                            <div class="row g-4 align-items-stretch">
+                                <!-- Financial Deduction Breakdown -->
+                                <div class="col-12 col-lg-7">
+                                    <div class="border rounded-3 p-4 h-100 d-flex flex-column justify-content-between" style="border-color:var(--le-outline) !important;">
+                                        <div>
+                                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-3 mb-3 border-bottom"
+                                                 style="border-color:var(--le-outline) !important;">
+                                                <div>
+                                                    <span style="font-size:12px;color:var(--le-muted);">Phiên đối soát đang xem</span>
+                                                    <div class="d-flex align-items-center gap-2 mt-1">
+                                                        <strong id="payout-batch-code" class="le-tabular" style="font-size:15px;color:var(--le-on-surface);">—</strong>
+                                                        <span id="payout-batch-status"></span>
+                                                    </div>
+                                                </div>
+                                                <span id="payout-batch-date" class="le-tabular" style="font-size:12px;color:var(--le-ink-nav);">—</span>
+                                            </div>
+
+                                            <div class="le-cod-breakdown-list le-tabular">
+                                                <div class="le-cod-breakdown-row">
+                                                    <span style="color:var(--le-ink-label);">Tổng tiền hàng COD</span>
+                                                    <span id="payout-gross-cod" class="fw-semibold" style="color:var(--le-on-surface);">0 đ</span>
+                                                </div>
+                                                <div class="le-cod-breakdown-row">
+                                                    <span style="color:var(--le-ink-nav);">Cước vận chuyển bị khấu trừ</span>
+                                                    <span id="payout-ship-fee" class="fw-medium" style="color:var(--le-ink-label);">0 đ</span>
+                                                </div>
+                                                <div class="le-cod-breakdown-row">
+                                                    <span style="color:var(--le-ink-nav);">Phí hoàn hàng</span>
+                                                    <span id="payout-return-fee" class="fw-medium" style="color:var(--le-ink-label);">0 đ</span>
+                                                </div>
+                                                <div class="le-cod-breakdown-row">
+                                                    <span style="color:var(--le-ink-nav);">Nợ kỳ trước được khấu trừ</span>
+                                                    <span id="payout-prev-debt" class="fw-medium" style="color:var(--le-ink-label);">0 đ</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <p class="mb-0 mt-3 pt-2 border-top" style="border-color:var(--le-outline) !important;font-size:12px;color:var(--le-muted);">
+                                            Số liệu được lấy trực tiếp từ phiên đối soát do hệ thống kết xuất. Đơn giao thành công do người nhận trả cước không bị trừ cước tại đây.
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <!-- Net Payout Highlight Box -->
+                                <div class="col-12 col-lg-5">
+                                    <div id="payout-net-box" class="le-cod-net-box is-positive">
+                                        <div>
+                                            <div class="d-flex align-items-center justify-content-between gap-2">
+                                                <span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--le-ink-label);">
+                                                    Số tiền thực nhận
+                                                </span>
+                                                <span id="payout-net-pill" class="le-shop-badge le-badge-success">Sau cấn trừ</span>
+                                            </div>
+                                            <p id="payout-net-amount" class="le-cod-net-amount">0 đ</p>
+                                            <p id="payout-net-caption" class="mb-0 mt-2" style="font-size:12px;color:var(--le-ink-label);">
+                                                Số tiền thực nhận sau khi trừ cước vận chuyển, phí hoàn hàng và công nợ kỳ trước.
+                                            </p>
+                                        </div>
+
+                                        <div class="border-top pt-3 d-flex flex-column gap-2" style="border-color:rgba(15,23,42,0.12) !important;">
+                                            <div class="d-flex align-items-start gap-2" style="font-size:12px;color:var(--le-ink-label);">
+                                                <i data-lucide="landmark" style="width:15px;height:15px;margin-top:2px;flex-shrink:0;" aria-hidden="true"></i>
+                                                <div>
+                                                    <span class="d-block" style="color:var(--le-ink-nav);">Tài khoản ngân hàng nhận thanh toán</span>
+                                                    <strong id="payout-bank-info" class="le-tabular">—</strong>
+                                                </div>
+                                            </div>
+                                            <button id="payout-open-detail-btn" type="button" class="le-shop-btn le-shop-btn-dark w-100 mt-1">
+                                                <i data-lucide="file-spreadsheet" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                                <span>Xem bảng kê chi tiết</span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Transparency & Business Clarity Notes -->
+                            <div class="le-cod-info-note mt-3">
+                                <i data-lucide="shield-check" style="width:16px;height:16px;color:var(--le-ink-label);flex-shrink:0;margin-top:1px;" aria-hidden="true"></i>
+                                <div class="d-flex flex-column gap-1">
+                                    <span>
+                                        <strong>Phân biệt số tiền:</strong> Chỉ số <em>Đã thanh toán</em> ở trên thể hiện tổng tiền hàng COD gốc của các phiên đã tất toán; còn <em>Số tiền thực nhận</em> là số tiền cuối cùng sau khi đã cấn trừ cước vận chuyển, phí hoàn hàng và công nợ kỳ trước.
+                                    </span>
+                                    <span>
+                                        <strong>Lưu ý trạng thái thanh toán:</strong> Trạng thái <em>Đã thanh toán</em> xác nhận phiên đối soát đã hoàn tất thanh toán theo nghiệp vụ hệ thống. Thời điểm tiền về tài khoản ngân hàng phụ thuộc vào xác nhận chuyển khoản của ngân hàng.
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+                </section>
+
+                <!-- =========================================================
+                     TAB 2: LỊCH SỬ THANH TOÁN (Settlement Batches)
+                     ========================================================= -->
+                <section id="cod-panel-settlements" role="tabpanel" aria-labelledby="tab-btn-settlements" class="d-flex flex-column gap-3" hidden>
+
+                    <div class="le-shop-card p-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <div class="d-flex flex-wrap align-items-center gap-2" role="group" aria-label="Lọc theo trạng thái thanh toán">
+                            <button type="button" data-batch-status="" class="le-cod-pill is-active">Tất cả</button>
+                            <button type="button" data-batch-status="PAID" class="le-cod-pill">Đã thanh toán</button>
+                            <button type="button" data-batch-status="CONFIRMED" class="le-cod-pill">Đã xác nhận</button>
+                            <button type="button" data-batch-status="DRAFT" class="le-cod-pill">Bản nháp</button>
+                        </div>
+                        <span id="cod-batches-summary-count" class="le-tabular" style="font-size:12px;color:var(--le-ink-nav);">0 phiên đối soát</span>
+                    </div>
+
+                    <div id="cod-batches-error" class="le-cod-error-box" hidden>
+                        <div class="d-flex align-items-center gap-2">
+                            <i data-lucide="alert-circle" style="width:18px;height:18px;flex-shrink:0;" aria-hidden="true"></i>
+                            <span id="cod-batches-error-msg">Không thể tải lịch sử thanh toán.</span>
+                        </div>
+                        <button id="cod-batches-retry-btn" type="button" class="le-shop-btn le-shop-btn-outline" style="min-height:34px;">Thử lại</button>
+                    </div>
+
+                    <div class="le-shop-card">
+                        <div class="table-responsive">
+                            <table class="le-shop-table le-tabular">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Mã phiên đối soát</th>
+                                        <th scope="col">Ngày tạo phiên</th>
+                                        <th scope="col" class="text-end">Tổng COD hàng</th>
+                                        <th scope="col" class="text-end">Cước bị trừ</th>
+                                        <th scope="col" class="text-end">Phí hoàn</th>
+                                        <th scope="col" class="text-end">Nợ kỳ trước</th>
+                                        <th scope="col" class="text-end">Thực nhận</th>
+                                        <th scope="col">Trạng thái thanh toán</th>
+                                        <th scope="col" class="text-end">Thao tác</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="cod-batches-tbody">
+                                    <tr><td colspan="9" class="text-center py-4" style="color:var(--le-muted);">Đang tải lịch sử thanh toán...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div id="cod-batches-footer" class="border-top px-4 py-3 d-flex flex-wrap justify-content-between align-items-center gap-2"
+                             style="border-color:var(--le-outline) !important;font-size:13px;color:var(--le-ink-nav);">
+                            <span id="cod-batches-range" class="le-tabular">0 phiên đối soát</span>
+                            <div id="cod-batches-pager" class="d-flex gap-1"></div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- =========================================================
+                     TAB 3: SỔ GIAO DỊCH (Immutable COD Ledger)
+                     ========================================================= -->
+                <section id="cod-panel-ledger" role="tabpanel" aria-labelledby="tab-btn-ledger" class="d-flex flex-column gap-3" hidden>
+
+                    <form id="cod-ledger-filter" class="le-shop-card p-3 d-flex flex-wrap align-items-end gap-3">
+                        <div style="flex:1 1 220px;min-width:200px;">
+                            <label for="ledger-tracking-input" class="le-shop-label">Mã vận đơn</label>
+                            <div class="position-relative">
+                                <input id="ledger-tracking-input" type="text" class="le-shop-input le-tabular"
+                                       placeholder="Nhập chính xác mã vận đơn (VD: LE26...)" autocomplete="off">
+                            </div>
+                        </div>
+
+                        <div style="flex:1 1 200px;min-width:190px;">
+                            <label for="ledger-tx-type" class="le-shop-label">Loại giao dịch</label>
+                            <select id="ledger-tx-type" class="le-shop-select">
+                                <option value="">Tất cả loại giao dịch</option>
+                                <option value="COLLECTED_FROM_RECEIVER">Shipper thu tiền hộ</option>
+                                <option value="REMITTED_TO_HUB">Bưu cục xác nhận nhận quỹ</option>
+                                <option value="SETTLED_TO_SHOP">Thanh toán về Shop</option>
+                                <option value="ADJUSTMENT">Điều chỉnh số dư</option>
+                                <option value="REVERSAL">Hủy / Đảo giao dịch</option>
+                            </select>
+                        </div>
+
+                        <div style="flex:0 1 auto;">
+                            <label for="ledger-from-date" class="le-shop-label">Từ ngày</label>
+                            <input id="ledger-from-date" type="date" class="le-shop-input le-tabular" style="width:auto;">
+                        </div>
+
+                        <div style="flex:0 1 auto;">
+                            <label for="ledger-to-date" class="le-shop-label">Đến ngày</label>
+                            <input id="ledger-to-date" type="date" class="le-shop-input le-tabular" style="width:auto;">
+                        </div>
+
+                        <div class="d-flex align-items-center gap-2">
+                            <button type="submit" class="le-shop-btn le-shop-btn-dark">
+                                <i data-lucide="search" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                <span>Tra cứu</span>
+                            </button>
+                            <button id="ledger-reset-btn" type="button" class="le-shop-btn le-shop-btn-outline">Đặt lại</button>
+                        </div>
+                    </form>
+
+                    <div class="le-cod-info-note">
+                        <i data-lucide="lock" style="width:15px;height:15px;flex-shrink:0;margin-top:2px;" aria-hidden="true"></i>
+                        <span>
+                            <strong>Sổ giao dịch bất biến:</strong> Mọi biến động thu hộ, nộp quỹ và thanh toán đều được ghi nhận nối tiếp theo thời gian, không bị ghi đè. Tra cứu theo mã vận đơn hỗ trợ đối chiếu chính xác mã đơn hàng của Shop.
+                        </span>
+                    </div>
+
+                    <div id="cod-ledger-error" class="le-cod-error-box" hidden>
+                        <div class="d-flex align-items-center gap-2">
+                            <i data-lucide="alert-circle" style="width:18px;height:18px;flex-shrink:0;" aria-hidden="true"></i>
+                            <span id="cod-ledger-error-msg">Không thể tải sổ giao dịch COD.</span>
+                        </div>
+                        <button id="cod-ledger-retry-btn" type="button" class="le-shop-btn le-shop-btn-outline" style="min-height:34px;">Thử lại</button>
+                    </div>
+
+                    <div class="le-shop-card">
+                        <div class="table-responsive">
+                            <table class="le-shop-table le-tabular">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Mã giao dịch</th>
+                                        <th scope="col">Mã vận đơn</th>
+                                        <th scope="col">Loại giao dịch</th>
+                                        <th scope="col" class="text-end">Số tiền</th>
+                                        <th scope="col">Thời gian phát sinh</th>
+                                        <th scope="col">Trạng thái</th>
+                                        <th scope="col">Thông tin tham chiếu</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="cod-ledger-tbody">
+                                    <tr><td colspan="7" class="text-center py-4" style="color:var(--le-muted);">Đang tải sổ giao dịch...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="border-top px-4 py-3 d-flex flex-wrap justify-content-between align-items-center gap-2"
+                             style="border-color:var(--le-outline) !important;font-size:13px;color:var(--le-ink-nav);">
+                            <span id="cod-ledger-range" class="le-tabular">0 giao dịch</span>
+                            <div id="cod-ledger-pager" class="d-flex gap-1"></div>
+                        </div>
+                    </div>
+                </section>
+
+            </div>
+        </main>
+    </div>
+
+    <!-- =========================================================
+         SLIDE-OVER DRAWER: CHI TIẾT PHIÊN ĐỐI SOÁT & BREAKDOWN
+         ========================================================= -->
+    <div id="cod-batch-drawer" class="le-shop-drawer-backdrop" role="dialog" aria-modal="true" aria-labelledby="drawer-batch-code" hidden>
+        <div class="le-shop-drawer-panel">
+            <div class="le-shop-drawer-header">
+                <div>
+                    <div class="d-flex align-items-center gap-2">
+                        <h2 id="drawer-batch-code" class="mb-0 fw-bold le-tabular" style="font-size:18px;color:var(--le-on-surface);">Phiên đối soát</h2>
+                        <span id="drawer-batch-status"></span>
+                    </div>
+                    <p id="drawer-batch-meta" class="mb-0 mt-1 le-tabular" style="font-size:12px;color:var(--le-ink-nav);">—</p>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <a id="drawer-batch-full-link" href="/shop/cod" class="le-shop-btn le-shop-btn-outline" style="min-height:34px;">
+                        <i data-lucide="external-link" style="width:14px;height:14px;" aria-hidden="true"></i>
+                        <span>Trang chi tiết</span>
+                    </a>
+                    <button id="drawer-batch-close" type="button" class="le-shop-icon-btn" aria-label="Đóng chi tiết phiên đối soát">
+                        <i data-lucide="x" style="width:18px;height:18px;" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div id="drawer-batch-body" class="p-4 d-flex flex-column gap-4"></div>
+        </div>
+    </div>
+
+    <th:block th:replace="~{shop/fragments/sidebar :: notificationDrawer}"></th:block>
+    <th:block th:replace="~{shop/fragments/sidebar :: toastBanner}"></th:block>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script th:src="@{/js/shop/shop-common.js}"></script>
+    <script th:src="@{/js/shop/cod.js}"></script>
+</th:block>
+</html>
