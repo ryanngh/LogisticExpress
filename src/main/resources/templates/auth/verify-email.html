@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='Xác thực email — UTE Express',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/auth/auth.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <main id="main-content" class="le-auth-backdrop">
+        <a th:href="@{/}" class="d-inline-flex align-items-center gap-2 text-decoration-none bg-white px-3 py-2 rounded-pill shadow-sm"
+           style="color:var(--le-on-surface);font-weight:700;font-size:14px;">
+            <span class="d-inline-grid place-items-center rounded"
+                  style="width:28px;height:28px;background:var(--le-primary);color:#fff;display:inline-grid;place-items:center;">
+                <i data-lucide="route" style="width:16px;height:16px;" aria-hidden="true"></i>
+            </span>
+            <span>UTE Express</span>
+        </a>
+
+        <section class="le-auth-card text-center" aria-labelledby="verify-title">
+            <div class="d-flex justify-content-center mb-3">
+                <span th:if="${verified}"
+                      class="d-inline-flex align-items-center justify-content-center rounded-circle"
+                      style="width:56px;height:56px;background:var(--le-success-container);color:var(--le-success);border:1px solid var(--le-success-border);">
+                    <i data-lucide="check-circle-2" style="width:28px;height:28px;" aria-hidden="true"></i>
+                </span>
+                <span th:unless="${verified}"
+                      class="d-inline-flex align-items-center justify-content-center rounded-circle"
+                      style="width:56px;height:56px;background:var(--le-rose);color:var(--le-primary);border:1px solid var(--le-rose-line);">
+                    <i data-lucide="alert-circle" style="width:28px;height:28px;" aria-hidden="true"></i>
+                </span>
+            </div>
+
+            <h1 id="verify-title" class="le-auth-title mb-2"
+                th:text="${verified ? 'Xác thực email thành công' : 'Không thể xác thực email'}">
+                Xác thực email
+            </h1>
+
+            <p class="mb-4" style="color:var(--le-ink-body);font-size:14px;line-height:1.6;"
+               th:text="${verified ? 'Tài khoản của bạn đã được kích hoạt. Bạn có thể đăng nhập để bắt đầu tạo và quản lý vận đơn.' : errorMessage}">
+                Trạng thái xác thực
+            </p>
+
+            <div class="d-grid gap-2">
+                <a th:href="@{/login}" class="btn le-btn-primary py-2 fw-semibold">
+                    Đi tới trang đăng nhập
+                </a>
+                <a th:href="@{/}" class="btn btn-outline-secondary py-2" style="font-size:14px;">
+                    Quay về trang chủ
+                </a>
+            </div>
+        </section>
+    </main>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script>
+        if (window.lucide && typeof window.lucide.createIcons === 'function') {
+            window.lucide.createIcons();
+        }
+    </script>
+</th:block>
+</html>
