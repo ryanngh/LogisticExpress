@@ -64,6 +64,10 @@ app:
       window-seconds: ${APP_AUTH_LOGIN_RATE_LIMIT_WINDOW_SECONDS:300}
   outbox:
     poll-delay-ms: ${APP_OUTBOX_POLL_DELAY_MS:5000}
+  websocket:
+    allowed-origins: ${APP_WEBSOCKET_ALLOWED_ORIGINS:${APP_BASE_URL:http://localhost:8080}}
+  simulator:
+    tick-ms: ${APP_SIMULATOR_TICK_MS:2000}
 
 jwt:
   secret: ${JWT_SECRET}

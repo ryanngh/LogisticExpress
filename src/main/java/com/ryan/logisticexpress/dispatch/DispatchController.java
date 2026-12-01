@@ -3,6 +3,8 @@ package com.ryan.logisticexpress.dispatch;
 import com.ryan.logisticexpress.dispatch.dto.DispatchDtos.*;
 import com.ryan.logisticexpress.dispatch.dto.VrptwDtos.*;
 import com.ryan.logisticexpress.dispatch.service.DispatchService;
+import com.ryan.logisticexpress.dispatch.service.RouteSimulatorService;
+import com.ryan.logisticexpress.dispatch.service.RouteSimulatorService.SimulationStatusResponse;
 import com.ryan.logisticexpress.dispatch.service.VrptwSolverService;
 import com.ryan.logisticexpress.security.CustomUserDetails;
 import com.ryan.logisticexpress.shipment.dto.ShipmentResponse;
@@ -29,6 +31,7 @@ public class DispatchController {
 
     private final DispatchService dispatchService;
     private final VrptwSolverService vrptwSolverService;
+    private final RouteSimulatorService routeSimulatorService;
     private final ShipmentService shipmentService;
     private final ShipmentRescueService shipmentRescueService;
 
@@ -58,6 +61,24 @@ public class DispatchController {
             @AuthenticationPrincipal CustomUserDetails user
     ) {
         return ResponseEntity.ok(dispatchService.startPlannedRoute(id, user.getId()));
+    }
+
+    @PostMapping("/routes/{id}/simulate/start")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public ResponseEntity<SimulationStatusResponse> startRouteSimulation(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(routeSimulatorService.startRouteSimulation(id, user.getId()));
+    }
+
+    @PostMapping("/routes/{id}/simulate/stop")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public ResponseEntity<SimulationStatusResponse> stopRouteSimulation(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(routeSimulatorService.stopRouteSimulation(id, user.getId()));
     }
 
     @GetMapping("/clusters")

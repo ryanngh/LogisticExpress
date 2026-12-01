@@ -969,6 +969,25 @@ public class ShipmentService {
         return addr;
     }
 
+    @Transactional(readOnly = true)
+    public Optional<Shipment> findEntityByTrackingCode(String trackingCode) {
+        if (!hasText(trackingCode)) {
+            return Optional.empty();
+        }
+        return shipmentRepository.findByTrackingCode(trackingCode.trim().toUpperCase());
+    }
+
+    @Transactional(readOnly = true)
+    public List<Shipment> findOutForDeliveryShipmentsByShipper(UUID shipperId) {
+        if (shipperId == null) {
+            return List.of();
+        }
+        return shipmentRepository.findByAssignedDeliveryShipperIdAndCurrentStatusIn(
+                shipperId,
+                List.of(ShipmentStatus.OUT_FOR_DELIVERY)
+        );
+    }
+
     private String generateUniqueTrackingCode() {
         String datePrefix = DATE_PREFIX_FORMAT.format(LocalDate.now(VN_ZONE));
         for (int i = 0; i < 10; i++) {
