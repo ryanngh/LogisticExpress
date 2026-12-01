@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='Shop Portal — Tạo vận đơn mới',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/shop/shop.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div class="le-shop-wrapper">
+        <th:block th:replace="~{shop/fragments/sidebar :: sidebar(${activeNav}, ${shopDisplayName}, ${shopPhone}, ${shopInitials})}"></th:block>
+
+        <main id="main-content" class="le-shop-main">
+            <!-- Form Workspace -->
+            <div id="create-form-workspace" class="w-100 d-flex flex-column gap-4">
+                <!-- 1. Breadcrumb & Title -->
+                <div>
+                    <nav aria-label="Breadcrumb" class="d-flex align-items-center gap-2" style="font-size:12px;color:var(--le-ink-nav);">
+                        <a th:href="@{/shop/shipments}" class="text-decoration-none" style="color:var(--le-ink-nav);">Quản lý vận đơn</a>
+                        <span aria-hidden="true">/</span>
+                        <span class="fw-semibold" style="color:var(--le-on-surface);">Tạo vận đơn mới</span>
+                    </nav>
+                    <h1 class="le-shop-page-title mt-1">Tạo vận đơn mới</h1>
+                </div>
+
+                <!-- Top Validation Error Summary (hidden by default) -->
+                <div id="create-error-summary" role="alert" tabindex="-1" hidden
+                     class="rounded-3 border px-4 py-3 d-flex align-items-start gap-3"
+                     style="background:var(--le-rose);border-color:var(--le-rose-line) !important;">
+                    <i data-lucide="alert-circle" style="width:18px;height:18px;color:var(--le-primary);margin-top:2px;flex-shrink:0;" aria-hidden="true"></i>
+                    <div>
+                        <p id="create-error-heading" class="fw-bold mb-1" style="font-size:14px;color:var(--le-wine);">Vui lòng kiểm tra thông tin:</p>
+                        <ul id="create-error-list" class="mb-0 ps-3 d-flex flex-wrap gap-x-4 gap-y-1" style="font-size:13px;color:var(--le-primary-hover);"></ul>
+                    </div>
+                </div>
+
+                <!-- 2. Two-Column Split Workspace -->
+                <div class="row g-4 align-items-start">
+                    <!-- LEFT COLUMN (col-lg-8): Single Flat Card with Hairline Dividers -->
+                    <div class="col-12 col-lg-8">
+                        <div class="le-shop-card">
+
+                            <!-- Section 1: Người gửi -->
+                            <section class="p-4 border-bottom" style="border-color:var(--le-outline) !important;" aria-label="Thông tin người gửi">
+                                <div class="d-flex align-items-start justify-content-between gap-3">
+                                    <div class="min-w-0">
+                                        <p class="text-uppercase fw-semibold mb-1" style="font-size:11px;letter-spacing:0.08em;color:var(--le-muted);">Người gửi</p>
+                                        <p id="sender-summary-line" class="fw-semibold mb-1 le-tabular" style="font-size:15px;color:var(--le-on-surface);">Đang tải thông tin Shop...</p>
+                                        <p id="sender-summary-addr" class="mb-0" style="font-size:13px;color:var(--le-ink-label);">—</p>
+                                        <p id="sender-missing-addr-warn" class="mb-0 mt-1 d-none" style="font-size:12px;color:var(--le-primary-hover);">
+                                            Chưa có địa chỉ lấy hàng mặc định. Nhấn <strong>Thay đổi</strong> để nhập hoặc cập nhật trong Hồ sơ Shop.
+                                        </p>
+                                    </div>
+                                    <button type="button" id="btn-toggle-pickup" class="le-shop-btn le-shop-btn-outline shrink-0" style="min-height:34px;padding:6px 12px;">
+                                        Thay đổi
+                                    </button>
+                                </div>
+
+                                <div id="pickup-edit-fields" hidden class="row g-3 mt-2 pt-3 border-top" style="border-color:var(--le-outline) !important;">
+                                    <div class="col-12 col-sm-6">
+                                        <label for="sender-name" class="le-shop-label">Tên người gửi <span class="text-danger">*</span></label>
+                                        <input id="sender-name" type="text" class="le-shop-input" placeholder="Tên người gửi">
+                                    </div>
+                                    <div class="col-12 col-sm-6">
+                                        <label for="sender-phone" class="le-shop-label">SĐT liên hệ lấy hàng <span class="text-danger">*</span></label>
+                                        <input id="sender-phone" type="tel" class="le-shop-input le-tabular" placeholder="0909123456">
+                                    </div>
+                                    <div class="col-12 col-sm-6">
+                                        <label for="pickup-province" class="le-shop-label">Tỉnh / Thành phố lấy hàng <span class="text-danger">*</span></label>
+                                        <select id="pickup-province" class="le-shop-select"></select>
+                                    </div>
+                                    <div class="col-12 col-sm-6">
+                                        <label for="pickup-ward" class="le-shop-label">Phường / Xã lấy hàng <span class="text-danger">*</span></label>
+                                        <select id="pickup-ward" class="le-shop-select"></select>
+                                    </div>
+                                    <div class="col-12">
+                                        <label for="pickup-street" class="le-shop-label">Số nhà, tên đường lấy hàng <span class="text-danger">*</span></label>
+                                        <input id="pickup-street" type="text" class="le-shop-input" placeholder="VD: 245 Nguyễn Thị Minh Khai">
+                                    </div>
+                                </div>
+                            </section>
+
+                            <!-- Section 2: Người nhận & Địa chỉ giao hàng -->
+                            <section class="p-4 border-bottom d-flex flex-column gap-3" style="border-color:var(--le-outline) !important;" aria-label="Người nhận và địa chỉ giao hàng">
+                                <h2 class="fw-bold mb-0" style="font-size:17px;color:var(--le-on-surface);">2. Người nhận &amp; Địa chỉ giao hàng</h2>
+
+                                <div class="row g-3">
+                                    <div class="col-12 col-sm-6">
+                                        <label for="recv-name" class="le-shop-label">Họ tên người nhận <span class="text-danger">*</span></label>
+                                        <input id="recv-name" type="text" class="le-shop-input" placeholder="VD: Nguyễn Hoàng Nam">
+                                    </div>
+                                    <div class="col-12 col-sm-6">
+                                        <label for="recv-phone" class="le-shop-label">Số điện thoại <span class="text-danger">*</span></label>
+                                        <input id="recv-phone" type="tel" class="le-shop-input le-tabular" placeholder="VD: 0912345678">
+                                    </div>
+                                </div>
+
+                                <!-- Smart Address Normalize Input (B6 Case 2 Pending Backend API) -->
+                                <div>
+                                    <label for="smart-addr-paste" class="le-shop-label">Dán địa chỉ tự do để chuẩn hóa 2 cấp</label>
+                                    <div class="input-group">
+                                        <input id="smart-addr-paste" type="text" class="form-control le-shop-input" style="border-top-right-radius:0;border-bottom-right-radius:0;"
+                                               placeholder="VD: 45 Hai Bà Trưng, P. Bến Nghé, Q1, TP.HCM">
+                                        <button type="button" id="btn-normalize-addr" class="le-shop-btn le-shop-btn-outline"
+                                                style="border-top-left-radius:0;border-bottom-left-radius:0;">
+                                            Chuẩn hóa
+                                        </button>
+                                    </div>
+                                    <div id="smart-addr-notice" hidden class="mt-2 rounded-3 border px-3 py-2 d-flex align-items-start gap-2"
+                                         style="background:var(--le-warning-container);border-color:var(--le-warning-border) !important;color:var(--le-on-warning-container);font-size:12px;">
+                                        <i data-lucide="alert-triangle" style="width:15px;height:15px;color:var(--le-warning);flex-shrink:0;margin-top:2px;" aria-hidden="true"></i>
+                                        <span>Chuẩn hóa địa chỉ tự động 2 cấp (<strong>B6 — Phase 6A</strong>) đang chờ Backend API <code>/api/address/normalize</code>. Vui lòng chọn Tỉnh/Thành phố và Phường/Xã thủ công bên dưới.</span>
+                                    </div>
+                                </div>
+
+                                <!-- 2-Tier Dependent Selects -->
+                                <div class="row g-3">
+                                    <div class="col-12 col-sm-6">
+                                        <label for="recv-province" class="le-shop-label">Tỉnh / Thành phố <span class="text-danger">*</span></label>
+                                        <select id="recv-province" class="le-shop-select"></select>
+                                    </div>
+                                    <div class="col-12 col-sm-6">
+                                        <label for="recv-ward" class="le-shop-label">Phường / Xã <span class="text-danger">*</span></label>
+                                        <select id="recv-ward" class="le-shop-select">
+                                            <option value="">— Chọn Tỉnh/Thành trước —</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label for="recv-street" class="le-shop-label">Số nhà, tên đường chi tiết <span class="text-danger">*</span></label>
+                                    <input id="recv-street" type="text" class="le-shop-input" placeholder="VD: 45 Hai Bà Trưng">
+                                </div>
+                            </section>
+
+                            <!-- Section 3: Kiện hàng & Thanh toán -->
+                            <section class="p-4 d-flex flex-column gap-4" aria-label="Kiện hàng và thanh toán">
+                                <h2 class="fw-bold mb-0" style="font-size:17px;color:var(--le-on-surface);">3. Kiện hàng &amp; Thanh toán</h2>
+
+                                <!-- Dynamic Service Selector -->
+                                <div>
+                                    <p class="le-shop-label">Chọn dịch vụ vận chuyển <span class="text-danger">*</span></p>
+                                    <div id="create-service-grid" class="row g-3" role="radiogroup" aria-label="Chọn dịch vụ vận chuyển">
+                                        <div class="col-12" style="font-size:13px;color:var(--le-muted);">Đang tải danh mục dịch vụ...</div>
+                                    </div>
+                                </div>
+
+                                <!-- Weight & Dimensions -->
+                                <div>
+                                    <div class="row g-3">
+                                        <div class="col-6 col-sm-3">
+                                            <label for="inp-weight" class="le-shop-label">Cân nặng thực (g) <span class="text-danger">*</span></label>
+                                            <input id="inp-weight" type="number" min="1" value="850" class="le-shop-input le-tabular">
+                                        </div>
+                                        <div class="col-6 col-sm-3">
+                                            <label for="inp-len" class="le-shop-label fw-medium">Dài (cm)</label>
+                                            <input id="inp-len" type="number" min="1" value="30" class="le-shop-input le-tabular">
+                                        </div>
+                                        <div class="col-6 col-sm-3">
+                                            <label for="inp-wid" class="le-shop-label fw-medium">Rộng (cm)</label>
+                                            <input id="inp-wid" type="number" min="1" value="20" class="le-shop-input le-tabular">
+                                        </div>
+                                        <div class="col-6 col-sm-3">
+                                            <label for="inp-hei" class="le-shop-label fw-medium">Cao (cm)</label>
+                                            <input id="inp-hei" type="number" min="1" value="15" class="le-shop-input le-tabular">
+                                        </div>
+                                    </div>
+                                    <p id="weight-helper" class="mb-0 mt-2 le-tabular" style="font-size:12px;color:var(--le-muted);">
+                                        Quy đổi: — → Tính cước theo <strong style="color:var(--le-on-surface);">—</strong>
+                                    </p>
+                                </div>
+
+                                <!-- COD & Declared Value -->
+                                <div class="row g-3">
+                                    <div class="col-12 col-sm-6">
+                                        <label for="inp-cod" class="le-shop-label">Tiền thu hộ COD (đ)</label>
+                                        <input id="inp-cod" type="number" min="0" step="1000" value="0" class="le-shop-input le-tabular fw-semibold">
+                                    </div>
+                                    <div class="col-12 col-sm-6">
+                                        <label for="inp-declared" class="le-shop-label">Giá trị khai báo (đ)</label>
+                                        <input id="inp-declared" type="number" min="0" step="1000" value="0" class="le-shop-input le-tabular">
+                                        <p class="mb-0 mt-1" style="font-size:11px;color:var(--le-muted);">Bảo hiểm 0,5% nếu &gt; 1.000.000 đ</p>
+                                    </div>
+                                </div>
+
+                                <!-- Fee Payer -->
+                                <div>
+                                    <p class="le-shop-label">Bên thanh toán cước <span class="text-danger">*</span></p>
+                                    <div class="row g-2" role="group" aria-label="Chọn bên thanh toán cước">
+                                        <div class="col-12 col-sm-6">
+                                            <button type="button" data-payer="SENDER" class="le-shop-payer-btn">Người gửi trả (Shop)</button>
+                                        </div>
+                                        <div class="col-12 col-sm-6">
+                                            <button type="button" data-payer="RECEIVER" class="le-shop-payer-btn is-selected">Người nhận trả</button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Optional Delivery Schedule -->
+                                <details class="rounded-3 border px-3 py-2" style="background:var(--le-surface-alt);border-color:var(--le-outline) !important;">
+                                    <summary class="fw-semibold" style="font-size:12px;color:var(--le-on-surface);cursor:pointer;">
+                                        Lịch giao dự kiến (tùy chọn)
+                                    </summary>
+                                    <div class="row g-3 mt-1 pt-2 border-top" style="border-color:var(--le-outline) !important;">
+                                        <div class="col-12 col-sm-4">
+                                            <label for="deliv-date" class="le-shop-label fw-medium">Ngày giao</label>
+                                            <input id="deliv-date" type="date" class="le-shop-input le-tabular">
+                                        </div>
+                                        <div class="col-6 col-sm-4">
+                                            <label for="deliv-from" class="le-shop-label fw-medium">Từ giờ</label>
+                                            <select id="deliv-from" class="le-shop-select le-tabular">
+                                                <option value="">Không chọn</option>
+                                                <option value="480">08:00</option>
+                                                <option value="780">13:00</option>
+                                                <option value="1080">18:00</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-6 col-sm-4">
+                                            <label for="deliv-to" class="le-shop-label fw-medium">Đến giờ</label>
+                                            <select id="deliv-to" class="le-shop-select le-tabular">
+                                                <option value="">Không chọn</option>
+                                                <option value="720">12:00</option>
+                                                <option value="1020">17:00</option>
+                                                <option value="1260">21:00</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                </details>
+                            </section>
+
+                        </div>
+                    </div>
+
+                    <!-- RIGHT STICKY SUMMARY COLUMN (col-lg-4) -->
+                    <aside class="col-12 col-lg-4 position-lg-sticky" style="top:24px;">
+                        <div class="le-shop-card p-4 d-flex flex-column gap-3">
+                            <div class="d-flex align-items-center justify-content-between gap-2 pb-3 border-bottom" style="border-color:var(--le-outline) !important;">
+                                <h2 class="fw-bold mb-0" style="font-size:17px;color:var(--le-on-surface);">Chi phí vận chuyển</h2>
+                                <span id="q-zone-badge" class="le-shop-badge le-badge-neutral">Chưa rõ</span>
+                            </div>
+
+                            <div class="d-flex flex-column gap-2 le-tabular" style="font-size:13px;">
+                                <div class="d-flex justify-content-between gap-2">
+                                    <span style="color:var(--le-ink-nav);">Dịch vụ</span>
+                                    <span id="q-service" class="fw-medium">—</span>
+                                </div>
+                                <div class="d-flex justify-content-between gap-2">
+                                    <span style="color:var(--le-ink-nav);">Khối lượng tính cước</span>
+                                    <span id="q-weight" class="fw-medium">—</span>
+                                </div>
+                                <div class="d-flex justify-content-between gap-2">
+                                    <span style="color:var(--le-ink-nav);">Cước cơ bản</span>
+                                    <span id="q-base-fee" class="fw-medium">—</span>
+                                </div>
+                                <div class="d-flex justify-content-between gap-2">
+                                    <span style="color:var(--le-ink-nav);">Phí bảo hiểm</span>
+                                    <span id="q-ins-fee" class="fw-medium">—</span>
+                                </div>
+                                <div class="d-flex justify-content-between gap-2 pt-2 border-top" style="border-top-style:dashed !important;border-color:var(--le-outline) !important;">
+                                    <span class="fw-semibold">Tổng cước</span>
+                                    <span id="q-total-fee" class="fw-bold">—</span>
+                                </div>
+                                <div class="d-flex justify-content-between gap-2">
+                                    <span style="color:var(--le-ink-nav);">Phí hoàn dự kiến</span>
+                                    <span id="q-return-fee" style="color:var(--le-ink-nav);">—</span>
+                                </div>
+                            </div>
+
+                            <p id="q-quote-error" class="mb-0 d-none" style="font-size:12px;color:var(--le-primary-hover);"></p>
+
+                            <div class="border-top pt-3 mt-1" style="border-color:var(--le-outline) !important;">
+                                <p class="mb-1" style="font-size:12px;color:var(--le-ink-nav);">Shipper thu người nhận</p>
+                                <p id="q-collect-total" class="fw-bold mb-1 le-tabular" style="font-size:22px;line-height:28px;color:var(--le-on-surface);">—</p>
+                                <p id="q-collect-formula" class="mb-0 le-tabular" style="font-size:11px;color:var(--le-muted);">Chọn Tỉnh/Thành gửi và nhận để tính cước.</p>
+                            </div>
+
+                            <button id="btn-submit-shipment" type="button" class="le-shop-btn le-shop-btn-primary w-100 py-2">
+                                Tạo vận đơn
+                            </button>
+                        </div>
+                    </aside>
+                </div>
+            </div>
+
+            <!-- 3-Zone Success View (hidden until created) -->
+            <div id="create-success-workspace" class="mx-auto mt-2 d-flex flex-column gap-3" style="max-width:720px;" hidden>
+                <nav aria-label="Breadcrumb" class="d-flex align-items-center gap-2" style="font-size:12px;color:var(--le-ink-nav);">
+                    <a th:href="@{/shop/shipments}" class="text-decoration-none" style="color:var(--le-ink-nav);">Quản lý vận đơn</a>
+                    <span aria-hidden="true">/</span>
+                    <span>Tạo vận đơn mới</span>
+                    <span aria-hidden="true">/</span>
+                    <span class="fw-semibold" style="color:var(--le-on-surface);">Xác nhận</span>
+                </nav>
+
+                <section class="le-shop-card" aria-label="Xác nhận tạo vận đơn thành công">
+                    <!-- Zone 1 -->
+                    <div class="p-4 border-bottom" style="border-color:var(--le-outline) !important;">
+                        <div class="d-flex align-items-center gap-2">
+                            <i data-lucide="check-circle-2" style="width:22px;height:22px;color:var(--le-success);" aria-hidden="true"></i>
+                            <h1 class="fw-bold mb-0" style="font-size:17px;color:var(--le-on-surface);">Tạo vận đơn thành công</h1>
+                        </div>
+                        <div class="mt-3 d-flex flex-wrap align-items-center justify-content-between gap-3">
+                            <div>
+                                <p id="suc-tracking-code" class="fw-bold mb-0 le-tabular" style="font-size:22px;color:var(--le-on-surface);">—</p>
+                                <p class="mb-0 mt-1" style="font-size:13px;color:var(--le-muted);">Đã tạo · Chờ phân công lấy hàng</p>
+                            </div>
+                            <button id="btn-suc-copy" type="button" class="le-shop-btn le-shop-btn-outline">
+                                <i data-lucide="copy" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                <span>Sao chép mã</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Zone 2 -->
+                    <div class="p-4 border-bottom d-flex flex-column gap-2 le-tabular" style="border-color:var(--le-outline) !important;font-size:13px;">
+                        <div class="d-flex justify-content-between gap-3"><span style="color:var(--le-ink-nav);">Người nhận</span><span id="suc-receiver" class="fw-medium text-end">—</span></div>
+                        <div class="d-flex justify-content-between gap-3"><span style="color:var(--le-ink-nav);">Địa chỉ giao</span><span id="suc-address" class="fw-medium text-end">—</span></div>
+                        <div class="d-flex justify-content-between gap-3"><span style="color:var(--le-ink-nav);">Dịch vụ &amp; Khối lượng</span><span id="suc-service-weight" class="fw-medium text-end">—</span></div>
+                        <div class="d-flex justify-content-between gap-3"><span style="color:var(--le-ink-nav);">Tiền thu hộ COD</span><span id="suc-cod" class="fw-medium">—</span></div>
+                        <div class="d-flex justify-content-between gap-3"><span style="color:var(--le-ink-nav);">Cước vận chuyển</span><span id="suc-fee" class="fw-medium">—</span></div>
+                        <div class="pt-3 mt-1 border-top d-flex justify-content-between align-items-baseline gap-3" style="border-color:var(--le-outline) !important;">
+                            <span class="fw-semibold">Shipper cần thu người nhận</span>
+                            <span id="suc-collect" class="fw-bold" style="font-size:17px;">—</span>
+                        </div>
+                    </div>
+
+                    <!-- Zone 3 -->
+                    <div class="px-4 py-3 d-flex flex-wrap align-items-center justify-content-between gap-3" style="background:var(--le-surface-alt);">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <button id="btn-suc-print" type="button" class="le-shop-btn le-shop-btn-primary">
+                                <i data-lucide="printer" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                <span>In nhãn vận đơn A6</span>
+                            </button>
+                            <button id="btn-suc-next" type="button" class="le-shop-btn le-shop-btn-outline">
+                                <i data-lucide="plus" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                <span>Tạo vận đơn tiếp theo</span>
+                            </button>
+                        </div>
+                        <a th:href="@{/shop/shipments}" class="fw-semibold text-decoration-none d-inline-flex align-items-center gap-1"
+                           style="font-size:12px;color:var(--le-ink-nav);">
+                            <span>Về danh sách vận đơn</span>
+                            <i data-lucide="arrow-right" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        </a>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <th:block th:replace="~{shop/fragments/sidebar :: notificationDrawer}"></th:block>
+    <th:block th:replace="~{shop/fragments/sidebar :: a6LabelModal}"></th:block>
+    <th:block th:replace="~{shop/fragments/sidebar :: toastBanner}"></th:block>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script th:src="@{/js/shop/shop-common.js}"></script>
+    <script th:src="@{/js/shop/create-shipment.js}"></script>
+</th:block>
+</html>

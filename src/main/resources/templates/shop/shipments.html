@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='Shop Portal — Quản lý vận đơn',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/shop/shop.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div class="le-shop-wrapper">
+        <th:block th:replace="~{shop/fragments/sidebar :: sidebar(${activeNav}, ${shopDisplayName}, ${shopPhone}, ${shopInitials})}"></th:block>
+
+        <main id="main-content" class="le-shop-main"
+              th:attr="data-initial-tab=${initialTab},
+                       data-initial-status=${initialStatus},
+                       data-initial-code=${initialTrackingCode},
+                       data-initial-open=${initialOpenTrackingCode}">
+            <div class="w-100 d-flex flex-column gap-4">
+
+                <!-- 1. Page Header Row -->
+                <header class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+                    <div>
+                        <h1 class="le-shop-page-title">Quản lý vận đơn</h1>
+                        <p class="le-shop-page-subtitle">Tìm kiếm, lọc trạng thái, in nhãn mã vạch và xử lý đơn sự cố.</p>
+                    </div>
+                    <a th:href="@{/shop/shipments/new}" class="le-shop-btn le-shop-btn-primary">
+                        <i data-lucide="plus" style="width:16px;height:16px;" aria-hidden="true"></i>
+                        <span>Tạo vận đơn</span>
+                    </a>
+                </header>
+
+                <!-- 2. Horizontal Status Tab Strip -->
+                <div class="le-shop-tabs" role="tablist" aria-label="Lọc nhanh theo nhóm trạng thái">
+                    <button type="button" role="tab" data-tab="all" class="le-shop-tab is-active" aria-selected="true">
+                        Tất cả <span class="le-tabular" data-tab-count="all">(0)</span>
+                    </button>
+                    <button type="button" role="tab" data-tab="pickup" class="le-shop-tab" aria-selected="false">
+                        Chờ lấy <span class="le-tabular" data-tab-count="pickup">(0)</span>
+                    </button>
+                    <button type="button" role="tab" data-tab="linehaul" class="le-shop-tab" aria-selected="false">
+                        Đang trung chuyển <span class="le-tabular" data-tab-count="linehaul">(0)</span>
+                    </button>
+                    <button type="button" role="tab" data-tab="delivering" class="le-shop-tab" aria-selected="false">
+                        Đang giao <span class="le-tabular" data-tab-count="delivering">(0)</span>
+                    </button>
+                    <button type="button" role="tab" data-tab="rescue" class="le-shop-tab" aria-selected="false">
+                        <span>Cần cứu đơn</span>
+                        <span id="tab-rescue-pill" class="le-shop-nav-badge d-none" data-tab-count="rescue">0</span>
+                    </button>
+                    <button type="button" role="tab" data-tab="delivered" class="le-shop-tab" aria-selected="false">
+                        Đã giao <span class="le-tabular" data-tab-count="delivered">(0)</span>
+                    </button>
+                    <button type="button" role="tab" data-tab="return_cancel" class="le-shop-tab" aria-selected="false">
+                        Hoàn / Hủy <span class="le-tabular" data-tab-count="return_cancel">(0)</span>
+                    </button>
+                </div>
+
+                <!-- 2B. Rescue Rule Banner (Shown only when tab === rescue) -->
+                <div id="rescue-rule-banner" class="d-none rounded-3 border px-4 py-3 align-items-start gap-2"
+                     style="background:var(--le-rose);border-color:var(--le-rose-line) !important;color:var(--le-wine);font-size:13px;">
+                    <i data-lucide="clock" style="width:16px;height:16px;color:var(--le-primary);flex-shrink:0;margin-top:2px;" aria-hidden="true"></i>
+                    <p class="mb-0">
+                        Mỗi đơn chờ hoàn có <strong class="fw-semibold">1 lượt cứu duy nhất trong 24 giờ</strong>
+                        tính từ thời điểm bắt đầu trạng thái chờ hoàn trước khi hệ thống chuyển hoàn về Shop.
+                        <em>(Lưu ý: Lựa chọn giao lại / đổi COD khi đang chờ hoàn thuộc Phase 6A H4 đang chờ Backend API; Shop có thể xác nhận hoàn ngay.)</em>
+                    </p>
+                </div>
+
+                <!-- 3. Single-Row Flat Filter Bar -->
+                <form id="shipments-filter-form" class="le-shop-card p-3 d-flex flex-wrap align-items-center gap-2">
+                    <div class="position-relative flex-grow-1" style="min-width:220px;">
+                        <label for="filter-tracking-code" class="visually-hidden">Tìm theo mã vận đơn</label>
+                        <i data-lucide="search" class="position-absolute top-50 translate-middle-y"
+                           style="left:10px;width:16px;height:16px;color:var(--le-muted);pointer-events:none;" aria-hidden="true"></i>
+                        <input id="filter-tracking-code" type="text" class="le-shop-input le-tabular" style="padding-left:34px;"
+                               placeholder="Tìm theo mã vận đơn (LE...)">
+                    </div>
+
+                    <div style="width:215px;max-width:100%;">
+                        <label for="filter-status" class="visually-hidden">Lọc theo trạng thái chi tiết</label>
+                        <select id="filter-status" class="le-shop-select">
+                            <option value="">Tất cả 15 trạng thái</option>
+                            <option value="CREATED">Mới tạo (CREATED)</option>
+                            <option value="PICKUP_ASSIGNED">Đã phân công lấy</option>
+                            <option value="PICKED_UP">Đã lấy hàng</option>
+                            <option value="AT_ORIGIN_HUB">Tại bưu cục gốc</option>
+                            <option value="IN_LINEHAUL">Đang trung chuyển</option>
+                            <option value="AT_DEST_HUB">Tại bưu cục đích</option>
+                            <option value="OUT_FOR_DELIVERY">Đang giao hàng</option>
+                            <option value="DELIVERED">Đã giao</option>
+                            <option value="DELIVERY_FAILED">Giao thất bại</option>
+                            <option value="REFUSED">Khách từ chối</option>
+                            <option value="ON_HOLD_FOR_RETURN">Chờ hoàn (Cứu đơn 24h)</option>
+                            <option value="RETURN_INITIATED">Bắt đầu hoàn hàng</option>
+                            <option value="IN_RETURN_TRANSIT">Đang hoàn hàng</option>
+                            <option value="RETURNED">Đã hoàn về Shop</option>
+                            <option value="CANCELLED">Đã hủy</option>
+                        </select>
+                    </div>
+
+                    <div class="d-flex align-items-center gap-2">
+                        <label for="filter-from-date" class="visually-hidden">Từ ngày</label>
+                        <input id="filter-from-date" type="date" class="le-shop-input le-tabular" style="width:auto;">
+                        <span style="font-size:13px;color:var(--le-muted);">–</span>
+                        <label for="filter-to-date" class="visually-hidden">Đến ngày</label>
+                        <input id="filter-to-date" type="date" class="le-shop-input le-tabular" style="width:auto;">
+                    </div>
+
+                    <div class="d-flex align-items-center gap-2">
+                        <button type="submit" class="le-shop-btn le-shop-btn-dark">Lọc</button>
+                        <button type="button" id="btn-reset-filters" class="le-shop-btn le-shop-btn-outline">Đặt lại</button>
+                    </div>
+                </form>
+
+                <!-- 4. Shipments Table Card -->
+                <div id="shipments-table-card" class="le-shop-card">
+                    <div class="table-responsive">
+                        <table class="le-shop-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Mã vận đơn</th>
+                                    <th scope="col">Người nhận &amp; Khu vực</th>
+                                    <th scope="col">Trạng thái</th>
+                                    <th scope="col">COD &amp; Cước</th>
+                                    <th scope="col">Tiến độ</th>
+                                    <th scope="col" class="text-end">Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody id="shipments-tbody">
+                                <tr>
+                                    <td colspan="6" class="text-center py-4" style="color:var(--le-muted);">
+                                        <span class="spinner-border spinner-border-sm text-danger me-2" role="status" aria-hidden="true"></span>
+                                        Đang tải danh sách vận đơn...
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Pagination Footer -->
+                    <div id="shipments-pagination-footer" class="border-top px-4 py-3 d-flex flex-wrap align-items-center justify-content-between gap-3"
+                         style="border-color:var(--le-outline) !important;font-size:13px;color:var(--le-ink-nav);">
+                        <p id="shipments-range-info" class="mb-0 le-tabular">Hiển thị 0 vận đơn</p>
+                        <nav id="shipments-pagination-nav" class="d-flex align-items-center gap-1" aria-label="Phân trang"></nav>
+                    </div>
+                </div>
+
+                <!-- 4B. Empty Search/Filter State -->
+                <section id="shipments-empty-card" class="le-shop-card p-5 text-center d-none" aria-live="polite">
+                    <div class="mx-auto rounded-3 mb-3"
+                         style="width:44px;height:44px;background:var(--le-surface-subtle);color:var(--le-muted);display:grid;place-items:center;">
+                        <i data-lucide="search-x" style="width:20px;height:20px;" aria-hidden="true"></i>
+                    </div>
+                    <h2 class="fw-bold mb-1" style="font-size:17px;color:var(--le-on-surface);">Không tìm thấy vận đơn phù hợp</h2>
+                    <p id="shipments-empty-desc" class="mb-0" style="font-size:13px;color:var(--le-ink-nav);">
+                        Không có vận đơn nào khớp với bộ lọc hiện tại.
+                    </p>
+                    <div class="mt-4 d-flex flex-wrap justify-content-center gap-2">
+                        <button type="button" id="btn-empty-clear-filters" class="le-shop-btn le-shop-btn-outline">Xóa bộ lọc</button>
+                        <a th:href="@{/shop/shipments/new}" class="le-shop-btn le-shop-btn-primary">Tạo vận đơn mới</a>
+                    </div>
+                </section>
+
+            </div>
+        </main>
+    </div>
+
+    <!-- Slide-Over Shipment Detail Drawer -->
+    <div id="shipment-detail-drawer" class="le-shop-drawer-backdrop" hidden>
+        <div role="dialog" aria-modal="true" aria-labelledby="drawer-tracking-title" class="le-shop-drawer-panel">
+            <!-- Sticky Header -->
+            <header class="le-shop-drawer-header">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <h2 id="drawer-tracking-title" class="fw-bold mb-0 le-tabular" style="font-size:20px;color:var(--le-on-surface);">—</h2>
+                    <button type="button" id="drawer-copy-code" class="le-shop-icon-btn" aria-label="Sao chép mã vận đơn">
+                        <i data-lucide="copy" style="width:15px;height:15px;" aria-hidden="true"></i>
+                    </button>
+                    <span id="drawer-status-badge"></span>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" id="drawer-print-a6" class="le-shop-btn le-shop-btn-outline" style="min-height:34px;padding:6px 12px;">
+                        <i data-lucide="printer" style="width:14px;height:14px;" aria-hidden="true"></i>
+                        <span>In nhãn A6</span>
+                    </button>
+                    <button type="button" id="drawer-close-btn" class="le-shop-icon-btn" aria-label="Đóng chi tiết vận đơn">
+                        <i data-lucide="x" style="width:16px;height:16px;" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </header>
+
+            <!-- Dynamic Drawer Content -->
+            <div id="drawer-body-content" class="flex-grow-1">
+                <div class="p-5 text-center" style="color:var(--le-muted);">Đang tải chi tiết vận đơn...</div>
+            </div>
+        </div>
+    </div>
+
+    <th:block th:replace="~{shop/fragments/sidebar :: notificationDrawer}"></th:block>
+    <th:block th:replace="~{shop/fragments/sidebar :: a6LabelModal}"></th:block>
+    <th:block th:replace="~{shop/fragments/sidebar :: toastBanner}"></th:block>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script th:src="@{/js/shop/shop-common.js}"></script>
+    <script th:src="@{/js/shop/shipments.js}"></script>
+</th:block>
+</html>

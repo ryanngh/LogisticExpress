@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='Shop Portal — Ước tính cước vận chuyển',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/shop/shop.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div class="le-shop-wrapper">
+        <th:block th:replace="~{shop/fragments/sidebar :: sidebar(${activeNav}, ${shopDisplayName}, ${shopPhone}, ${shopInitials})}"></th:block>
+
+        <main id="main-content" class="le-shop-main">
+            <div class="w-100 d-flex flex-column gap-4">
+                <!-- 1. Header -->
+                <header class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+                    <div>
+                        <h1 class="le-shop-page-title">Ước tính cước vận chuyển</h1>
+                        <p class="le-shop-page-subtitle">Tra cứu cước vận chuyển, phí bảo hiểm, phí hoàn hàng và tiền COD thu hộ.</p>
+                    </div>
+                    <button type="button" id="btn-view-rate-card" class="le-shop-btn le-shop-btn-outline" data-bs-toggle="modal" data-bs-target="#shopRateCardModal">
+                        <i data-lucide="table-2" style="width:16px;height:16px;" aria-hidden="true"></i>
+                        <span>Xem bảng giá</span>
+                    </button>
+                </header>
+
+                <!-- 2. Two-Column Split -->
+                <div class="row g-4 align-items-start">
+                    <!-- Left Input Form (col-lg-7) -->
+                    <section class="col-12 col-lg-7" aria-label="Thông số ước tính cước">
+                        <div class="le-shop-card p-4 d-flex flex-column gap-4">
+                            <div class="row g-3">
+                                <div class="col-12 col-sm-6">
+                                    <label for="q-from-province" class="le-shop-label">Tỉnh / Thành gửi <span class="text-danger">*</span></label>
+                                    <select id="q-from-province" class="le-shop-select"></select>
+                                </div>
+                                <div class="col-12 col-sm-6">
+                                    <label for="q-to-province" class="le-shop-label">Tỉnh / Thành nhận <span class="text-danger">*</span></label>
+                                    <select id="q-to-province" class="le-shop-select"></select>
+                                </div>
+                            </div>
+
+                            <div>
+                                <p class="le-shop-label">Dịch vụ vận chuyển <span class="text-danger">*</span></p>
+                                <div id="quote-service-grid" class="row g-3" role="radiogroup" aria-label="Chọn dịch vụ vận chuyển">
+                                    <div class="col-12" style="font-size:13px;color:var(--le-muted);">Đang tải dịch vụ...</div>
+                                </div>
+                            </div>
+
+                            <div class="row g-3 align-items-end">
+                                <div class="col-12 col-sm-6 col-xl-3">
+                                    <label for="q-weight" class="le-shop-label">Khối lượng thực tế (g) <span class="text-danger">*</span></label>
+                                    <input id="q-weight" type="number" min="1" value="1200" class="le-shop-input le-tabular">
+                                </div>
+                                <div class="col-4 col-sm-2 col-xl-3">
+                                    <label for="q-len" class="le-shop-label fw-medium">Chiều dài (cm)</label>
+                                    <input id="q-len" type="number" min="1" value="35" class="le-shop-input le-tabular">
+                                </div>
+                                <div class="col-4 col-sm-2 col-xl-3">
+                                    <label for="q-wid" class="le-shop-label fw-medium">Chiều rộng (cm)</label>
+                                    <input id="q-wid" type="number" min="1" value="25" class="le-shop-input le-tabular">
+                                </div>
+                                <div class="col-4 col-sm-2 col-xl-3">
+                                    <label for="q-hei" class="le-shop-label fw-medium">Chiều cao (cm)</label>
+                                    <input id="q-hei" type="number" min="1" value="20" class="le-shop-input le-tabular">
+                                </div>
+                            </div>
+
+                            <div class="row g-3">
+                                <div class="col-12 col-sm-6">
+                                    <label for="q-cod" class="le-shop-label">Tiền thu hộ COD (đ)</label>
+                                    <input id="q-cod" type="number" min="0" step="1000" value="1200000" class="le-shop-input le-tabular fw-semibold">
+                                </div>
+                                <div class="col-12 col-sm-6">
+                                    <label for="q-declared" class="le-shop-label">Giá trị khai báo (đ)</label>
+                                    <input id="q-declared" type="number" min="0" step="1000" value="2000000" class="le-shop-input le-tabular">
+                                    <span class="d-block mt-1" style="font-size:11px;color:var(--le-muted);">Miễn phí bảo hiểm nếu ≤ 1.000.000 đ; 0,5% nếu &gt; 1.000.000 đ.</span>
+                                </div>
+                            </div>
+
+                            <div>
+                                <p class="le-shop-label">Người thanh toán cước</p>
+                                <div class="row g-2" role="group" aria-label="Chọn người thanh toán cước">
+                                    <div class="col-12 col-sm-6">
+                                        <button type="button" data-q-payer="SENDER" class="le-shop-payer-btn is-selected">Người gửi trả (Shop)</button>
+                                    </div>
+                                    <div class="col-12 col-sm-6">
+                                        <button type="button" data-q-payer="RECEIVER" class="le-shop-payer-btn">Người nhận trả</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div id="quote-api-error" class="alert alert-danger d-none mb-0" role="alert" style="font-size:13px;"></div>
+
+                            <button id="btn-calc-quote" type="button" class="le-shop-btn le-shop-btn-primary w-100 py-2">
+                                Tính cước ngay
+                            </button>
+                        </div>
+                    </section>
+
+                    <!-- Right Result Card (col-lg-5) -->
+                    <aside class="col-12 col-lg-5" aria-label="Kết quả báo giá">
+                        <div class="le-shop-card p-4">
+                            <div class="pb-3 border-bottom d-flex justify-content-between align-items-center gap-2" style="border-color:var(--le-outline) !important;">
+                                <h2 class="fw-bold mb-0" style="font-size:17px;color:var(--le-on-surface);">Kết quả báo giá</h2>
+                                <span id="res-zone-tag" class="le-shop-badge le-badge-neutral">—</span>
+                            </div>
+
+                            <!-- Block 1: Khối lượng tính cước -->
+                            <div class="py-3 border-bottom d-flex flex-column gap-2 le-tabular" style="border-color:var(--le-outline) !important;font-size:13px;">
+                                <p class="le-quote-section-title">Khối lượng tính cước</p>
+                                <div class="d-flex justify-content-between gap-2">
+                                    <span style="color:var(--le-ink-nav);">Khối lượng thực tế</span>
+                                    <span id="res-actual-w" class="fw-medium">—</span>
+                                </div>
+                                <div class="d-flex justify-content-between gap-2">
+                                    <span id="res-vol-label" style="color:var(--le-ink-nav);">Khối lượng quy đổi</span>
+                                    <span id="res-vol-w" class="fw-medium">—</span>
+                                </div>
+                                <div class="d-flex justify-content-between gap-2 pt-1">
+                                    <span class="fw-semibold" style="color:var(--le-on-surface);">Khối lượng tính cước</span>
+                                    <strong id="res-bill-w" class="fw-bold" style="color:var(--le-on-surface);">—</strong>
+                                </div>
+                                <p class="mb-0" style="font-size:11px;color:var(--le-muted);">
+                                    Áp dụng giá trị lớn hơn giữa khối lượng thực tế và khối lượng quy đổi.
+                                </p>
+                            </div>
+
+                            <!-- Block 2: Chi tiết chi phí -->
+                            <div class="py-3 d-flex flex-column gap-2 le-tabular" style="font-size:13px;">
+                                <p class="le-quote-section-title">Chi tiết chi phí</p>
+                                <div class="d-flex justify-content-between gap-2">
+                                    <span style="color:var(--le-ink-nav);">Cước vận chuyển cơ bản</span>
+                                    <span id="res-base-fee" class="fw-medium">—</span>
+                                </div>
+                                <div class="d-flex justify-content-between gap-2">
+                                    <span style="color:var(--le-ink-nav);">Phí bảo hiểm hàng hóa</span>
+                                    <span id="res-ins-fee" class="fw-medium">—</span>
+                                </div>
+                                <div class="d-flex justify-content-between gap-2 pt-2 border-top" style="border-top-style:dashed !important;border-color:var(--le-outline) !important;">
+                                    <span class="fw-semibold" style="color:var(--le-on-surface);">Tổng phí vận chuyển</span>
+                                    <span id="res-total-fee" class="fw-bold" style="font-size:15px;color:var(--le-on-surface);">—</span>
+                                </div>
+                                <div class="d-flex justify-content-between gap-2">
+                                    <span style="color:var(--le-muted);">Phí vận chuyển hoàn dự kiến</span>
+                                    <span id="res-return-fee" style="color:var(--le-muted);">—</span>
+                                </div>
+                            </div>
+
+                            <!-- Block 3: Tiền COD thu hộ & Người thanh toán cước -->
+                            <div class="le-quote-cod-box le-tabular">
+                                <div>
+                                    <p id="res-cod-label" class="mb-1 fw-semibold" style="font-size:12px;color:var(--le-ink-label);">Tiền COD thu hộ</p>
+                                    <p id="res-cod-amount" class="fw-bold mb-1" style="font-size:24px;line-height:30px;letter-spacing:-0.02em;color:var(--le-on-surface);">—</p>
+                                    <p id="res-cod-sub" class="mb-0" style="font-size:12px;color:var(--le-ink-nav);">Số tiền Shipper thu từ người nhận</p>
+                                </div>
+
+                                <div class="le-quote-payer-box">
+                                    <div class="d-flex justify-content-between align-items-baseline gap-2">
+                                        <span id="res-payer-row-label" class="fw-semibold" style="font-size:12px;color:var(--le-ink-label);">Người gửi thanh toán cước</span>
+                                        <span id="res-payer-row-value" class="fw-bold" style="font-size:14px;color:var(--le-on-surface);">—</span>
+                                    </div>
+                                    <p id="res-payer-row-note" class="mb-0 mt-1" style="font-size:12px;color:var(--le-ink-nav);">—</p>
+                                </div>
+                            </div>
+
+                            <div class="mt-4">
+                                <button id="btn-use-quote" type="button" class="le-shop-btn le-shop-btn-outline w-100">
+                                    <span>Dùng thông tin này để tạo vận đơn</span>
+                                    <i data-lucide="arrow-right" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </aside>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Rate Card Transparency Modal (03B) -->
+    <div class="modal fade" id="shopRateCardModal" tabindex="-1" aria-labelledby="rate-modal-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content" style="border-radius:12px;border:1px solid var(--le-outline);">
+                <div class="modal-header px-4 py-3 border-bottom" style="border-color:var(--le-outline) !important;">
+                    <div>
+                        <h2 id="rate-modal-title" class="modal-title fw-bold mb-0" style="font-size:18px;color:var(--le-on-surface);">
+                            Bảng giá chuyển phát nhanh nội địa
+                        </h2>
+                        <p class="mb-0 mt-1" style="font-size:12px;color:var(--le-ink-nav);">
+                            Phân vùng theo địa giới hành chính 2 cấp.
+                        </p>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng bảng giá"></button>
+                </div>
+
+                <div class="px-4 pt-3 border-bottom d-flex align-items-center gap-4" id="rate-modal-tabs" role="tablist"
+                     style="border-color:var(--le-outline) !important;">
+                </div>
+
+                <div class="modal-body p-4 d-flex flex-column gap-4">
+                    <div class="table-responsive rounded-3 border" style="border-color:var(--le-outline) !important;">
+                        <table class="le-shop-table le-tabular">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Phân vùng</th>
+                                    <th scope="col">Phạm vi áp dụng</th>
+                                    <th scope="col">Mức cơ bản</th>
+                                    <th scope="col">Cước tăng thêm</th>
+                                    <th scope="col">Phí hoàn</th>
+                                </tr>
+                            </thead>
+                            <tbody id="rate-modal-tbody">
+                                <tr>
+                                    <td colspan="5" class="text-center py-4" style="color:var(--le-ink-nav);">
+                                        Chưa có API công khai / Shop lấy danh sách bảng giá chi tiết (<code>GET /api/ops/rate-cards</code> giới hạn Admin/Manager).
+                                        Vui lòng dùng biểu mẫu <strong>Ước tính cước</strong> (<code>POST /api/public/quote</code>) để tra cứu cước chính xác theo thời gian thực.
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="row g-3 pt-3 border-top" style="border-color:var(--le-outline) !important;font-size:12px;color:var(--le-ink-nav);">
+                        <div class="col-12 col-sm-4">
+                            <p class="fw-semibold mb-1" style="color:var(--le-on-surface);">Quy đổi thể tích</p>
+                            <p class="mb-0 le-tabular">Chiều dài × Chiều rộng × Chiều cao (cm) × 1.000 ÷ hệ số dịch vụ (làm tròn lên theo gram).</p>
+                        </div>
+                        <div class="col-12 col-sm-4">
+                            <p class="fw-semibold mb-1" style="color:var(--le-on-surface);">Phí bảo hiểm hàng hóa</p>
+                            <p class="mb-0 le-tabular">Miễn phí khi giá trị khai báo ≤ 1.000.000 đ; tính 0,5% trên toàn bộ giá trị khi &gt; 1.000.000 đ.</p>
+                        </div>
+                        <div class="col-12 col-sm-4">
+                            <p class="fw-semibold mb-1" style="color:var(--le-on-surface);">Tiền COD thu hộ &amp; Phí hoàn</p>
+                            <p class="mb-0 le-tabular">Phí thu hộ 0 đ; phí vận chuyển hoàn tính tỷ lệ trên cước vận chuyển cơ bản theo bảng giá đang áp dụng.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer px-4 py-3 border-top d-flex justify-content-between" style="background:var(--le-surface-alt);border-color:var(--le-outline) !important;">
+                    <p class="mb-0" style="font-size:11px;color:var(--le-muted);">Cước thực tế được cập nhật nếu bưu cục cân đo khác khối lượng khai báo.</p>
+                    <button type="button" class="le-shop-btn le-shop-btn-outline" data-bs-dismiss="modal">Đóng</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <th:block th:replace="~{shop/fragments/sidebar :: notificationDrawer}"></th:block>
+    <th:block th:replace="~{shop/fragments/sidebar :: toastBanner}"></th:block>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script th:src="@{/js/shop/shop-common.js}"></script>
+    <script th:src="@{/js/shop/quote.js}"></script>
+</th:block>
+</html>
