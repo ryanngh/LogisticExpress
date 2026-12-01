@@ -81,7 +81,7 @@ public class SecurityConfig {
                 )
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.GET, "/login", "/register", "/forgot-password", "/verify-email").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/login", "/register", "/forgot-password", "/verify-email", "/ws/**").permitAll()
                         .requestMatchers(
                                 "/",
                                 "/error",
