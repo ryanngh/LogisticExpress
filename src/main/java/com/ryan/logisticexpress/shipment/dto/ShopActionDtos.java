@@ -26,6 +26,21 @@ public final class ShopActionDtos {
     ) {
     }
 
+    public enum RescueActionType {
+        REDELIVER_FINAL,
+        CONFIRM_RETURN
+    }
+
+    public record RescueShipmentRequest(
+            @NotNull(message = "Rescue action type is required")
+            RescueActionType actionType,
+            UUID newDeliveryAddressId,
+            @DecimalMin(value = "0.00", message = "COD amount cannot be negative")
+            BigDecimal newCodAmount,
+            String reason
+    ) {
+    }
+
     public record ReturnInitiateRequest(
             String reason
     ) {

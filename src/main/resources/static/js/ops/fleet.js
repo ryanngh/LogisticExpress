@@ -69,7 +69,7 @@
             return '<option value="' + esc(h.id) + '">' + esc(h.name) + ' (' + esc(h.code) + ')</option>';
         }).join('');
 
-        ['fleet-hub-filter', 'dispatch-hub-filter'].forEach(function (id) {
+        ['fleet-hub-filter', 'dispatch-hub-filter', 'vrptw-hub-filter'].forEach(function (id) {
             const sel = document.getElementById(id);
             if (!sel) return;
             const prev = sel.value;
@@ -557,10 +557,11 @@
             btn.classList.toggle('is-active', active);
             btn.setAttribute('aria-selected', active ? 'true' : 'false');
         });
-        ['panel-drivers', 'panel-dispatch', 'panel-hub-cap'].forEach(function (id) {
+        ['panel-drivers', 'panel-dispatch', 'panel-hub-cap', 'panel-vrptw'].forEach(function (id) {
             const panel = document.getElementById(id);
             if (panel) panel.classList.toggle('d-none', id !== targetId);
         });
+        document.dispatchEvent(new CustomEvent('fleet:tab-changed', { detail: targetId }));
     }
 
     async function loadFleetData() {

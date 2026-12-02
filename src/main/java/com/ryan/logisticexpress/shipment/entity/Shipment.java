@@ -255,6 +255,10 @@ public class Shipment {
         this.amountToCollect = amountToCollect;
     }
 
+    public void updateDeliveryAddress(Address deliveryAddress) {
+        this.deliveryAddress = deliveryAddress;
+    }
+
     public void applyReturnFee(BigDecimal returnFee) {
         this.returnFee = returnFee;
     }

@@ -6,6 +6,7 @@ import com.ryan.logisticexpress.address.enums.NormalizationStatus;
 import com.ryan.logisticexpress.address.service.AddressService;
 import com.ryan.logisticexpress.common.exception.BadRequestException;
 import com.ryan.logisticexpress.common.exception.ForbiddenException;
+import com.ryan.logisticexpress.common.outbox.OutboxPublisherService;
 import com.ryan.logisticexpress.hub.entity.Hub;
 import com.ryan.logisticexpress.hub.service.HubOperationService;
 import com.ryan.logisticexpress.pricing.entity.RateCard;
@@ -13,6 +14,8 @@ import com.ryan.logisticexpress.pricing.entity.ServiceType;
 import com.ryan.logisticexpress.pricing.enums.FeePayer;
 import com.ryan.logisticexpress.pricing.enums.ZoneType;
 import com.ryan.logisticexpress.pricing.service.PricingEngineService;
+import com.ryan.logisticexpress.privacy.service.PhoneMaskingService;
+import com.ryan.logisticexpress.privacy.service.PrivacyAuditService;
 import com.ryan.logisticexpress.shipment.dto.*;
 import com.ryan.logisticexpress.shipment.dto.PickupIntakeDtos.*;
 import com.ryan.logisticexpress.shipment.dto.ShopActionDtos.*;
@@ -28,7 +31,7 @@ import com.ryan.logisticexpress.user.entity.User;
 import com.ryan.logisticexpress.user.enums.Role;
 import com.ryan.logisticexpress.user.enums.Status;
 import com.ryan.logisticexpress.user.service.UserService;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -53,7 +56,6 @@ import java.util.Set;
 import java.util.UUID;
 
 @Service
-@RequiredArgsConstructor
 public class ShipmentService {
 
     private static final String CODE_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -84,6 +86,65 @@ public class ShipmentService {
     private final HubOperationService hubOperationService;
     private final UserService userService;
     private final TransactionTemplate transactionTemplate;
+    private final PhoneMaskingService phoneMaskingService;
+    private final PrivacyAuditService privacyAuditService;
+    private final OutboxPublisherService outboxPublisherService;
+
+    public ShipmentService(
+            ShipmentRepository shipmentRepository,
+            TrackingEventRepository trackingEventRepository,
+            ShipmentStateMachine shipmentStateMachine,
+            BarcodeService barcodeService,
+            PricingEngineService pricingEngineService,
+            AddressService addressService,
+            HubOperationService hubOperationService,
+            UserService userService,
+            TransactionTemplate transactionTemplate
+    ) {
+        this(
+                shipmentRepository,
+                trackingEventRepository,
+                shipmentStateMachine,
+                barcodeService,
+                pricingEngineService,
+                addressService,
+                hubOperationService,
+                userService,
+                transactionTemplate,
+                null,
+                null,
+                null
+        );
+    }
+
+    @Autowired
+    public ShipmentService(
+            ShipmentRepository shipmentRepository,
+            TrackingEventRepository trackingEventRepository,
+            ShipmentStateMachine shipmentStateMachine,
+            BarcodeService barcodeService,
+            PricingEngineService pricingEngineService,
+            AddressService addressService,
+            HubOperationService hubOperationService,
+            UserService userService,
+            TransactionTemplate transactionTemplate,
+            @Autowired(required = false) PhoneMaskingService phoneMaskingService,
+            @Autowired(required = false) PrivacyAuditService privacyAuditService,
+            @Autowired(required = false) OutboxPublisherService outboxPublisherService
+    ) {
+        this.shipmentRepository = shipmentRepository;
+        this.trackingEventRepository = trackingEventRepository;
+        this.shipmentStateMachine = shipmentStateMachine;
+        this.barcodeService = barcodeService;
+        this.pricingEngineService = pricingEngineService;
+        this.addressService = addressService;
+        this.hubOperationService = hubOperationService;
+        this.userService = userService;
+        this.transactionTemplate = transactionTemplate;
+        this.phoneMaskingService = phoneMaskingService;
+        this.privacyAuditService = privacyAuditService;
+        this.outboxPublisherService = outboxPublisherService;
+    }
 
     public ShipmentResponse createShipment(CreateShipmentRequest request, UUID shopUserId) {
         if (request.deliveryTimeWindowStart() != null && request.deliveryTimeWindowEnd() != null
@@ -214,6 +275,15 @@ public class ShipmentService {
                 .occurredAt(Instant.now())
                 .build();
         trackingEventRepository.save(initialEvent);
+        if (outboxPublisherService != null) {
+            outboxPublisherService.publishShipmentStatusEvent(
+                    saved,
+                    ShipmentStatus.CREATED,
+                    null,
+                    originHub != null ? originHub.getId() : null,
+                    initialEvent.getOccurredAt()
+            );
+        }
 
         return ShipmentResponse.from(saved);
     }
@@ -289,11 +359,14 @@ public class ShipmentService {
         );
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public ShipmentResponse getShipmentById(UUID shipmentId, UUID currentUserId, boolean isOps) {
         Shipment shipment = getShipmentOrThrow(shipmentId);
         if (!isOps && (currentUserId == null || !shipment.getShop().getId().equals(currentUserId))) {
             throw new ForbiddenException("ACCESS_DENIED", "You do not own this shipment");
+        }
+        if (isOps && currentUserId != null && privacyAuditService != null) {
+            privacyAuditService.recordFullPiiReveal(currentUserId, shipment.getId(), true, true, "OPS_VIEW_SHIPMENT", null);
         }
         return ShipmentResponse.from(shipment);
     }
@@ -401,12 +474,15 @@ public class ShipmentService {
         return ShipmentResponse.from(cancelled);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public ShipmentDetailResponse getShipmentDetail(String trackingCode, UUID currentUserId, boolean isOps) {
         Shipment shipment = getShipmentByTrackingCodeOrThrow(trackingCode);
 
         if (!isOps && (currentUserId == null || !shipment.getShop().getId().equals(currentUserId))) {
             throw new ForbiddenException("ACCESS_DENIED", "You do not have permission to view this shipment");
+        }
+        if (isOps && currentUserId != null && privacyAuditService != null) {
+            privacyAuditService.recordFullPiiReveal(currentUserId, shipment.getId(), true, true, "OPS_VIEW_SHIPMENT", null);
         }
 
         String barcode = barcodeService.generateBarcodeBase64(shipment.getTrackingCode(), 300, 75);
@@ -475,7 +551,7 @@ public class ShipmentService {
                     request.lat(),
                     request.lng()
             );
-            return ShipmentResponse.from(updated);
+            return maskShipmentForShipper(updated, shipperUserId);
         }
 
         String reasonCode = request.reasonCode() != null ? request.reasonCode().name() : FailureReasonCode.OTHER.name();
@@ -490,7 +566,13 @@ public class ShipmentService {
                 request.lat(),
                 request.lng()
         );
-        return ShipmentResponse.from(updated);
+        return maskShipmentForShipper(updated, shipperUserId);
+    }
+
+    private ShipmentResponse maskShipmentForShipper(Shipment shipment, UUID shipperUserId) {
+        return phoneMaskingService != null
+                ? phoneMaskingService.maskForShipper(shipment, shipperUserId)
+                : ShipmentResponse.from(shipment);
     }
 
     @Transactional
@@ -885,6 +967,25 @@ public class ShipmentService {
             throw new BadRequestException("ADDRESS_INCOMPLETE", label + " address must specify province and ward");
         }
         return addr;
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<Shipment> findEntityByTrackingCode(String trackingCode) {
+        if (!hasText(trackingCode)) {
+            return Optional.empty();
+        }
+        return shipmentRepository.findByTrackingCode(trackingCode.trim().toUpperCase());
+    }
+
+    @Transactional(readOnly = true)
+    public List<Shipment> findOutForDeliveryShipmentsByShipper(UUID shipperId) {
+        if (shipperId == null) {
+            return List.of();
+        }
+        return shipmentRepository.findByAssignedDeliveryShipperIdAndCurrentStatusIn(
+                shipperId,
+                List.of(ShipmentStatus.OUT_FOR_DELIVERY)
+        );
     }
 
     private String generateUniqueTrackingCode() {

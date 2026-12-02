@@ -2,6 +2,7 @@ package com.ryan.logisticexpress.publicweb;
 
 import com.ryan.logisticexpress.address.dto.AddressResponse;
 import com.ryan.logisticexpress.auth.service.AuthService;
+import com.ryan.logisticexpress.privacy.service.PhoneMaskingService;
 import com.ryan.logisticexpress.security.CustomUserDetails;
 import com.ryan.logisticexpress.shipment.dto.ShipmentDetailResponse;
 import com.ryan.logisticexpress.shipment.dto.ShipmentResponse;
@@ -43,6 +44,7 @@ public class PublicPageController {
 
     private final ShipmentService shipmentService;
     private final AuthService authService;
+    private final PhoneMaskingService phoneMaskingService;
 
     @GetMapping("/track")
     public String trackPage(Authentication authentication, Model model) {
@@ -105,8 +107,8 @@ public class PublicPageController {
                     formatRouteSummary(s.pickupAddress(), s.deliveryAddress()),
                     formatProvinceWard(s.pickupAddress()),
                     formatProvinceWard(s.deliveryAddress()),
-                    maskName(s.receiverName()),
-                    maskPhone(s.receiverPhone()),
+                    maskNameOrDash(s.receiverName()),
+                    maskPhoneOrDash(s.receiverPhone()),
                     s.chargeableWeightGram() != null ? s.chargeableWeightGram() : s.actualWeightGram(),
                     s.codAmount() != null ? s.codAmount() : BigDecimal.ZERO,
                     s.amountToCollect() != null ? s.amountToCollect() : BigDecimal.ZERO,
@@ -182,31 +184,12 @@ public class PublicPageController {
     }
 
     // Mask PII according to personal data protection policy
-    private String maskName(String name) {
-        if (!StringUtils.hasText(name)) {
-            return "—";
-        }
-        String[] words = name.trim().split("\\s+");
-        List<String> masked = new ArrayList<>(words.length);
-        for (String w : words) {
-            if (w.length() <= 1) {
-                masked.add(w + "*");
-            } else {
-                masked.add(w.charAt(0) + "***");
-            }
-        }
-        return String.join(" ", masked);
+    private String maskNameOrDash(String name) {
+        return StringUtils.hasText(name) ? phoneMaskingService.maskName(name) : "—";
     }
 
-    private String maskPhone(String phone) {
-        if (!StringUtils.hasText(phone)) {
-            return "—";
-        }
-        String digits = phone.replaceAll("\\s+", "");
-        if (digits.length() <= 5) {
-            return "***";
-        }
-        return digits.substring(0, 2) + "** *** " + digits.substring(digits.length() - 3);
+    private String maskPhoneOrDash(String phone) {
+        return StringUtils.hasText(phone) ? phoneMaskingService.maskPhone(phone) : "—";
     }
 
     public record PublicTrackingPayload(

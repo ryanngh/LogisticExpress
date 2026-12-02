@@ -6,6 +6,7 @@ import com.ryan.logisticexpress.auth.entity.VerificationToken;
 import com.ryan.logisticexpress.auth.exceptions.AccountAlreadyExistsException;
 import com.ryan.logisticexpress.auth.exceptions.InvalidCredentialsException;
 import com.ryan.logisticexpress.auth.exceptions.InvalidRefreshTokenException;
+import com.ryan.logisticexpress.auth.exceptions.TooManyLoginAttemptsException;
 import com.ryan.logisticexpress.auth.repository.UserSessionRepository;
 import com.ryan.logisticexpress.auth.repository.VerificationTokenRepository;
 import com.ryan.logisticexpress.common.exception.BadRequestException;
@@ -25,6 +26,7 @@ import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.ResponseCookie;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -44,12 +46,19 @@ import java.util.*;
 @Slf4j
 public class AuthService {
 
+    private static final String LOGIN_RATE_LIMIT_PREFIX = "auth:rate:login:";
+
     private final UserRepository userRepository;
     private final UserSessionRepository userSessionRepository;
     private final VerificationTokenRepository verificationTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final CustomUserDetailsService userDetailsService;
+    private final StringRedisTemplate stringRedisTemplate;
+    private final EmailService emailService;
+    private final boolean requireEmailVerification;
+    private final int loginRateLimitMaxAttempts;
+    private final long loginRateLimitWindowSeconds;
     @Setter
     private boolean cookieSecure;
 
@@ -61,7 +70,12 @@ public class AuthService {
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
             @Autowired(required = false) CustomUserDetailsService userDetailsService,
-            @Value("${app.cookie.secure:false}") boolean cookieSecure
+            @Autowired(required = false) StringRedisTemplate stringRedisTemplate,
+            @Autowired(required = false) EmailService emailService,
+            @Value("${app.cookie.secure:false}") boolean cookieSecure,
+            @Value("${app.auth.require-email-verification:true}") boolean requireEmailVerification,
+            @Value("${app.auth.login-rate-limit.max-attempts:10}") int loginRateLimitMaxAttempts,
+            @Value("${app.auth.login-rate-limit.window-seconds:300}") long loginRateLimitWindowSeconds
     ) {
         this.userRepository = userRepository;
         this.userSessionRepository = userSessionRepository;
@@ -69,7 +83,43 @@ public class AuthService {
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.userDetailsService = userDetailsService;
+        this.stringRedisTemplate = stringRedisTemplate;
+        this.emailService = emailService;
         this.cookieSecure = cookieSecure;
+        this.requireEmailVerification = requireEmailVerification;
+        this.loginRateLimitMaxAttempts = loginRateLimitMaxAttempts;
+        this.loginRateLimitWindowSeconds = loginRateLimitWindowSeconds;
+    }
+
+    public AuthService(
+            UserRepository userRepository,
+            UserSessionRepository userSessionRepository,
+            VerificationTokenRepository verificationTokenRepository,
+            PasswordEncoder passwordEncoder,
+            JwtService jwtService,
+            CustomUserDetailsService userDetailsService,
+            StringRedisTemplate stringRedisTemplate,
+            boolean cookieSecure,
+            boolean requireEmailVerification,
+            int loginRateLimitMaxAttempts,
+            long loginRateLimitWindowSeconds
+    ) {
+        this(userRepository, userSessionRepository, verificationTokenRepository, passwordEncoder, jwtService,
+                userDetailsService, stringRedisTemplate, null, cookieSecure, requireEmailVerification,
+                loginRateLimitMaxAttempts, loginRateLimitWindowSeconds);
+    }
+
+    public AuthService(
+            UserRepository userRepository,
+            UserSessionRepository userSessionRepository,
+            VerificationTokenRepository verificationTokenRepository,
+            PasswordEncoder passwordEncoder,
+            JwtService jwtService,
+            CustomUserDetailsService userDetailsService,
+            boolean cookieSecure
+    ) {
+        this(userRepository, userSessionRepository, verificationTokenRepository, passwordEncoder, jwtService,
+                userDetailsService, null, null, cookieSecure, true, 10, 300L);
     }
 
     public AuthService(
@@ -79,7 +129,8 @@ public class AuthService {
             PasswordEncoder passwordEncoder,
             JwtService jwtService
     ) {
-        this(userRepository, userSessionRepository, verificationTokenRepository, passwordEncoder, jwtService, null, false);
+        this(userRepository, userSessionRepository, verificationTokenRepository, passwordEncoder, jwtService,
+                null, null, null, false, true, 10, 300L);
     }
 
     // Register a new customer/shop account and owner profile
@@ -102,10 +153,11 @@ public class AuthService {
             throw new AccountAlreadyExistsException("Username already in use: " + username);
         }
 
+        Status initialStatus = requireEmailVerification ? Status.PENDING_VERIFICATION : Status.ACTIVE;
         User user = User.builder()
                 .username(username)
                 .email(email)
-                .status(Status.ACTIVE)
+                .status(initialStatus)
                 .roles(Set.of(Role.ROLE_SHOP))
                 .build();
 
@@ -130,12 +182,18 @@ public class AuthService {
         user.setShopProfile(shopProfile);
 
         User savedUser = userRepository.save(user);
+        if (requireEmailVerification) {
+            createEmailVerificationToken(savedUser, ipAddress);
+            return TokenResponse.pendingVerification(List.of(Role.ROLE_SHOP.name()));
+        }
         return createSessionAndGenerateTokens(savedUser, ipAddress, userAgent);
     }
 
     // Authenticate user credentials and create a session
     @Transactional(noRollbackFor = InvalidCredentialsException.class)
     public TokenResponse login(LoginRequest request, String ipAddress, String userAgent) {
+        enforceLoginRateLimit(ipAddress);
+
         String identifier = request.usernameOrEmail().trim();
 
         User user = userRepository.findByIdentifierWithDetails(identifier.toLowerCase(), identifier)
@@ -143,6 +201,9 @@ public class AuthService {
 
         if (user.getStatus() == Status.DISABLED) {
             throw new ForbiddenException("ACCOUNT_DISABLED", "Account has been disabled");
+        }
+        if (user.getStatus() == Status.PENDING_VERIFICATION) {
+            throw new ForbiddenException("EMAIL_NOT_VERIFIED", "Please verify your email address before logging in");
         }
 
         UserCredential credential = user.getCredential();
@@ -209,6 +270,9 @@ public class AuthService {
         if (user.getStatus() == Status.DISABLED) {
             throw new ForbiddenException("ACCOUNT_DISABLED", "Account has been disabled");
         }
+        if (user.getStatus() != Status.ACTIVE) {
+            throw new ForbiddenException("ACCOUNT_NOT_ACTIVE", "Account is not active");
+        }
 
         session.setRotatedAt(Instant.now());
         session.revoke(UserSession.REASON_LOGOUT);
@@ -268,6 +332,83 @@ public class AuthService {
         verificationTokenRepository.save(token);
 
         return rawToken;
+    }
+
+    @Transactional
+    public void verifyEmail(String rawToken) {
+        if (!StringUtils.hasText(rawToken)) {
+            throw new BadRequestException("INVALID_TOKEN", "Verification token is required");
+        }
+        String tokenHash = hashSha256(rawToken.trim());
+        VerificationToken token = verificationTokenRepository.findByTokenHash(tokenHash)
+                .orElseThrow(() -> new BadRequestException("INVALID_TOKEN", "Verification token is invalid or does not exist"));
+
+        if (!token.isValid() || !VerificationToken.PURPOSE_EMAIL_VERIFICATION.equals(token.getPurpose())) {
+            throw new BadRequestException("INVALID_TOKEN", "Verification token is invalid, expired, or already used");
+        }
+
+        User user = token.getUser();
+        token.consume();
+        verificationTokenRepository.save(token);
+
+        user.markEmailVerified();
+        userRepository.save(user);
+        evictUserCache(user.getId());
+    }
+
+    @Transactional
+    public String resendEmailVerification(String email, String ipAddress) {
+        String normalizedEmail = email.trim().toLowerCase();
+        Optional<User> userOpt = userRepository.findByEmail(normalizedEmail);
+        if (userOpt.isEmpty()) {
+            return null;
+        }
+        User user = userOpt.get();
+        if (user.getStatus() != Status.PENDING_VERIFICATION) {
+            return null;
+        }
+        return createEmailVerificationToken(user, ipAddress);
+    }
+
+    private String createEmailVerificationToken(User user, String ipAddress) {
+        verificationTokenRepository.consumeActiveTokens(user.getId(), VerificationToken.PURPOSE_EMAIL_VERIFICATION, Instant.now());
+        String rawToken = generateRawToken();
+        VerificationToken token = VerificationToken.builder()
+                .user(user)
+                .purpose(VerificationToken.PURPOSE_EMAIL_VERIFICATION)
+                .tokenHash(hashSha256(rawToken))
+                .expiresAt(Instant.now().plus(Duration.ofHours(24)))
+                .requestIp(ipAddress)
+                .build();
+        verificationTokenRepository.save(token);
+        String fullName = user.getProfile() != null ? user.getProfile().getFullName() : user.getUsername();
+        if (emailService != null) {
+            emailService.sendVerificationEmail(user.getEmail(), fullName, rawToken);
+        } else {
+            log.info("Verification token queued for userId={}", user.getId());
+        }
+        return rawToken;
+    }
+
+    private void enforceLoginRateLimit(String ipAddress) {
+        if (stringRedisTemplate == null || loginRateLimitMaxAttempts <= 0 || loginRateLimitWindowSeconds <= 0) {
+            return;
+        }
+        String clientIp = StringUtils.hasText(ipAddress) ? ipAddress.trim() : "unknown";
+        String key = LOGIN_RATE_LIMIT_PREFIX + clientIp;
+        try {
+            Long attempts = stringRedisTemplate.opsForValue().increment(key);
+            if (attempts != null && attempts == 1L) {
+                stringRedisTemplate.expire(key, Duration.ofSeconds(loginRateLimitWindowSeconds));
+            }
+            if (attempts != null && attempts > loginRateLimitMaxAttempts) {
+                throw new TooManyLoginAttemptsException("Too many login attempts. Please try again later.");
+            }
+        } catch (TooManyLoginAttemptsException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            log.warn("Redis login rate limit check failed for ip={}: {}", clientIp, ex.getMessage());
+        }
     }
 
     // Reset password using verification token

@@ -15,6 +15,8 @@ public interface DispatchRouteRepository extends JpaRepository<DispatchRoute, UU
 
     List<DispatchRoute> findByShipperIdAndRouteDateOrderByIdAsc(UUID shipperId, LocalDate routeDate);
 
+    List<DispatchRoute> findByOptimizationBatchIdOrderByIdAsc(UUID optimizationBatchId);
+
     List<DispatchRoute> findByShipperIdAndHubIdAndRouteDateAndStatusIn(
             UUID shipperId,
             UUID hubId,

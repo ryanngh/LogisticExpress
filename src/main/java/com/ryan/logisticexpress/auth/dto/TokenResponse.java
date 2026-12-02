@@ -27,4 +27,17 @@ public record TokenResponse(
                 Map.of("roles", safeRoles, "redirectUrl", safeRedirect)
         );
     }
+
+    public static TokenResponse pendingVerification(List<String> roles) {
+        List<String> safeRoles = roles != null ? roles : List.of();
+        return new TokenResponse(
+                null,
+                null,
+                "PENDING_VERIFICATION",
+                0L,
+                safeRoles,
+                "/login",
+                Map.of("status", "PENDING_VERIFICATION", "roles", safeRoles)
+        );
+    }
 }

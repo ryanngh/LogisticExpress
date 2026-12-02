@@ -1,6 +1,7 @@
 package com.ryan.logisticexpress.auth;
 
 import com.ryan.logisticexpress.auth.service.AuthService;
+import com.ryan.logisticexpress.common.exception.BaseException;
 import com.ryan.logisticexpress.security.CustomUserDetails;
 import com.ryan.logisticexpress.user.enums.Role;
 import org.springframework.security.core.Authentication;
@@ -60,6 +61,26 @@ public class AuthPageController {
             Model model
     ) {
         return renderAuthPage("forgot", next, null, authentication, model);
+    }
+
+    @GetMapping("/verify-email")
+    public String verifyEmailPage(
+            @RequestParam(name = "code", required = false) String code,
+            Model model
+    ) {
+        if (!StringUtils.hasText(code)) {
+            model.addAttribute("verified", false);
+            model.addAttribute("errorMessage", "Liên kết xác thực không hợp lệ hoặc bị thiếu mã.");
+            return "auth/verify-email";
+        }
+        try {
+            authService.verifyEmail(code);
+            model.addAttribute("verified", true);
+        } catch (BaseException ex) {
+            model.addAttribute("verified", false);
+            model.addAttribute("errorMessage", "Liên kết xác thực không hợp lệ, đã hết hạn hoặc đã được sử dụng.");
+        }
+        return "auth/verify-email";
     }
 
     private String renderAuthPage(

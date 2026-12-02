@@ -5,6 +5,7 @@ import com.ryan.logisticexpress.shipment.dto.*;
 import com.ryan.logisticexpress.shipment.dto.PickupIntakeDtos.*;
 import com.ryan.logisticexpress.shipment.dto.ShopActionDtos.*;
 import com.ryan.logisticexpress.shipment.enums.ShipmentStatus;
+import com.ryan.logisticexpress.shipment.service.ShipmentRescueService;
 import com.ryan.logisticexpress.shipment.service.ShipmentService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,7 @@ import java.util.UUID;
 public class ShipmentController {
 
     private final ShipmentService shipmentService;
+    private final ShipmentRescueService shipmentRescueService;
 
     @PostMapping("/api/shop/shipments")
     @PreAuthorize("hasRole('SHOP')")
@@ -100,6 +102,16 @@ public class ShipmentController {
             @AuthenticationPrincipal CustomUserDetails user
     ) {
         return ResponseEntity.ok(shipmentService.handleShopAction(id, request, user.getId()));
+    }
+
+    @PostMapping("/api/shop/shipments/{id}/rescue")
+    @PreAuthorize("hasRole('SHOP')")
+    public ResponseEntity<ShipmentResponse> rescueShipmentByShop(
+            @PathVariable UUID id,
+            @Valid @RequestBody RescueShipmentRequest request,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(shipmentRescueService.rescueShipment(id, request, user.getId(), false));
     }
 
     @GetMapping("/api/ops/shipments")

@@ -74,6 +74,12 @@
         if (code === 'ACCOUNT_DISABLED') {
             return 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.';
         }
+        if (code === 'EMAIL_NOT_VERIFIED') {
+            return 'Tài khoản chưa xác thực email. Vui lòng kiểm tra email để kích hoạt trước khi đăng nhập.';
+        }
+        if (code === 'TOO_MANY_LOGIN_ATTEMPTS') {
+            return 'Bạn đã thử đăng nhập quá nhiều lần. Vui lòng đợi ít phút rồi thử lại.';
+        }
         if (code === 'ACCOUNT_ALREADY_EXISTS') {
             if (data.message.toLowerCase().includes('email')) {
                 return 'Email này đã được đăng ký. Vui lòng sử dụng email khác hoặc đăng nhập.';
@@ -304,6 +310,11 @@
                     });
                     const data = await res.json().catch(function () { return {}; });
                     if (res.ok) {
+                        if (data && data.status === 'PENDING_VERIFICATION') {
+                            setButtonLoading(submitBtn, false);
+                            showBanner(banner, 'success', 'Đăng ký thành công. Vui lòng xác thực email trước khi đăng nhập.');
+                            return;
+                        }
                         if (global.authState) global.authState.markLoggedIn();
                         if (subtitleEl) {
                             subtitleEl.textContent = 'Đang chuyển hướng về bảng điều khiển vận đơn.';

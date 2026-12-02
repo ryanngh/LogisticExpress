@@ -1,6 +1,7 @@
 package com.ryan.logisticexpress.shipment.service;
 
 import com.ryan.logisticexpress.address.enums.NormalizationStatus;
+import com.ryan.logisticexpress.common.outbox.OutboxPublisherService;
 import com.ryan.logisticexpress.hub.entity.Hub;
 import com.ryan.logisticexpress.shipment.entity.Shipment;
 import com.ryan.logisticexpress.shipment.entity.TrackingEvent;
@@ -9,7 +10,7 @@ import com.ryan.logisticexpress.shipment.exceptions.InvalidShipmentStateTransiti
 import com.ryan.logisticexpress.shipment.repository.ShipmentRepository;
 import com.ryan.logisticexpress.shipment.repository.TrackingEventRepository;
 import com.ryan.logisticexpress.user.entity.User;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,7 +20,6 @@ import java.util.Map;
 import java.util.Set;
 
 @Service
-@RequiredArgsConstructor
 public class ShipmentStateMachine {
 
     public static final int MAX_DELIVERY_ATTEMPTS = 3;
@@ -86,6 +86,22 @@ public class ShipmentStateMachine {
 
     private final ShipmentRepository shipmentRepository;
     private final TrackingEventRepository trackingEventRepository;
+    private final OutboxPublisherService outboxPublisherService;
+
+    public ShipmentStateMachine(ShipmentRepository shipmentRepository, TrackingEventRepository trackingEventRepository) {
+        this(shipmentRepository, trackingEventRepository, null);
+    }
+
+    @Autowired
+    public ShipmentStateMachine(
+            ShipmentRepository shipmentRepository,
+            TrackingEventRepository trackingEventRepository,
+            @Autowired(required = false) OutboxPublisherService outboxPublisherService
+    ) {
+        this.shipmentRepository = shipmentRepository;
+        this.trackingEventRepository = trackingEventRepository;
+        this.outboxPublisherService = outboxPublisherService;
+    }
 
     @Transactional
     public Shipment validateAndTransition(
@@ -201,5 +217,14 @@ public class ShipmentStateMachine {
                 .occurredAt(occurredAt)
                 .build();
         trackingEventRepository.save(event);
+        if (outboxPublisherService != null) {
+            outboxPublisherService.publishShipmentStatusEvent(
+                    shipment,
+                    status,
+                    reasonCode,
+                    hub != null ? hub.getId() : null,
+                    occurredAt
+            );
+        }
     }
 }

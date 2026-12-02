@@ -4,12 +4,24 @@ import com.ryan.logisticexpress.address.dto.AddressResponse;
 import com.ryan.logisticexpress.shipment.dto.ShipmentResponse;
 import com.ryan.logisticexpress.shipment.entity.Shipment;
 import com.ryan.logisticexpress.shipment.enums.ShipmentStatus;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.UUID;
 
 @Service
 public class PhoneMaskingService {
+
+    private final PrivacyAuditService privacyAuditService;
+
+    public PhoneMaskingService() {
+        this(null);
+    }
+
+    @Autowired
+    public PhoneMaskingService(@Autowired(required = false) PrivacyAuditService privacyAuditService) {
+        this.privacyAuditService = privacyAuditService;
+    }
 
     public String maskPhone(String phone) {
         if (phone == null || phone.isBlank()) {
@@ -78,9 +90,26 @@ public class PhoneMaskingService {
     }
 
     public ShipmentResponse maskForShipper(Shipment shipment, UUID shipperUserId) {
+        String statusName = shipment != null && shipment.getCurrentStatus() != null
+                ? shipment.getCurrentStatus().name()
+                : "UNKNOWN";
+        return maskForShipper(shipment, shipperUserId, "SHIPPER_VIEW_" + statusName);
+    }
+
+    public ShipmentResponse maskForShipper(Shipment shipment, UUID shipperUserId, String purpose) {
         ShipmentResponse raw = ShipmentResponse.from(shipment);
         boolean showSender = canShipperViewSenderPii(shipment, shipperUserId);
         boolean showReceiver = canShipperViewReceiverPii(shipment, shipperUserId);
+        if (privacyAuditService != null && (showSender || showReceiver)) {
+            privacyAuditService.recordFullPiiReveal(
+                    shipperUserId,
+                    shipment.getId(),
+                    showSender,
+                    showReceiver,
+                    purpose,
+                    null
+            );
+        }
         return new ShipmentResponse(
                 raw.id(),
                 raw.trackingCode(),
