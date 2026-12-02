@@ -360,6 +360,18 @@ public class DispatchService {
     }
 
     @Transactional(readOnly = true)
+    public String findDeliveredPodImageUrl(UUID shipmentId) {
+        if (shipmentId == null) {
+            return null;
+        }
+        return deliveryStopRepository
+                .findFirstByShipmentIdAndStopStatusOrderByActualArrivalAtDesc(shipmentId, StopStatus.DELIVERED)
+                .map(DeliveryStop::getPodImageUrl)
+                .filter(this::hasText)
+                .orElse(null);
+    }
+
+    @Transactional(readOnly = true)
     public PodImageContent loadPodImage(String filename, UUID actorUserId, boolean isOps) {
         if (!hasText(filename) || filename.contains("..") || filename.contains("/") || filename.contains("\\")) {
             throw new BadRequestException("INVALID_FILENAME", "Invalid POD filename");

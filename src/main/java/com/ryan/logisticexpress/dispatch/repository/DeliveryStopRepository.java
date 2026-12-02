@@ -22,4 +22,6 @@ public interface DeliveryStopRepository extends JpaRepository<DeliveryStop, UUID
     boolean existsByRouteIdAndStopStatusIn(UUID routeId, Collection<StopStatus> statuses);
 
     Optional<DeliveryStop> findFirstByPodImageUrl(String podImageUrl);
+
+    Optional<DeliveryStop> findFirstByShipmentIdAndStopStatusOrderByActualArrivalAtDesc(UUID shipmentId, StopStatus stopStatus);
 }

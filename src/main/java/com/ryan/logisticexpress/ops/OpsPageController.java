@@ -1,6 +1,7 @@
 package com.ryan.logisticexpress.ops;
 
 import com.ryan.logisticexpress.address.dto.AddressResponse;
+import com.ryan.logisticexpress.dispatch.service.DispatchService;
 import com.ryan.logisticexpress.pricing.enums.FeePayer;
 import com.ryan.logisticexpress.security.CustomUserDetails;
 import com.ryan.logisticexpress.shipment.dto.ShipmentDetailResponse;
@@ -52,6 +53,7 @@ public class OpsPageController {
     );
 
     private final ShipmentService shipmentService;
+    private final DispatchService dispatchService;
 
     @GetMapping({"", "/", "/dashboard"})
     public String dashboard(Authentication auth, Model model) {
@@ -104,6 +106,10 @@ public class OpsPageController {
             model.addAttribute("qrCodeBase64", detail.qrCodeBase64());
             model.addAttribute("canReweigh", canReweigh);
             model.addAttribute("isFailureOrReturn", FAILURE_OR_RETURN_STATUSES.contains(shipment.currentStatus()));
+            String podImageUrl = shipment.currentStatus() == ShipmentStatus.DELIVERED
+                    ? dispatchService.findDeliveredPodImageUrl(shipment.id())
+                    : null;
+            model.addAttribute("podImageUrl", podImageUrl);
 
             model.addAttribute("createdAtFormatted", formatVnTime(shipment.createdAt()));
             model.addAttribute("deliveredAtFormatted", formatVnTime(shipment.deliveredAt()));
@@ -125,6 +131,7 @@ public class OpsPageController {
             model.addAttribute("eventTimes", Map.of());
             model.addAttribute("canReweigh", false);
             model.addAttribute("isFailureOrReturn", false);
+            model.addAttribute("podImageUrl", null);
         }
 
         return renderOpsPage("shipments", "ops/shipment-detail", auth, model);

@@ -8,13 +8,87 @@
     let assignModalInstance = null;
     let intakeModalInstance = null;
     let reweighModalInstance = null;
+    let podModalInstance = null;
+    let toastTimer = null;
 
-    function showPageAlert(type, message) {
-        const el = document.getElementById('detail-alert');
-        if (!el) return;
-        el.className = 'alert alert-' + type + ' alert-dismissible fade show mb-4 le-no-print';
-        el.innerHTML = global.opsCommon.escapeHtml(message) +
-            '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>';
+    function refreshIcons() {
+        if (global.lucide && typeof global.lucide.createIcons === 'function') {
+            global.lucide.createIcons();
+        }
+    }
+
+    function initTooltips() {
+        if (!global.bootstrap || !global.bootstrap.Tooltip) return;
+        document.querySelectorAll('[data-detail-tooltip]').forEach(function (el) {
+            new global.bootstrap.Tooltip(el, {
+                trigger: 'hover focus',
+                placement: 'top'
+            });
+        });
+    }
+
+    function showToast(message, variant) {
+        const toast = document.getElementById('detail-toast');
+        const textEl = document.getElementById('detail-toast-text');
+        const iconWrap = document.getElementById('detail-toast-icon-wrap');
+        if (!toast || !textEl) return;
+
+        textEl.textContent = message;
+        if (iconWrap) {
+            const isErr = variant === 'error';
+            const iconName = isErr ? 'alert-circle' : 'check-circle-2';
+            const iconColor = isErr ? '#FECACA' : '#BBF7D0';
+            iconWrap.innerHTML = '<i data-lucide="' + iconName + '" style="width:16px;height:16px;color:' + iconColor + ';" aria-hidden="true"></i>';
+            refreshIcons();
+        }
+        toast.hidden = false;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+            toast.hidden = true;
+        }, 2800);
+    }
+
+    async function copyTextWithToast(text, label, btnEl) {
+        if (!text) return;
+        let copied = false;
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(text);
+                copied = true;
+            }
+        } catch (_) { /* fallback below */ }
+
+        if (!copied) {
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.setAttribute('readonly', '');
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                copied = document.execCommand('copy');
+                ta.remove();
+            } catch (_) { /* ignore */ }
+        }
+
+        if (btnEl) {
+            const iconSize = btnEl.id === 'btn-copy-tracking' ? '14px' : '12px';
+            btnEl.classList.add('is-copied');
+            btnEl.innerHTML = '<i data-lucide="check" style="width:' + iconSize + ';height:' + iconSize + ';" aria-hidden="true"></i>';
+            refreshIcons();
+            setTimeout(function () {
+                btnEl.classList.remove('is-copied');
+                btnEl.innerHTML = '<i data-lucide="copy" style="width:' + iconSize + ';height:' + iconSize + ';" aria-hidden="true"></i>';
+                refreshIcons();
+            }, 1400);
+        }
+
+        if (copied) {
+            showToast('Đã sao chép ' + label + ' ' + text + '.');
+        } else {
+            showToast('Không thể sao chép vào bộ nhớ tạm.', 'error');
+        }
     }
 
     function setBoxError(id, msg) {
@@ -40,6 +114,7 @@
     function hydrateStatusLabels() {
         const map = global.opsCommon?.STATUS_MAP || {};
         document.querySelectorAll('[data-status]').forEach(function (el) {
+            if (el.id === 'main-content') return;
             const code = el.getAttribute('data-status');
             const meta = map[code];
             if (!meta) return;
@@ -51,9 +126,78 @@
             const code = el.getAttribute('data-status-label');
             const meta = map[code];
             if (meta) {
-                el.textContent = meta.label + ' (' + code + ')';
+                el.textContent = meta.label;
             }
         });
+    }
+
+    function hydrateCurrentLocation() {
+        const mainEl = document.getElementById('main-content');
+        const pillEl = document.getElementById('detail-location-pill');
+        const textEl = document.getElementById('detail-location-text');
+        if (!mainEl || !pillEl || !textEl) return;
+
+        const st = mainEl.getAttribute('data-status') || '';
+        const originHub = mainEl.getAttribute('data-origin-hub-name') || '';
+        const destHub = mainEl.getAttribute('data-dest-hub-name') || '';
+        const currentHub = mainEl.getAttribute('data-current-hub-name') || '';
+
+        let label = currentHub || 'Chưa xác định';
+        let cls = '';
+
+        switch (st) {
+            case 'CREATED':
+                label = 'Chờ lấy tại Shop';
+                break;
+            case 'PICKUP_ASSIGNED':
+                label = 'Đang ở Shipper (đi lấy)';
+                cls = 'is-shipper';
+                break;
+            case 'PICKED_UP':
+                label = 'Đang ở Shipper';
+                cls = 'is-shipper';
+                break;
+            case 'AT_ORIGIN_HUB':
+                label = currentHub || originHub || 'Hub gốc';
+                cls = 'is-at-hub';
+                break;
+            case 'IN_LINEHAUL':
+                label = currentHub || 'Đang trung chuyển';
+                cls = 'is-at-hub';
+                break;
+            case 'AT_DEST_HUB':
+                label = currentHub || destHub || 'Hub đích';
+                cls = 'is-at-hub';
+                break;
+            case 'OUT_FOR_DELIVERY':
+                label = 'Đang ở Shipper (đi giao)';
+                cls = 'is-shipper';
+                break;
+            case 'DELIVERED':
+                label = 'Đã giao người nhận';
+                cls = 'is-done';
+                break;
+            case 'DELIVERY_FAILED':
+            case 'REFUSED':
+            case 'ON_HOLD_FOR_RETURN':
+            case 'RETURN_INITIATED':
+                label = currentHub || destHub || 'Tại Hub đích';
+                cls = 'is-at-hub';
+                break;
+            case 'IN_RETURN_TRANSIT':
+                label = currentHub || 'Đang ở Shipper hoàn';
+                cls = 'is-shipper';
+                break;
+            case 'RETURNED':
+                label = 'Đã hoàn Shop';
+                break;
+            case 'CANCELLED':
+                label = 'Đã hủy đơn';
+                break;
+        }
+
+        pillEl.className = 'le-hub-current-pill' + (cls ? (' ' + cls) : '');
+        textEl.textContent = label;
     }
 
     function bindTabs() {
@@ -97,7 +241,7 @@
             });
             const esc = global.opsCommon.escapeHtml;
             if (active.length === 0) {
-                select.innerHTML = '<option value="">Không có Shipper ACTIVE tại Hub gốc</option>';
+                select.innerHTML = '<option value="">Không có Shipper đang hoạt động tại Hub gốc</option>';
                 setBoxError('da-error', 'Chưa có Shipper đang hoạt động thuộc Hub gốc của vận đơn.');
                 return;
             }
@@ -121,7 +265,9 @@
             return;
         }
         const btn = document.getElementById('btn-da-submit');
+        const originalText = btn.textContent;
         btn.disabled = true;
+        btn.textContent = 'Đang xác nhận...';
         try {
             const res = await global.apiFetch('/api/ops/shipments/' + encodeURIComponent(shipmentId) + '/assign-pickup', {
                 method: 'POST',
@@ -137,6 +283,7 @@
             setBoxError('da-error', 'Lỗi kết nối máy chủ.');
         } finally {
             btn.disabled = false;
+            btn.textContent = originalText;
         }
     }
 
@@ -145,7 +292,9 @@
         setBoxError('di-error', '');
         const note = (document.getElementById('di-note').value || '').trim();
         const btn = document.getElementById('btn-di-submit');
+        const originalText = btn.textContent;
         btn.disabled = true;
+        btn.textContent = 'Đang nhập Hub...';
         try {
             const res = await global.apiFetch('/api/ops/shipments/intake', {
                 method: 'POST',
@@ -165,6 +314,7 @@
             setBoxError('di-error', 'Lỗi kết nối máy chủ.');
         } finally {
             btn.disabled = false;
+            btn.textContent = originalText;
         }
     }
 
@@ -208,7 +358,9 @@
         };
 
         const btn = document.getElementById('btn-dr-submit');
+        const originalText = btn.textContent;
         btn.disabled = true;
+        btn.textContent = 'Đang cập nhật...';
         try {
             const res = await global.apiFetch('/api/ops/shipments/' + encodeURIComponent(shipmentId) + '/reweigh', {
                 method: 'POST',
@@ -234,6 +386,7 @@
             setBoxError('dr-error', 'Lỗi kết nối máy chủ.');
         } finally {
             btn.disabled = false;
+            btn.textContent = originalText;
         }
     }
 
@@ -244,24 +397,49 @@
         originHubId = mainEl?.getAttribute('data-origin-hub-id') || '';
 
         hydrateStatusLabels();
+        hydrateCurrentLocation();
         bindTabs();
+        initTooltips();
+
+        const tabParam = new URLSearchParams(global.location.search).get('tab');
+        if (tabParam === 'events') {
+            document.querySelector('[data-detail-tab="panel-events"]')?.click();
+        }
 
         if (global.bootstrap) {
             const m1 = document.getElementById('detailAssignModal');
             const m2 = document.getElementById('detailIntakeModal');
             const m3 = document.getElementById('detailReweighModal');
+            const m4 = document.getElementById('podPreviewModal');
             if (m1) assignModalInstance = new global.bootstrap.Modal(m1);
             if (m2) intakeModalInstance = new global.bootstrap.Modal(m2);
             if (m3) reweighModalInstance = new global.bootstrap.Modal(m3);
+            if (m4) podModalInstance = new global.bootstrap.Modal(m4);
+        }
+
+        const podImg = document.getElementById('pod-preview-img');
+        const podBtn = document.getElementById('btn-open-pod-modal');
+        if (podImg && podBtn) {
+            podImg.addEventListener('error', function () {
+                podBtn.classList.add('d-none');
+                document.getElementById('pod-zoom-hint')?.classList.add('d-none');
+                document.getElementById('pod-load-error')?.classList.remove('d-none');
+            });
+            podBtn.addEventListener('click', function () {
+                podModalInstance?.show();
+            });
         }
 
         document.getElementById('btn-copy-tracking')?.addEventListener('click', function () {
-            if (!trackingCode) return;
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-                navigator.clipboard.writeText(trackingCode).then(function () {
-                    showPageAlert('success', 'Đã sao chép mã vận đơn ' + trackingCode + ' vào bộ nhớ tạm.');
-                });
-            }
+            copyTextWithToast(trackingCode, 'mã vận đơn', this);
+        });
+
+        document.querySelectorAll('[data-copy-text]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const txt = btn.getAttribute('data-copy-text');
+                const label = btn.getAttribute('data-copy-label') || 'thông tin';
+                copyTextWithToast(txt, label, btn);
+            });
         });
 
         document.getElementById('btn-print-label')?.addEventListener('click', function () {
