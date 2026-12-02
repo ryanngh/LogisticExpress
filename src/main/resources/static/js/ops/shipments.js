@@ -1,8 +1,18 @@
 (function (global) {
     'use strict';
 
-    const PICKUP_STAGE = new Set(['CREATED', 'PICKUP_ASSIGNED', 'PICKED_UP']);
-    const TRANSIT_STAGE = new Set(['AT_ORIGIN_HUB', 'IN_LINEHAUL', 'AT_DEST_HUB', 'OUT_FOR_DELIVERY']);
+    const WAITING_PICKUP = new Set(['CREATED', 'PICKUP_ASSIGNED']);
+    const IN_TRANSIT_STAGE = new Set(['AT_ORIGIN_HUB', 'IN_LINEHAUL', 'AT_DEST_HUB']);
+    const DELIVERING_STAGE = new Set(['OUT_FOR_DELIVERY']);
+    const PROBLEM_STAGE = new Set(['DELIVERY_FAILED', 'REFUSED', 'ON_HOLD_FOR_RETURN']);
+    const RETURN_STAGE = new Set(['ON_HOLD_FOR_RETURN', 'RETURN_INITIATED', 'IN_RETURN_TRANSIT', 'RETURNED']);
+    const TERMINAL_STAGE = new Set(['DELIVERED', 'RETURNED', 'CANCELLED']);
+    const EXTRA_STATUSES = new Set([
+        'AT_ORIGIN_HUB', 'AT_DEST_HUB', 'REFUSED', 'ON_HOLD_FOR_RETURN',
+        'RETURN_INITIATED', 'IN_RETURN_TRANSIT', 'CANCELLED'
+    ]);
+    const HIGH_COD_THRESHOLD = 5000000;
+    const OVERDUE_MS = 48 * 60 * 60 * 1000;
 
     let currentItems = [];
     let currentPage = 0;
@@ -16,11 +26,26 @@
 
     let assignPickupModalInstance = null;
     let intakeModalInstance = null;
+    let tooltipInstances = [];
 
     function refreshIcons() {
         if (global.lucide && typeof global.lucide.createIcons === 'function') {
             global.lucide.createIcons();
         }
+    }
+
+    function initTooltips() {
+        tooltipInstances.forEach(function (t) {
+            try { t.dispose(); } catch (_) { /* ignore */ }
+        });
+        tooltipInstances = [];
+        if (!global.bootstrap || !global.bootstrap.Tooltip) return;
+        document.querySelectorAll('[data-ship-tooltip]').forEach(function (el) {
+            tooltipInstances.push(new global.bootstrap.Tooltip(el, {
+                trigger: 'hover focus',
+                placement: 'top'
+            }));
+        });
     }
 
     function showPageAlert(type, message) {
@@ -61,36 +86,304 @@
         return [addr.streetDetail, addr.wardName, addr.provinceName].filter(Boolean).join(', ') || addr.rawText || '—';
     }
 
-    function syncStatusPills(statusVal) {
-        document.querySelectorAll('[data-status-pill]').forEach(function (btn) {
-            btn.classList.toggle('is-active', btn.getAttribute('data-status-pill') === (statusVal || ''));
-        });
+    function formatDateTimeCompact(iso) {
+        if (!iso) return '—';
+        try {
+            const d = new Date(iso);
+            if (isNaN(d.getTime())) return String(iso);
+            const timePart = d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+            const datePart = d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+            return timePart + ' · ' + datePart;
+        } catch (_) {
+            return String(iso);
+        }
     }
 
-    function updateKpis() {
+    function formatRelativeTime(iso) {
+        if (!iso) return '';
+        const ts = new Date(iso).getTime();
+        if (isNaN(ts)) return '';
+        const diffMs = Date.now() - ts;
+        if (diffMs < 60000) return 'Vừa xong';
+        const mins = Math.floor(diffMs / 60000);
+        if (mins < 60) return mins + ' phút trước';
+        const hours = Math.floor(mins / 60);
+        if (hours < 24) return hours + ' giờ trước';
+        const days = Math.floor(hours / 24);
+        return days + ' ngày trước';
+    }
+
+    function classifyLocation(s) {
+        const st = s.currentStatus;
+        if (st === 'PICKUP_ASSIGNED' || st === 'PICKED_UP' || st === 'OUT_FOR_DELIVERY' || st === 'IN_RETURN_TRANSIT') {
+            return 'SHIPPER';
+        }
+        if (s.currentHubId) {
+            if ((s.destHubId && s.currentHubId === s.destHubId) || st === 'AT_DEST_HUB') {
+                return 'DEST_HUB';
+            }
+            if ((s.originHubId && s.currentHubId === s.originHubId) || st === 'AT_ORIGIN_HUB') {
+                return 'ORIGIN_HUB';
+            }
+            return 'TRANSIT_HUB';
+        }
+        if (st === 'IN_LINEHAUL') return 'TRANSIT_HUB';
+        if (st === 'AT_ORIGIN_HUB') return 'ORIGIN_HUB';
+        if (st === 'AT_DEST_HUB') return 'DEST_HUB';
+        return 'OTHER';
+    }
+
+    function describeShipmentState(s) {
+        const st = s.currentStatus;
+        let orderLabel = st || 'Không rõ';
+        let orderCls = 'le-badge-neutral';
+        let locationLabel = 'Chưa xác định';
+        let locationPillCls = '';
+        let deliveryLabel = 'Chưa giao';
+
+        switch (st) {
+            case 'CREATED':
+                orderLabel = 'Mới tạo';
+                orderCls = 'le-badge-neutral';
+                locationLabel = 'Chờ lấy tại Shop';
+                deliveryLabel = 'Chưa giao';
+                break;
+            case 'PICKUP_ASSIGNED':
+                orderLabel = 'Chờ lấy hàng';
+                orderCls = 'le-badge-info';
+                locationLabel = 'Đang ở Shipper (đi lấy)';
+                locationPillCls = 'is-shipper';
+                deliveryLabel = 'Chưa giao';
+                break;
+            case 'PICKED_UP':
+                orderLabel = 'Đã lấy hàng';
+                orderCls = 'le-badge-info';
+                locationLabel = 'Đang ở Shipper';
+                locationPillCls = 'is-shipper';
+                deliveryLabel = 'Chưa giao';
+                break;
+            case 'AT_ORIGIN_HUB':
+                orderLabel = 'Đang vận chuyển';
+                orderCls = 'le-badge-teal';
+                locationLabel = s.currentHubName || s.originHubName || 'Hub gốc';
+                locationPillCls = 'is-at-hub';
+                deliveryLabel = 'Chưa giao';
+                break;
+            case 'IN_LINEHAUL':
+                orderLabel = 'Đang vận chuyển';
+                orderCls = 'le-badge-info';
+                locationLabel = s.currentHubName || 'Hub trung chuyển';
+                locationPillCls = 'is-at-hub';
+                deliveryLabel = 'Chưa giao';
+                break;
+            case 'AT_DEST_HUB':
+                orderLabel = 'Đang vận chuyển';
+                orderCls = 'le-badge-teal';
+                locationLabel = s.currentHubName || s.destHubName || 'Hub đích';
+                locationPillCls = 'is-at-hub';
+                deliveryLabel = 'Chưa giao';
+                break;
+            case 'OUT_FOR_DELIVERY':
+                orderLabel = 'Đang giao hàng';
+                orderCls = 'le-badge-warning';
+                locationLabel = 'Đang ở Shipper';
+                locationPillCls = 'is-shipper';
+                deliveryLabel = 'Đang giao';
+                break;
+            case 'DELIVERED':
+                orderLabel = 'Giao thành công';
+                orderCls = 'le-badge-success';
+                locationLabel = 'Đã giao người nhận';
+                locationPillCls = 'is-done';
+                deliveryLabel = 'Giao thành công';
+                break;
+            case 'DELIVERY_FAILED':
+                orderLabel = 'Giao thất bại';
+                orderCls = 'le-badge-danger';
+                locationLabel = s.currentHubName || s.destHubName || 'Hub đích';
+                locationPillCls = 'is-at-hub';
+                deliveryLabel = 'Giao thất bại';
+                break;
+            case 'REFUSED':
+                orderLabel = 'Khách từ chối';
+                orderCls = 'le-badge-danger';
+                locationLabel = s.currentHubName || s.destHubName || 'Hub đích';
+                locationPillCls = 'is-at-hub';
+                deliveryLabel = 'Giao thất bại';
+                break;
+            case 'ON_HOLD_FOR_RETURN':
+                orderLabel = 'Chờ cứu đơn';
+                orderCls = 'le-badge-warning';
+                locationLabel = s.currentHubName || s.destHubName || 'Hub đích';
+                locationPillCls = 'is-at-hub';
+                deliveryLabel = 'Hoàn hàng';
+                break;
+            case 'RETURN_INITIATED':
+                orderLabel = 'Bắt đầu hoàn';
+                orderCls = 'le-badge-warning';
+                locationLabel = s.currentHubName || s.destHubName || 'Hub đích';
+                locationPillCls = 'is-at-hub';
+                deliveryLabel = 'Hoàn hàng';
+                break;
+            case 'IN_RETURN_TRANSIT':
+                orderLabel = 'Đang hoàn hàng';
+                orderCls = 'le-badge-warning';
+                locationLabel = s.currentHubName || 'Đang ở Shipper hoàn';
+                locationPillCls = 'is-shipper';
+                deliveryLabel = 'Hoàn hàng';
+                break;
+            case 'RETURNED':
+                orderLabel = 'Đã hoàn Shop';
+                orderCls = 'le-badge-neutral';
+                locationLabel = 'Đã trả về Shop';
+                deliveryLabel = 'Đã hoàn';
+                break;
+            case 'CANCELLED':
+                orderLabel = 'Đã hủy';
+                orderCls = 'le-badge-neutral';
+                locationLabel = 'Đã hủy đơn';
+                deliveryLabel = 'Đã hủy';
+                break;
+        }
+
+        return {
+            orderLabel: orderLabel,
+            orderCls: orderCls,
+            locationLabel: locationLabel,
+            locationPillCls: locationPillCls,
+            deliveryLabel: deliveryLabel
+        };
+    }
+
+    function getVisibleItems() {
+        const locFilter = document.getElementById('f-location')?.value || '';
+        const noteEl = document.getElementById('location-filter-note');
+        const noteTextEl = document.getElementById('location-filter-note-text');
+
+        if (!locFilter) {
+            if (noteEl) noteEl.classList.add('d-none');
+            return currentItems;
+        }
+
+        const filtered = currentItems.filter(function (s) {
+            return classifyLocation(s) === locFilter;
+        });
+
+        if (noteEl && noteTextEl) {
+            noteTextEl.textContent = 'Đang lọc vị trí hiện tại trên trang này (' + filtered.length + '/' + currentItems.length + ' đơn). API tìm kiếm chưa hỗ trợ lọc vị trí trên toàn bộ cơ sở dữ liệu.';
+            noteEl.classList.remove('d-none');
+        }
+        return filtered;
+    }
+
+    function syncStatusPills(statusVal) {
+        const val = statusVal || '';
+        document.querySelectorAll('[data-status-pill]').forEach(function (btn) {
+            btn.classList.toggle('is-active', btn.getAttribute('data-status-pill') === val);
+        });
+
+        const extraBtn = document.getElementById('btn-extra-status-dropdown');
+        if (extraBtn) {
+            const isExtra = EXTRA_STATUSES.has(val);
+            extraBtn.classList.toggle('is-active', isExtra);
+            if (isExtra) {
+                const matched = document.querySelector('[data-extra-status="' + val + '"]');
+                extraBtn.textContent = matched ? matched.textContent : 'Thêm trạng thái';
+            } else {
+                extraBtn.textContent = 'Thêm trạng thái';
+            }
+        }
+    }
+
+    function updateKpis(visibleItems) {
         const c = global.opsCommon;
-        let pickupCount = 0;
-        let transitCount = 0;
+        const items = Array.isArray(visibleItems) ? visibleItems : currentItems;
+        const locActive = Boolean(document.getElementById('f-location')?.value);
+
+        let createdCount = 0;
+        let assignedPickupCount = 0;
+        let pickedUpCount = 0;
+        let inTransitCount = 0;
+        let deliveringCount = 0;
         let totalCod = 0;
         let totalFee = 0;
 
-        currentItems.forEach(function (s) {
-            if (PICKUP_STAGE.has(s.currentStatus)) pickupCount++;
-            if (TRANSIT_STAGE.has(s.currentStatus)) transitCount++;
-            totalCod += Number(s.codAmount || 0);
+        items.forEach(function (s) {
+            const st = s.currentStatus;
+            if (st === 'CREATED') createdCount++;
+            else if (st === 'PICKUP_ASSIGNED') assignedPickupCount++;
+            else if (st === 'PICKED_UP') pickedUpCount++;
+            else if (IN_TRANSIT_STAGE.has(st)) inTransitCount++;
+            else if (DELIVERING_STAGE.has(st)) deliveringCount++;
+
+            if (st !== 'CANCELLED' && st !== 'RETURNED') {
+                totalCod += Number(s.codAmount || 0);
+            }
             totalFee += Number(s.shippingFee || 0);
         });
+
+        const waitingPickup = createdCount + assignedPickupCount;
+        const transitAndDelivering = inTransitCount + deliveringCount;
 
         const set = function (id, txt) {
             const el = document.getElementById(id);
             if (el) el.textContent = txt;
         };
-        set('stat-ship-total', c.formatNumber(totalElements));
-        set('stat-ship-page-hint', 'Trang ' + (totalPages > 0 ? (currentPage + 1) : 0) + ' / ' + totalPages);
-        set('stat-ship-pickup', c.formatNumber(pickupCount));
-        set('stat-ship-transit', c.formatNumber(transitCount));
+
+        set('stat-ship-total', c.formatNumber(locActive ? items.length : totalElements));
+        set('stat-ship-page-hint', locActive
+            ? ('Lọc vị trí: ' + items.length + '/' + currentItems.length + ' đơn (Trang ' + (totalPages > 0 ? (currentPage + 1) : 0) + '/' + totalPages + ')')
+            : ('Trang ' + (totalPages > 0 ? (currentPage + 1) : 0) + ' / ' + totalPages));
+
+        set('stat-ship-pickup', c.formatNumber(waitingPickup));
+        set('stat-ship-pickup-sub', 'Mới tạo: ' + createdCount + ' · Đã gán: ' + assignedPickupCount + ' · Đã lấy: ' + pickedUpCount);
+
+        set('stat-ship-transit', c.formatNumber(transitAndDelivering));
+        set('stat-ship-transit-sub', 'Vận chuyển: ' + inTransitCount + ' · Đang giao: ' + deliveringCount + ' (trang này)');
+
         set('stat-ship-cod', c.formatVnd(totalCod));
-        set('stat-ship-fee', 'Tổng cước: ' + c.formatVnd(totalFee));
+        set('stat-ship-fee', 'Tổng tiền COD của các vận đơn trong danh sách · Cước: ' + c.formatVnd(totalFee));
+    }
+
+    function copyTrackingCode(code, triggerBtn) {
+        if (!code) return;
+        const applyFeedback = function () {
+            if (triggerBtn) {
+                triggerBtn.classList.add('is-copied');
+                triggerBtn.innerHTML = '<i data-lucide="check" style="width:13px;height:13px;" aria-hidden="true"></i>';
+                refreshIcons();
+                global.setTimeout(function () {
+                    triggerBtn.classList.remove('is-copied');
+                    triggerBtn.innerHTML = '<i data-lucide="copy" style="width:13px;height:13px;" aria-hidden="true"></i>';
+                    refreshIcons();
+                }, 1500);
+            } else {
+                showPageAlert('success', 'Đã sao chép mã vận đơn ' + code + ' vào bộ nhớ tạm.');
+            }
+        };
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(code).then(applyFeedback).catch(function () {
+                fallbackCopyText(code);
+                applyFeedback();
+            });
+        } else {
+            fallbackCopyText(code);
+            applyFeedback();
+        }
+    }
+
+    function fallbackCopyText(text) {
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+        } catch (_) { /* ignore */ }
     }
 
     function renderTable() {
@@ -98,86 +391,157 @@
         if (!tbody) return;
         const c = global.opsCommon;
         const esc = c.escapeHtml;
+        const items = getVisibleItems();
+        updateKpis(items);
 
-        if (!currentItems || currentItems.length === 0) {
+        if (!items || items.length === 0) {
             const hasFilter = Boolean(
                 document.getElementById('f-tracking-code')?.value.trim() ||
                 document.getElementById('f-status')?.value ||
+                document.getElementById('f-location')?.value ||
                 document.getElementById('f-from-date')?.value ||
                 document.getElementById('f-to-date')?.value
             );
             tbody.innerHTML =
                 '<tr><td colspan="7" class="text-center py-5">' +
                 '<div class="fw-semibold mb-1">' + (hasFilter ? 'Không tìm thấy vận đơn phù hợp' : 'Chưa có vận đơn nào trong hệ thống') + '</div>' +
-                '<div class="small text-muted mb-3">' + (hasFilter ? 'Thử thay đổi mã vận đơn, trạng thái hoặc khoảng thời gian tìm kiếm.' : 'Vận đơn do Shop tạo mới sẽ tự động xuất hiện tại đây.') + '</div>' +
+                '<div class="small text-muted mb-3">' + (hasFilter ? 'Thử thay đổi mã vận đơn, trạng thái, vị trí hoặc khoảng thời gian tìm kiếm.' : 'Vận đơn do Shop tạo mới sẽ tự động xuất hiện tại đây.') + '</div>' +
                 (hasFilter ? '<button type="button" class="le-btn le-btn-tertiary" data-action="clear-filters">Xóa toàn bộ bộ lọc</button>' : '') +
                 '</td></tr>';
+            initTooltips();
             return;
         }
 
-        tbody.innerHTML = currentItems.map(function (s) {
+        const nowMs = Date.now();
+        tbody.innerHTML = items.map(function (s) {
             const detailUrl = '/ops/shipments/' + encodeURIComponent(s.trackingCode);
+            const historyUrl = detailUrl + '?tab=events';
             const feePayerLabel = s.feePayer === 'RECEIVER' ? 'Người nhận trả cước' : 'Shop trả cước';
             const weightText = s.chargeableWeightGram ? (c.formatNumber(s.chargeableWeightGram) + ' g') : '—';
+            const stateMeta = describeShipmentState(s);
 
             const showAssign = canAssign && s.currentStatus === 'CREATED';
             const showIntake = canIntake && (s.currentStatus === 'CREATED' || s.currentStatus === 'PICKED_UP');
 
-            const assignBtn = showAssign
-                ? '<button type="button" class="le-btn-icon" data-action="assign-pickup" data-id="' + esc(s.id) + '" title="Gán Shipper lấy hàng" aria-label="Gán Shipper lấy hàng">' +
-                      '<i data-lucide="user-check" style="width:15px;height:15px;" aria-hidden="true"></i>' +
-                  '</button>'
-                : '';
+            // Primary inline action button (max 1 contextual action + detail + more dropdown)
+            let quickOpBtn = '';
+            if (showAssign) {
+                quickOpBtn = '<button type="button" class="le-btn-icon" data-action="assign-pickup" data-id="' + esc(s.id) + '" ' +
+                    'data-ship-tooltip="1" title="Điều phối Shipper" aria-label="Điều phối Shipper">' +
+                    '<i data-lucide="user-check" style="width:15px;height:15px;" aria-hidden="true"></i>' +
+                '</button>';
+            } else if (showIntake) {
+                quickOpBtn = '<button type="button" class="le-btn-icon" data-action="intake" data-id="' + esc(s.id) + '" ' +
+                    'data-ship-tooltip="1" title="Cập nhật trạng thái · Tiếp nhận Hub" aria-label="Cập nhật trạng thái · Tiếp nhận Hub">' +
+                    '<i data-lucide="package-check" style="width:15px;height:15px;" aria-hidden="true"></i>' +
+                '</button>';
+            }
 
-            const intakeBtn = showIntake
-                ? '<button type="button" class="le-btn-icon" data-action="intake" data-id="' + esc(s.id) + '" title="Tiếp nhận tại Hub gốc" aria-label="Tiếp nhận tại Hub gốc">' +
-                      '<i data-lucide="package-check" style="width:15px;height:15px;" aria-hidden="true"></i>' +
-                  '</button>'
-                : '';
+            // Secondary menu items inside '...'
+            const extraMenuItems = [
+                '<li><a class="dropdown-item" href="' + detailUrl + '"><i data-lucide="eye" style="width:14px;height:14px;" aria-hidden="true"></i><span>Xem chi tiết</span></a></li>',
+                '<li><a class="dropdown-item" href="' + historyUrl + '"><i data-lucide="history" style="width:14px;height:14px;" aria-hidden="true"></i><span>Xem lịch sử vận đơn</span></a></li>',
+                '<li><button type="button" class="dropdown-item" data-action="copy-code" data-code="' + esc(s.trackingCode) + '"><i data-lucide="copy" style="width:14px;height:14px;" aria-hidden="true"></i><span>Sao chép mã vận đơn</span></button></li>'
+            ];
+            if (showAssign) {
+                extraMenuItems.push('<li><hr class="dropdown-divider my-1"></li>');
+                extraMenuItems.push('<li><button type="button" class="dropdown-item" data-action="assign-pickup" data-id="' + esc(s.id) + '"><i data-lucide="user-check" style="width:14px;height:14px;" aria-hidden="true"></i><span>Điều phối Shipper</span></button></li>');
+            }
+            if (showIntake) {
+                if (!showAssign) extraMenuItems.push('<li><hr class="dropdown-divider my-1"></li>');
+                extraMenuItems.push('<li><button type="button" class="dropdown-item" data-action="intake" data-id="' + esc(s.id) + '"><i data-lucide="package-check" style="width:14px;height:14px;" aria-hidden="true"></i><span>Cập nhật trạng thái (Nhập Hub)</span></button></li>');
+            }
 
-            const currentHubTag = s.currentHubName
-                ? '<div class="small text-success fw-semibold mt-1">Hiện tại: ' + esc(s.currentHubName) + '</div>'
-                : '';
+            // COD emphasis rule: neutral when 0; dark normal when >0; highlight red/wine only for large COD (>= 5tr) or problem/return orders
+            const codVal = Number(s.codAmount || 0);
+            const isCodAlert = codVal > 0 && (codVal >= HIGH_COD_THRESHOLD || PROBLEM_STAGE.has(s.currentStatus));
+            const codColor = codVal <= 0
+                ? 'var(--le-muted)'
+                : (isCodAlert ? 'var(--le-primary-hover)' : 'var(--le-on-surface)');
+
+            const isOverdueOpen = !TERMINAL_STAGE.has(s.currentStatus) && s.createdAt && (nowMs - new Date(s.createdAt).getTime()) > OVERDUE_MS;
+            const relAge = formatRelativeTime(s.createdAt);
 
             return '<tr>' +
+                // 1. Mã vận đơn & Dịch vụ
                 '<td>' +
-                    '<a href="' + detailUrl + '" class="fw-bold font-monospace text-decoration-none d-inline-block" style="color:var(--le-primary-hover);">' +
-                        esc(s.trackingCode) +
-                    '</a>' +
-                    '<div class="small text-muted">' + esc(s.serviceTypeName || s.serviceTypeCode || '—') + ' · ' + esc(weightText) + '</div>' +
+                    '<div class="le-ship-code-row">' +
+                        '<a href="' + detailUrl + '" class="fw-bold font-monospace text-decoration-none" style="color:var(--le-primary-hover);">' +
+                            esc(s.trackingCode) +
+                        '</a>' +
+                        '<button type="button" class="le-copy-inline-btn" data-action="copy-code" data-code="' + esc(s.trackingCode) + '" ' +
+                                'data-ship-tooltip="1" title="Sao chép mã vận đơn" aria-label="Sao chép mã vận đơn ' + esc(s.trackingCode) + '">' +
+                            '<i data-lucide="copy" style="width:13px;height:13px;" aria-hidden="true"></i>' +
+                        '</button>' +
+                    '</div>' +
+                    '<div class="small text-muted mt-1">' + esc(s.serviceTypeName || s.serviceTypeCode || '—') + ' · <span class="le-tabular">' + esc(weightText) + '</span></div>' +
                 '</td>' +
+                // 2. Người gửi – Người nhận (2 block rõ ràng)
                 '<td>' +
-                    '<div class="small"><span class="text-muted">Gửi:</span> <span class="fw-semibold">' + esc(s.senderName || '—') + '</span> <span class="text-muted">(' + esc(s.senderPhone || '—') + ')</span></div>' +
-                    '<div class="small mt-1"><span class="text-muted">Nhận:</span> <span class="fw-semibold">' + esc(s.receiverName || '—') + '</span> <span class="text-muted">(' + esc(s.receiverPhone || '—') + ')</span></div>' +
-                    '<div class="small text-muted text-truncate" style="max-width:260px;" title="' + esc(formatFullAddress(s.deliveryAddress)) + '">' +
-                        esc(formatShortAddress(s.deliveryAddress)) +
+                    '<div class="le-party-block">' +
+                        '<div class="le-party-label">Người gửi</div>' +
+                        '<div class="small"><span class="fw-semibold">' + esc(s.senderName || '—') + '</span> · <span class="text-muted le-tabular">' + esc(s.senderPhone || '—') + '</span></div>' +
+                    '</div>' +
+                    '<div class="le-party-block">' +
+                        '<div class="le-party-label">Người nhận</div>' +
+                        '<div class="small"><span class="fw-semibold">' + esc(s.receiverName || '—') + '</span> · <span class="text-muted le-tabular">' + esc(s.receiverPhone || '—') + '</span></div>' +
+                        '<div class="small text-muted text-truncate" style="max-width:250px;" title="' + esc(formatFullAddress(s.deliveryAddress)) + '">' +
+                            esc(formatShortAddress(s.deliveryAddress)) +
+                        '</div>' +
                     '</div>' +
                 '</td>' +
+                // 3. Tuyến Hub (nhấn mạnh Vị trí hiện tại)
                 '<td>' +
-                    '<div class="small fw-semibold">' + esc(s.originHubName || 'Chưa rõ') + '</div>' +
-                    '<div class="small text-muted">&rarr; ' + esc(s.destHubName || 'Chưa rõ') + '</div>' +
-                    currentHubTag +
+                    '<div class="small text-muted">Hub gốc: <span class="text-dark">' + esc(s.originHubName || 'Chưa rõ') + '</span></div>' +
+                    '<div class="small text-muted">Hub đích: <span class="text-dark">' + esc(s.destHubName || 'Chưa rõ') + '</span></div>' +
+                    '<div class="le-hub-current-pill ' + stateMeta.locationPillCls + '">' +
+                        '<i data-lucide="map-pin" style="width:11px;height:11px;" aria-hidden="true"></i>' +
+                        '<span>Hiện tại: ' + esc(stateMeta.locationLabel) + '</span>' +
+                    '</div>' +
                 '</td>' +
-                '<td>' + c.renderStatusBadge(s.currentStatus) + '</td>' +
+                // 4. Trạng thái (Tách Trạng thái vận đơn / Vị trí / Giao hàng)
+                '<td>' +
+                    '<div class="le-status-stack">' +
+                        '<span class="le-badge ' + stateMeta.orderCls + '">' + esc(stateMeta.orderLabel) + '</span>' +
+                        '<div class="le-status-meta">Vị trí: <strong class="text-dark">' + esc(stateMeta.locationLabel) + '</strong></div>' +
+                        '<div class="le-status-meta">Giao hàng: ' + esc(stateMeta.deliveryLabel) + '</div>' +
+                    '</div>' +
+                '</td>' +
+                // 5. COD & Cước phí
                 '<td class="text-end le-tabular">' +
-                    '<div class="fw-bold" style="color:var(--le-wine);">' + esc(c.formatVnd(s.codAmount)) + '</div>' +
-                    '<div class="small text-muted">Cước: ' + esc(c.formatVnd(s.shippingFee)) + '</div>' +
-                    '<div class="text-muted" style="font-size:11px;">' + esc(feePayerLabel) + '</div>' +
+                    '<div class="fw-bold" style="color:' + codColor + ';">' + esc(c.formatVnd(codVal)) + '</div>' +
+                    '<div style="font-size:11px;color:var(--le-muted);">COD thu hộ</div>' +
+                    '<div class="small text-muted mt-1">Cước vận chuyển: <span class="text-dark fw-semibold">' + esc(c.formatVnd(s.shippingFee)) + '</span></div>' +
+                    '<div style="font-size:11px;color:var(--le-muted);">' + esc(feePayerLabel) + '</div>' +
                 '</td>' +
-                '<td class="small le-tabular text-muted">' + esc(c.formatDateTime(s.createdAt)) + '</td>' +
+                // 6. Thời gian tạo (giữ trung thực vì API chưa có updatedAt)
+                '<td class="small le-tabular">' +
+                    '<div class="fw-semibold text-dark">' + esc(formatDateTimeCompact(s.createdAt)) + '</div>' +
+                    (relAge ? '<div class="text-muted mt-1" style="font-size:11px;">' + esc(relAge) + (isOverdueOpen ? ' · <span class="fw-semibold" style="color:var(--le-primary-hover);">Quá 48h</span>' : '') + '</div>' : '') +
+                '</td>' +
+                // 7. Thao tác (tooltip rõ ràng + menu ...)
                 '<td class="text-end">' +
                     '<div class="d-inline-flex align-items-center gap-1">' +
-                        assignBtn +
-                        intakeBtn +
-                        '<a href="' + detailUrl + '" class="le-btn-icon" title="Xem chi tiết vận đơn" aria-label="Xem chi tiết vận đơn">' +
-                            '<i data-lucide="arrow-up-right" style="width:15px;height:15px;" aria-hidden="true"></i>' +
+                        quickOpBtn +
+                        '<a href="' + detailUrl + '" class="le-btn-icon" data-ship-tooltip="1" title="Xem chi tiết" aria-label="Xem chi tiết vận đơn">' +
+                            '<i data-lucide="eye" style="width:15px;height:15px;" aria-hidden="true"></i>' +
                         '</a>' +
+                        '<div class="dropdown">' +
+                            '<button type="button" class="le-btn-icon" data-bs-toggle="dropdown" aria-expanded="false" ' +
+                                    'data-ship-tooltip="1" title="Thao tác khác" aria-label="Thao tác khác">' +
+                                '<i data-lucide="more-vertical" style="width:15px;height:15px;" aria-hidden="true"></i>' +
+                            '</button>' +
+                            '<ul class="dropdown-menu dropdown-menu-end le-dropdown-menu-compact">' +
+                                extraMenuItems.join('') +
+                            '</ul>' +
+                        '</div>' +
                     '</div>' +
                 '</td>' +
             '</tr>';
         }).join('');
 
         refreshIcons();
+        initTooltips();
     }
 
     function renderPagination() {
@@ -195,7 +559,6 @@
         const end = Math.min(totalElements, start + currentItems.length - 1);
         infoEl.textContent = 'Đang xem ' + start + '–' + end + ' trên tổng ' + global.opsCommon.formatNumber(totalElements) + ' vận đơn';
 
-        const pages = [];
         const maxButtons = 5;
         let from = Math.max(0, currentPage - 2);
         let to = Math.min(totalPages - 1, from + maxButtons - 1);
@@ -207,7 +570,6 @@
             '<button type="button" class="page-link" data-page="' + (currentPage - 1) + '">&laquo;</button></li>';
 
         for (let p = from; p <= to; p++) {
-            pages.push(p);
             html += '<li class="page-item' + (p === currentPage ? ' active' : '') + '">' +
                 '<button type="button" class="page-link" data-page="' + p + '">' + (p + 1) + '</button></li>';
         }
@@ -257,7 +619,6 @@
                 currentItems = [];
                 totalElements = 0;
                 totalPages = 0;
-                updateKpis();
                 renderTable();
                 renderPagination();
                 return;
@@ -269,7 +630,6 @@
             totalPages = Number(meta.totalPages != null ? meta.totalPages : (currentItems.length > 0 ? 1 : 0));
             currentPage = Number(meta.number != null ? meta.number : currentPage);
 
-            updateKpis();
             renderTable();
             renderPagination();
         } catch (_) {
@@ -326,7 +686,7 @@
             const esc = global.opsCommon.escapeHtml;
             if (activeShippers.length === 0) {
                 select.innerHTML = '<option value="">Không có Shipper đang hoạt động tại Hub gốc này</option>';
-                setBoxError('ap-form-error', 'Chưa có tài khoản Shipper ACTIVE thuộc Hub gốc. Hãy gán Hub cho Shipper tại mục Người dùng & Nhân sự.');
+                setBoxError('ap-form-error', 'Chưa có tài khoản Shipper hoạt động thuộc Hub gốc. Hãy gán Hub cho Shipper tại mục Người dùng & Nhân sự.');
                 return;
             }
             select.innerHTML = '<option value="">-- Chọn Shipper nhận lấy hàng --</option>' +
@@ -360,12 +720,12 @@
                 body: { shipperId: shipperId, note: note || null }
             });
             if (!res.ok) {
-                setBoxError('ap-form-error', await extractErrorMessage(res, 'Không thể gán Shipper lấy hàng.'));
+                setBoxError('ap-form-error', await extractErrorMessage(res, 'Không thể điều phối Shipper lấy hàng.'));
                 return;
             }
             const updated = await res.json();
             assignPickupModalInstance?.hide();
-            showPageAlert('success', 'Đã gán Shipper lấy hàng cho vận đơn ' + updated.trackingCode + '.');
+            showPageAlert('success', 'Đã điều phối Shipper lấy hàng cho vận đơn ' + updated.trackingCode + '.');
             loadShipments(currentPage);
         } catch (_) {
             setBoxError('ap-form-error', 'Lỗi kết nối máy chủ.');
@@ -418,14 +778,17 @@
     }
 
     function exportShipmentsCsv() {
-        const header = ['TrackingCode', 'Status', 'Service', 'SenderName', 'SenderPhone', 'ReceiverName', 'ReceiverPhone', 'OriginHub', 'DestHub', 'ChargeableWeightGram', 'CodAmount', 'ShippingFee', 'FeePayer', 'CreatedAt'];
+        const items = getVisibleItems();
+        const header = ['Ma van don', 'Trang thai', 'Vi tri hien tai', 'Dich vu', 'Nguoi gui', 'SDT gui', 'Nguoi nhan', 'SDT nhan', 'Hub goc', 'Hub dich', 'Khoi luong (g)', 'COD (VND)', 'Cuoc phi (VND)', 'Ben tra cuoc', 'Thoi gian tao'];
         const lines = [header.join(',')];
 
-        currentItems.forEach(function (s) {
+        items.forEach(function (s) {
+            const meta = describeShipmentState(s);
             const cols = [
                 s.trackingCode || '',
-                s.currentStatus || '',
-                s.serviceTypeCode || '',
+                meta.orderLabel,
+                meta.locationLabel,
+                s.serviceTypeName || s.serviceTypeCode || '',
                 s.senderName || '',
                 s.senderPhone || '',
                 s.receiverName || '',
@@ -435,7 +798,7 @@
                 s.chargeableWeightGram != null ? s.chargeableWeightGram : '',
                 s.codAmount != null ? s.codAmount : '',
                 s.shippingFee != null ? s.shippingFee : '',
-                s.feePayer || '',
+                s.feePayer === 'RECEIVER' ? 'Người nhận trả cước' : 'Shop trả cước',
                 s.createdAt || ''
             ].map(function (v) {
                 return '"' + String(v).replace(/"/g, '""') + '"';
@@ -447,7 +810,7 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'ute-express-shipments-page-' + (currentPage + 1) + '.csv';
+        a.download = 'ute-express-van-don-trang-' + (currentPage + 1) + '.csv';
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -457,6 +820,7 @@
     function resetFilters() {
         document.getElementById('f-tracking-code').value = '';
         document.getElementById('f-status').value = '';
+        document.getElementById('f-location').value = '';
         document.getElementById('f-from-date').value = '';
         document.getElementById('f-to-date').value = '';
         loadShipments(0);
@@ -479,6 +843,9 @@
         document.getElementById('f-status')?.addEventListener('change', function () {
             loadShipments(0);
         });
+        document.getElementById('f-location')?.addEventListener('change', function () {
+            renderTable();
+        });
         document.getElementById('f-page-size')?.addEventListener('change', function (e) {
             pageSize = Number(e.target.value) || 20;
             loadShipments(0);
@@ -487,6 +854,15 @@
         document.querySelectorAll('[data-status-pill]').forEach(function (btn) {
             btn.addEventListener('click', function () {
                 const statusVal = btn.getAttribute('data-status-pill') || '';
+                const select = document.getElementById('f-status');
+                if (select) select.value = statusVal;
+                loadShipments(0);
+            });
+        });
+
+        document.querySelectorAll('[data-extra-status]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const statusVal = btn.getAttribute('data-extra-status') || '';
                 const select = document.getElementById('f-status');
                 if (select) select.value = statusVal;
                 loadShipments(0);
@@ -515,6 +891,10 @@
             } else if (action === 'intake' && id) {
                 const s = currentItems.find(function (x) { return x.id === id; });
                 openIntakeModal(s || null);
+            } else if (action === 'copy-code') {
+                const code = btn.getAttribute('data-code');
+                const inlineCopyBtn = btn.classList.contains('le-copy-inline-btn') ? btn : null;
+                copyTrackingCode(code, inlineCopyBtn);
             } else if (action === 'clear-filters') {
                 resetFilters();
             }
@@ -533,7 +913,6 @@
             if (m2) intakeModalInstance = new global.bootstrap.Modal(m2);
         }
 
-        // Pre-fill filters from URL query string if navigated with ?status=... or ?trackingCode=...
         const urlParams = new URLSearchParams(global.location.search);
         if (urlParams.get('status')) {
             const sel = document.getElementById('f-status');
