@@ -17,20 +17,23 @@ spring:
     locations: classpath:db/migration
   data:
     redis:
-      host: ${SPRING_DATA_REDIS_HOST:localhost}
-      port: ${SPRING_DATA_REDIS_PORT:6379}
-      timeout: ${SPRING_DATA_REDIS_TIMEOUT:5000ms}
-      connect-timeout: ${SPRING_DATA_REDIS_CONNECT_TIMEOUT:5000ms}
+      host: ${SPRING_DATA_REDIS_HOST}
+      port: ${SPRING_DATA_REDIS_PORT}
+      timeout: ${SPRING_DATA_REDIS_TIMEOUT}
+      connect-timeout: ${SPRING_DATA_REDIS_CONNECT_TIMEOUT}
+  cache:
+    redis:
+      time-to-live: ${SPRING_CACHE_REDIS_TIME_TO_LIVE}
 
   servlet:
     multipart:
       max-file-size: 5MB
       max-request-size: 6MB
   mail:
-    host: ${SPRING_MAIL_HOST:smtp.gmail.com}
-    port: ${SPRING_MAIL_PORT:587}
-    username: ${SPRING_MAIL_USERNAME:}
-    password: ${SPRING_MAIL_PASSWORD:}
+    host: ${SPRING_MAIL_HOST}
+    port: ${SPRING_MAIL_PORT}
+    username: ${SPRING_MAIL_USERNAME}
+    password: ${SPRING_MAIL_PASSWORD}
     properties:
       mail:
         smtp:
@@ -43,36 +46,40 @@ spring:
           writetimeout: 5000
 
 server:
-  port: ${SERVER_PORT:8080}
+  port: ${SERVER_PORT}
   forward-headers-strategy: native
   tomcat:
     remoteip:
-      internal-proxies: ${TRUSTED_PROXY_REGEX:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.1[6-9]\.\d{1,3}\.\d{1,3}|172\.2[0-9]\.\d{1,3}\.\d{1,3}|172\.3[0-1]\.\d{1,3}\.\d{1,3}|0:0:0:0:0:0:0:1|::1}
+      internal-proxies: ${TRUSTED_PROXY_REGEX}
 
 app:
-  base-url: ${APP_BASE_URL:http://localhost:8080}
+  base-url: ${APP_BASE_URL}
   mail:
-    from: ${APP_MAIL_FROM:no-reply@logisticexpress.local}
+    from: ${APP_MAIL_FROM}
   cookie:
-    secure: ${APP_COOKIE_SECURE:false}
+    secure: ${APP_COOKIE_SECURE}
   storage:
-    pod-dir: ${APP_POD_STORAGE_DIR:uploads/pod}
+    pod-dir: ${APP_POD_STORAGE_DIR}
   auth:
-    require-email-verification: ${APP_AUTH_REQUIRE_EMAIL_VERIFICATION:true}
+    require-email-verification: ${APP_AUTH_REQUIRE_EMAIL_VERIFICATION}
     login-rate-limit:
-      max-attempts: ${APP_AUTH_LOGIN_RATE_LIMIT_MAX_ATTEMPTS:10}
-      window-seconds: ${APP_AUTH_LOGIN_RATE_LIMIT_WINDOW_SECONDS:300}
+      max-attempts: ${APP_AUTH_LOGIN_RATE_LIMIT_MAX_ATTEMPTS}
+      window-seconds: ${APP_AUTH_LOGIN_RATE_LIMIT_WINDOW_SECONDS}
   outbox:
-    poll-delay-ms: ${APP_OUTBOX_POLL_DELAY_MS:5000}
+    poll-delay-ms: ${APP_OUTBOX_POLL_DELAY_MS}
   websocket:
-    allowed-origins: ${APP_WEBSOCKET_ALLOWED_ORIGINS:${APP_BASE_URL:http://localhost:8080}}
+    allowed-origins: ${APP_WEBSOCKET_ALLOWED_ORIGINS}
   simulator:
-    tick-ms: ${APP_SIMULATOR_TICK_MS:2000}
+    tick-ms: ${APP_SIMULATOR_TICK_MS}
+  routing:
+    osrm-url: ${APP_ROUTING_OSRM_URL}
+  rescue:
+    auto-return-check-ms: ${APP_RESCUE_AUTO_RETURN_CHECK_MS}
 
 jwt:
   secret: ${JWT_SECRET}
-  expiration-ms: ${JWT_EXPIRATION_MS:900000}
-  cookie-name: ${JWT_COOKIE_NAME:ACCESS_TOKEN}
+  expiration-ms: ${JWT_EXPIRATION_MS}
+  cookie-name: ${JWT_COOKIE_NAME}
   refresh-token:
-    expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000}
-    cookie-name: ${JWT_REFRESH_COOKIE_NAME:REFRESH_TOKEN}
+    expiration-ms: ${JWT_REFRESH_EXPIRATION_MS}
+    cookie-name: ${JWT_REFRESH_COOKIE_NAME}

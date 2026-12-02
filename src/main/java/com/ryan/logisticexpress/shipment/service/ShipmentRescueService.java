@@ -155,7 +155,7 @@ public class ShipmentRescueService {
         return ShipmentResponse.from(updated);
     }
 
-    @Scheduled(fixedDelayString = "${app.rescue.auto-return-check-ms:300000}")
+    @Scheduled(fixedDelayString = "${app.rescue.auto-return-check-ms}")
     public void autoReturnExpiredOnHoldShipments() {
         autoReturnExpiredBefore(Instant.now().minus(RESCUE_WINDOW));
     }

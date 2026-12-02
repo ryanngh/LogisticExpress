@@ -55,7 +55,7 @@ public class OutboxPoller {
         this.messagingTemplate = messagingTemplate;
     }
 
-    @Scheduled(fixedDelayString = "${app.outbox.poll-delay-ms:5000}")
+    @Scheduled(fixedDelayString = "${app.outbox.poll-delay-ms}")
     public void scheduledPoll() {
         processPendingEvents();
     }

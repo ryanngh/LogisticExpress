@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
 @ControllerAdvice
 public class GlobalExceptionHandler {
 
-    @Value("${app.cookie.secure:false}")
+    @Value("${app.cookie.secure}")
     private boolean cookieSecure;
 
     public record ApiError(int status, String errorCode, String message, Instant timestamp) {}

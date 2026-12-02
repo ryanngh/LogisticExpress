@@ -109,7 +109,7 @@ public class DispatchService {
             PhoneMaskingService phoneMaskingService,
             @Autowired(required = false) CodLedgerService codLedgerService,
             TransactionTemplate transactionTemplate,
-            @Value("${app.storage.pod-dir:uploads/pod}") String podStorageDir
+            @Value("${app.storage.pod-dir}") String podStorageDir
     ) {
         this.dispatchRouteRepository = dispatchRouteRepository;
         this.deliveryStopRepository = deliveryStopRepository;

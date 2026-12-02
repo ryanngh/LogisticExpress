@@ -72,10 +72,10 @@ public class AuthService {
             @Autowired(required = false) CustomUserDetailsService userDetailsService,
             @Autowired(required = false) StringRedisTemplate stringRedisTemplate,
             @Autowired(required = false) EmailService emailService,
-            @Value("${app.cookie.secure:false}") boolean cookieSecure,
-            @Value("${app.auth.require-email-verification:true}") boolean requireEmailVerification,
-            @Value("${app.auth.login-rate-limit.max-attempts:10}") int loginRateLimitMaxAttempts,
-            @Value("${app.auth.login-rate-limit.window-seconds:300}") long loginRateLimitWindowSeconds
+            @Value("${app.cookie.secure}") boolean cookieSecure,
+            @Value("${app.auth.require-email-verification}") boolean requireEmailVerification,
+            @Value("${app.auth.login-rate-limit.max-attempts}") int loginRateLimitMaxAttempts,
+            @Value("${app.auth.login-rate-limit.window-seconds}") long loginRateLimitWindowSeconds
     ) {
         this.userRepository = userRepository;
         this.userSessionRepository = userSessionRepository;

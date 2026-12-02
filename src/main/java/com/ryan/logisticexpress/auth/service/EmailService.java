@@ -29,9 +29,9 @@ public class EmailService {
     public EmailService(
             @Autowired(required = false) JavaMailSender mailSender,
             @Autowired(required = false) TemplateEngine templateEngine,
-            @Value("${app.mail.from:no-reply@logisticexpress.local}") String fromAddress,
-            @Value("${spring.mail.username:}") String smtpUsername,
-            @Value("${app.base-url:http://localhost:8080}") String baseUrl
+            @Value("${app.mail.from}") String fromAddress,
+            @Value("${spring.mail.username}") String smtpUsername,
+            @Value("${app.base-url}") String baseUrl
     ) {
         this.mailSender = mailSender;
         this.templateEngine = templateEngine;

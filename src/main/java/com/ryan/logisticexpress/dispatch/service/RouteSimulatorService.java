@@ -159,7 +159,7 @@ public class RouteSimulatorService {
         );
     }
 
-    @Scheduled(fixedDelayString = "${app.simulator.tick-ms:2000}")
+    @Scheduled(fixedDelayString = "${app.simulator.tick-ms}")
     public void scheduledTick() {
         for (UUID shipperId : List.copyOf(activeSimulations.keySet())) {
             try {

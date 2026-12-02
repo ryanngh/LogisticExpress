@@ -22,10 +22,10 @@ import java.time.Duration;
 @Slf4j
 public class CacheConfig implements CachingConfigurer {
 
-    @Value("${spring.data.redis.timeout:5000ms}")
+    @Value("${spring.data.redis.timeout}")
     private Duration redisTimeout;
 
-    @Value("${spring.cache.redis.time-to-live:3600000ms}")
+    @Value("${spring.cache.redis.time-to-live}")
     private Duration defaultTtl;
 
     @Bean

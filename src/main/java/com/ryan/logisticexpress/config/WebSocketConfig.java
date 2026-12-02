@@ -40,7 +40,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private final ObjectProvider<RouteSimulatorService> routeSimulatorProvider;
 
     public WebSocketConfig(
-            @Value("${app.websocket.allowed-origins:${app.base-url:http://localhost:8080}}") String allowedOriginsConfig,
+            @Value("${app.websocket.allowed-origins}") String allowedOriginsConfig,
             ObjectProvider<RouteSimulatorService> routeSimulatorProvider
     ) {
         this.allowedOrigins = parseAllowedOrigins(allowedOriginsConfig);

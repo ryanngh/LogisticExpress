@@ -47,7 +47,7 @@ public class SecurityConfig {
     @Autowired
     public SecurityConfig(
             JwtAuthenticationFilter jwtAuthenticationFilter,
-            @Value("${app.cookie.secure:false}") boolean cookieSecure
+            @Value("${app.cookie.secure}") boolean cookieSecure
     ) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.cookieSecure = cookieSecure;

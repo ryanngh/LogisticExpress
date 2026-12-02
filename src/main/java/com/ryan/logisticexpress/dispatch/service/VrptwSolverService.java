@@ -96,7 +96,7 @@ public class VrptwSolverService {
             UserService userService,
             UserRepository userRepository,
             @Autowired(required = false) StringRedisTemplate redisTemplate,
-            @Value("${app.routing.osrm-url:}") String osrmBaseUrl
+            @Value("${app.routing.osrm-url}") String osrmBaseUrl
     ) {
         this.shipmentRepository = shipmentRepository;
         this.optimizationBatchRepository = optimizationBatchRepository;
