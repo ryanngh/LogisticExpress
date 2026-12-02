@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="vi" xmlns:th="http://www.thymeleaf.org"
       th:replace="~{layout/base :: layout(
-          pageTitle='UTE EXPRESS — Admin Control Center',
+          pageTitle='UTE EXPRESS — Trung tâm điều hành Admin',
           extraCss=~{::extraCss},
           content=~{::content},
           extraScripts=~{::extraScripts}
@@ -15,267 +15,373 @@
     <div class="le-ops-wrapper">
         <th:block th:replace="~{ops/fragments/sidebar :: sidebar(${activeNav}, ${currentUsername}, ${currentRoles})}"></th:block>
 
-        <main id="main-content" class="le-ops-main d-flex flex-column" style="gap:28px;">
-            <!-- Page Title & Quick Filters -->
-            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+        <main id="main-content" class="le-ops-main d-flex flex-column" style="gap:24px;">
+            <!-- Header & Controls -->
+            <header class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
                 <div>
                     <h1 class="le-ops-page-title">Trung tâm điều hành Admin</h1>
                     <p class="le-ops-page-subtitle">
-                        Giám sát toàn trình vận đơn, năng lực Hub, dòng tiền COD và cảnh báo xử lý tức thời.
+                        Giám sát vận hành toàn trình, hiệu suất khu vực, dòng tiền COD và các vấn đề cần xử lý tức thời.
                     </p>
                 </div>
-                <div class="d-flex flex-wrap align-items-center" style="gap:10px;">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="le-pill le-pill-neutral le-tabular" id="dashboard-range-label">Đang tải...</span>
                     <div class="le-segment" role="group" aria-label="Bộ lọc thời gian">
                         <button type="button" class="le-segment-btn is-active" data-range="today">Hôm nay</button>
                         <button type="button" class="le-segment-btn" data-range="7d">7 ngày</button>
                         <button type="button" class="le-segment-btn" data-range="30d">30 ngày</button>
                     </div>
-                    <button type="button" id="btn-export-report" class="le-btn le-btn-primary" style="min-height:40px;padding:10px 16px;">
-                        <i data-lucide="download" style="width:16px;height:16px;" aria-hidden="true"></i>
+                    <button type="button" id="btn-refresh-dashboard" class="le-btn le-btn-tertiary" style="min-height:40px;padding:8px 14px;" aria-label="Làm mới dữ liệu">
+                        <i data-lucide="refresh-cw" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Làm mới</span>
+                    </button>
+                    <button type="button" id="btn-export-report" class="le-btn le-btn-primary" style="min-height:40px;padding:8px 16px;">
+                        <i data-lucide="download" style="width:15px;height:15px;" aria-hidden="true"></i>
                         <span>Xuất báo cáo</span>
                     </button>
                 </div>
+            </header>
+
+            <!-- Global Error Banner -->
+            <div id="dashboard-error-banner" class="alert alert-danger d-none align-items-center justify-content-between gap-3 mb-0" role="alert">
+                <div class="d-flex align-items-center gap-2">
+                    <i data-lucide="alert-circle" style="width:18px;height:18px;flex-shrink:0;" aria-hidden="true"></i>
+                    <span id="dashboard-error-message">Không thể tải dữ liệu từ máy chủ. Vui lòng thử lại.</span>
+                </div>
+                <button type="button" id="btn-retry-dashboard" class="btn btn-sm btn-outline-danger fw-semibold flex-shrink-0">Thử lại</button>
             </div>
 
-            <!-- 2.1 KPI Cards (8 Core Metrics) + Wine Operational Strip -->
-            <section aria-label="Chỉ số tổng quan">
-                <div class="row g-3">
-                    <div class="col-6 col-lg-3">
-                        <div class="le-kpi-card">
-                            <div class="d-flex align-items-center justify-content-between gap-2">
-                                <span class="le-kpi-label">Total Shipments</span>
-                                <span class="le-pill le-pill-success le-tabular" id="kpi-total-badge">--</span>
-                            </div>
-                            <div class="le-kpi-value le-tabular" id="kpi-total-shipments">--</div>
-                            <div class="le-kpi-sub">Tổng số vận đơn</div>
-                        </div>
+            <!-- Tier 1: KPI Overview (Vận hành + Tài chính + Hiệu quả vận hành) -->
+            <section aria-label="Chỉ số vận hành và tài chính" class="d-flex flex-column gap-4">
+                <!-- Group 1: Tổng quan vận hành -->
+                <div>
+                    <div class="le-kpi-group-header">
+                        <h2 class="le-kpi-group-title">Tổng quan vận hành</h2>
+                        <span class="small text-muted" id="kpi-ops-scope-note">Số liệu theo khoảng thời gian đã chọn</span>
                     </div>
 
-                    <div class="col-6 col-lg-3">
-                        <div class="le-kpi-card">
-                            <div class="d-flex align-items-center justify-content-between gap-2">
-                                <span class="le-kpi-label">Pending Shipments</span>
-                                <span class="le-pill le-pill-neutral">Chờ lấy</span>
+                    <div class="row g-3">
+                        <div class="col-6 col-xl-3">
+                            <div class="le-kpi-card">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="le-kpi-label">Tổng vận đơn</span>
+                                    <span class="le-pill le-pill-neutral le-tabular" id="kpi-total-badge">Hôm nay</span>
+                                </div>
+                                <div class="le-kpi-value le-tabular" id="kpi-total-shipments">--</div>
+                                <div class="le-kpi-sub">Trong khoảng thời gian đã chọn</div>
                             </div>
-                            <div class="le-kpi-value le-tabular" id="kpi-pending-shipments">--</div>
-                            <div class="le-kpi-sub">Vận đơn chờ xử lý</div>
                         </div>
-                    </div>
 
-                    <div class="col-6 col-lg-3">
-                        <div class="le-kpi-card">
-                            <div class="d-flex align-items-center justify-content-between gap-2">
-                                <span class="le-kpi-label">In Transit</span>
-                                <span class="le-pill le-pill-neutral le-tabular" id="kpi-hub-badge">-- Hub</span>
+                        <div class="col-6 col-xl-3">
+                            <div class="le-kpi-card">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="le-kpi-label">Chờ lấy hàng</span>
+                                    <span class="le-pill le-pill-neutral">Đầu vào</span>
+                                </div>
+                                <div class="le-kpi-value le-tabular" id="kpi-pending-shipments">--</div>
+                                <div class="le-kpi-sub">Mới tạo &amp; chờ shipper lấy</div>
                             </div>
-                            <div class="le-kpi-value le-tabular" id="kpi-transit-shipments">--</div>
-                            <div class="le-kpi-sub">Đang vận chuyển</div>
                         </div>
-                    </div>
 
-                    <div class="col-6 col-lg-3">
-                        <div class="le-kpi-card">
-                            <div class="d-flex align-items-center justify-content-between gap-2">
-                                <span class="le-kpi-label">Delivering</span>
-                                <span class="le-pill le-pill-rose le-tabular" id="kpi-shipper-badge">-- Shipper</span>
+                        <div class="col-6 col-xl-3">
+                            <div class="le-kpi-card">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="le-kpi-label">Đang vận chuyển</span>
+                                    <span class="le-pill le-pill-neutral le-tabular" id="kpi-hub-badge">-- Hub</span>
+                                </div>
+                                <div class="le-kpi-value le-tabular" id="kpi-transit-shipments">--</div>
+                                <div class="le-kpi-sub">Tại Hub &amp; đang trung chuyển</div>
                             </div>
-                            <div class="le-kpi-value le-tabular" id="kpi-delivering-shipments">--</div>
-                            <div class="le-kpi-sub">Đang giao hàng</div>
                         </div>
-                    </div>
 
-                    <div class="col-6 col-lg-3">
-                        <div class="le-kpi-card">
-                            <div class="d-flex align-items-center justify-content-between gap-2">
-                                <span class="le-kpi-label">Delivered</span>
-                                <span class="le-pill le-pill-success le-tabular" id="kpi-success-rate">--%</span>
+                        <div class="col-6 col-xl-3">
+                            <div class="le-kpi-card">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="le-kpi-label">Đang giao hàng</span>
+                                    <span class="le-pill le-pill-neutral le-tabular" id="kpi-shipper-badge">-- Shipper</span>
+                                </div>
+                                <div class="le-kpi-value le-tabular" id="kpi-delivering-shipments">--</div>
+                                <div class="le-kpi-sub">Đang phát chặng cuối</div>
                             </div>
-                            <div class="le-kpi-value le-tabular" style="color:var(--le-on-success-container);" id="kpi-delivered-shipments">--</div>
-                            <div class="le-kpi-sub">Đã giao thành công</div>
                         </div>
-                    </div>
 
-                    <div class="col-6 col-lg-3">
-                        <div class="le-kpi-card">
-                            <div class="d-flex align-items-center justify-content-between gap-2">
-                                <span class="le-kpi-label">Failed</span>
-                                <span class="le-pill le-pill-rose le-tabular" id="kpi-fail-rate">--%</span>
+                        <div class="col-6 col-lg-4">
+                            <div class="le-kpi-card">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="le-kpi-label">Giao thành công</span>
+                                    <span class="le-pill le-pill-success le-tabular" id="kpi-success-rate">--%</span>
+                                </div>
+                                <div class="le-kpi-value le-tabular" style="color:var(--le-on-success-container);" id="kpi-delivered-shipments">--</div>
+                                <div class="le-kpi-sub">Đã giao cho người nhận</div>
                             </div>
-                            <div class="le-kpi-value le-tabular" style="color:var(--le-primary-hover);" id="kpi-failed-shipments">--</div>
-                            <div class="le-kpi-sub">Giao hàng thất bại</div>
                         </div>
-                    </div>
 
-                    <div class="col-6 col-lg-3">
-                        <div class="le-kpi-card">
-                            <div class="d-flex align-items-center justify-content-between gap-2">
-                                <span class="le-kpi-label">Total Revenue</span>
-                                <span class="le-pill le-pill-success le-tabular" id="kpi-revenue-badge">Cước phí</span>
+                        <div class="col-6 col-lg-4">
+                            <div class="le-kpi-card">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="le-kpi-label">Giao thất bại</span>
+                                    <span class="le-pill le-pill-neutral le-tabular" id="kpi-fail-rate">--%</span>
+                                </div>
+                                <div class="le-kpi-value le-tabular" id="kpi-failed-shipments">--</div>
+                                <div class="le-kpi-sub">Thất bại, từ chối &amp; hoàn hàng</div>
                             </div>
-                            <div class="le-kpi-value le-tabular" id="kpi-total-revenue">--</div>
-                            <div class="le-kpi-sub">Tổng doanh thu dịch vụ</div>
                         </div>
-                    </div>
 
-                    <div class="col-6 col-lg-3">
-                        <div class="le-kpi-card">
-                            <div class="d-flex align-items-center justify-content-between gap-2">
-                                <span class="le-kpi-label">COD Pending</span>
-                                <span class="le-pill le-pill-neutral le-tabular" id="kpi-shop-badge">-- Shop</span>
-                            </div>
-                            <div class="le-kpi-value le-tabular" style="color:var(--le-wine);" id="kpi-total-cod">--</div>
-                            <div class="le-kpi-sub">Tiền COD chưa đối soát</div>
+                        <div class="col-12 col-lg-4">
+                            <a href="#operational-overview" class="le-kpi-card le-kpi-card-link" id="kpi-action-card">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="le-kpi-label">Vận đơn cần xử lý</span>
+                                    <span class="le-pill le-pill-neutral" id="kpi-action-badge">Đang kiểm tra</span>
+                                </div>
+                                <div class="le-kpi-value le-tabular" id="kpi-action-needed">--</div>
+                                <div class="le-kpi-sub" id="kpi-action-sub">Quá hạn, giao thất bại hoặc chờ cứu đơn</div>
+                            </a>
                         </div>
                     </div>
                 </div>
 
-                <!-- Wine Operational Strip -->
-                <div class="le-wine-strip mt-3">
+                <!-- Group 2: Tài chính -->
+                <div>
+                    <div class="le-kpi-group-header">
+                        <h2 class="le-kpi-group-title is-finance">Tài chính</h2>
+                        <span class="small text-muted">Tách biệt doanh thu cước dịch vụ và tiền COD thu hộ</span>
+                    </div>
+
                     <div class="row g-3">
-                        <div class="col-6 col-lg-3">
-                            <div class="le-wine-strip-label">Tỷ lệ giao thành công</div>
-                            <div class="le-wine-strip-value le-tabular" id="strip-success-rate">--%</div>
+                        <div class="col-12 col-md-6">
+                            <div class="le-kpi-card">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="le-kpi-label">Doanh thu vận chuyển</span>
+                                    <span class="le-pill le-pill-success">Cước &amp; phí dịch vụ</span>
+                                </div>
+                                <div class="le-kpi-value le-tabular" id="kpi-total-revenue">--</div>
+                                <div class="le-kpi-sub" id="kpi-revenue-sub">Tổng cước vận chuyển và bảo hiểm (không gồm COD)</div>
+                            </div>
                         </div>
-                        <div class="col-6 col-lg-3">
-                            <div class="le-wine-strip-label">Thời gian giao trung bình</div>
-                            <div class="le-wine-strip-value le-tabular" id="strip-avg-delivery">--</div>
+
+                        <div class="col-12 col-md-6">
+                            <div class="le-kpi-card">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="le-kpi-label">COD chờ đối soát</span>
+                                    <span class="le-pill le-pill-neutral le-tabular" id="kpi-cod-badge">Sổ cái COD</span>
+                                </div>
+                                <div class="le-kpi-value le-tabular" id="kpi-total-cod">--</div>
+                                <div class="le-kpi-sub" id="kpi-cod-sub">Tiền hàng COD đã thu hộ chưa quyết toán cho Shop</div>
+                            </div>
                         </div>
-                        <div class="col-6 col-lg-3">
-                            <div class="le-wine-strip-label">Shop đang hoạt động</div>
-                            <div class="le-wine-strip-value le-tabular" id="strip-active-shops">--</div>
+                    </div>
+                </div>
+
+                <!-- Neutral Operational Efficiency Panel -->
+                <div class="le-ops-perf-panel" aria-label="Hiệu quả vận hành">
+                    <div class="le-ops-perf-head">
+                        <div class="d-flex align-items-center gap-2">
+                            <i data-lucide="activity" style="width:16px;height:16px;color:var(--le-primary);" aria-hidden="true"></i>
+                            <h2 class="le-section-title-md">Hiệu quả vận hành</h2>
                         </div>
-                        <div class="col-6 col-lg-3">
-                            <div class="le-wine-strip-label">Hub đang hoạt động</div>
-                            <div class="le-wine-strip-value le-tabular" id="strip-hub-count">--</div>
+                        <span class="le-pill le-pill-neutral" id="perf-health-badge">Đang tải</span>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-6 col-lg-3 le-ops-perf-col">
+                            <div class="le-ops-perf-item">
+                                <div class="le-ops-perf-label">Tỷ lệ giao thành công</div>
+                                <div class="le-ops-perf-value le-tabular" id="strip-success-rate">--%</div>
+                                <div class="le-ops-perf-note" id="strip-success-note">Trên tổng đơn đã có kết quả</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-lg-3 le-ops-perf-col">
+                            <div class="le-ops-perf-item">
+                                <div class="le-ops-perf-label">Thời gian giao trung bình</div>
+                                <div class="le-ops-perf-value le-tabular" id="strip-avg-delivery">—</div>
+                                <div class="le-ops-perf-note" id="strip-avg-note">Cam kết chuẩn toàn trình &le; 48 giờ</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-lg-3 le-ops-perf-col">
+                            <div class="le-ops-perf-item">
+                                <div class="le-ops-perf-label">Shop đang hoạt động</div>
+                                <div class="le-ops-perf-value le-tabular" id="strip-active-shops">--</div>
+                                <div class="le-ops-perf-note" id="strip-shops-note">Tài khoản Shop trạng thái hoạt động</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-lg-3 le-ops-perf-col">
+                            <div class="le-ops-perf-item">
+                                <div class="le-ops-perf-label">Hub đang hoạt động</div>
+                                <div class="le-ops-perf-value le-tabular" id="strip-hub-count">--</div>
+                                <div class="le-ops-perf-note" id="strip-hub-note">Tổng số điểm trong mạng lưới Hub</div>
+                            </div>
                         </div>
                     </div>
                 </div>
             </section>
 
-            <!-- 2.2 Charts – Biểu đồ thống kê (2x2 Grid) -->
-            <section id="charts" aria-label="Biểu đồ thống kê">
+            <!-- Tier 2: Analytics Charts (2x2 Grid) -->
+            <section id="charts" aria-label="Biểu đồ phân tích vận hành">
+                <div class="le-kpi-group-header">
+                    <h2 class="le-kpi-group-title">Phân tích vận hành &amp; doanh thu</h2>
+                    <span class="small text-muted">Dữ liệu đồng bộ trực tiếp từ hệ thống</span>
+                </div>
+
                 <div class="row g-4">
-                    <!-- Chart 1: Shipment Overview -->
+                    <!-- Chart 1: Sản lượng vận đơn -->
                     <div class="col-12 col-lg-6">
-                        <div class="le-card p-4 h-100">
+                        <div class="le-card p-4 h-100 d-flex flex-column">
                             <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
                                 <div>
-                                    <h2 class="le-section-title-md">Shipment Overview</h2>
-                                    <p class="le-section-sub" id="chart-overview-subtitle">Số lượng vận đơn theo ngày trong tuần</p>
+                                    <h3 class="le-section-title-md">Sản lượng vận đơn</h3>
+                                    <p class="le-section-sub" id="chart-overview-subtitle">Số lượng vận đơn được tạo theo thời gian</p>
                                 </div>
-                                <div class="le-segment-subtle" role="group" aria-label="Chế độ biểu đồ vận đơn">
+                                <div class="le-segment-subtle" role="group" aria-label="Chế độ xem sản lượng">
                                     <button type="button" class="le-segment-subtle-btn is-active" data-chart-mode="day">Ngày</button>
                                     <button type="button" class="le-segment-subtle-btn" data-chart-mode="week">Tuần</button>
                                     <button type="button" class="le-segment-subtle-btn" data-chart-mode="month">Tháng</button>
                                 </div>
                             </div>
-                            <div class="mt-4" id="chart-shipment-overview">
+                            <div class="mt-4 flex-grow-1" id="chart-shipment-overview">
                                 <div class="le-skeleton" style="height:176px;width:100%;"></div>
                             </div>
                         </div>
                     </div>
 
-                    <!-- Chart 2: Shipment Status -->
+                    <!-- Chart 2: Phân bố trạng thái vận đơn -->
                     <div class="col-12 col-lg-6">
-                        <div class="le-card p-4 h-100">
+                        <div class="le-card p-4 h-100 d-flex flex-column">
                             <div>
-                                <h2 class="le-section-title-md">Shipment Status</h2>
-                                <p class="le-section-sub">Tỷ lệ phân bổ vận đơn theo trạng thái hiện tại</p>
+                                <h3 class="le-section-title-md">Phân bố trạng thái vận đơn</h3>
+                                <p class="le-section-sub">Tỷ lệ phần trăm tính trên cùng khoảng thời gian với KPI</p>
                             </div>
-                            <div class="mt-4 le-donut-layout" id="chart-shipment-status">
-                                <div class="le-skeleton" style="height:144px;width:144px;border-radius:9999px;"></div>
-                                <div class="flex-grow-1 w-100 d-flex flex-column gap-2">
-                                    <div class="le-skeleton" style="height:20px;width:100%;"></div>
-                                    <div class="le-skeleton" style="height:20px;width:100%;"></div>
-                                    <div class="le-skeleton" style="height:20px;width:100%;"></div>
-                                    <div class="le-skeleton" style="height:20px;width:100%;"></div>
+                            <div class="mt-4 flex-grow-1" id="chart-shipment-status">
+                                <div class="le-donut-layout">
+                                    <div class="le-skeleton" style="height:144px;width:144px;border-radius:9999px;"></div>
+                                    <div class="flex-grow-1 w-100 d-flex flex-column gap-2">
+                                        <div class="le-skeleton" style="height:20px;width:100%;"></div>
+                                        <div class="le-skeleton" style="height:20px;width:100%;"></div>
+                                        <div class="le-skeleton" style="height:20px;width:100%;"></div>
+                                        <div class="le-skeleton" style="height:20px;width:100%;"></div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
                     </div>
 
-                    <!-- Chart 3: Revenue Analytics -->
+                    <!-- Chart 3: Phân tích doanh thu -->
                     <div class="col-12 col-lg-6">
-                        <div class="le-card p-4 h-100">
-                            <div class="d-flex align-items-center justify-content-between gap-3">
+                        <div class="le-card p-4 h-100 d-flex flex-column">
+                            <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
                                 <div>
-                                    <h2 class="le-section-title-md">Revenue Analytics</h2>
-                                    <p class="le-section-sub">Doanh thu phí vận chuyển &amp; COD đối soát</p>
+                                    <h3 class="le-section-title-md">Phân tích doanh thu</h3>
+                                    <p class="le-section-sub">Doanh thu cước vận chuyển và các khoản phí dịch vụ theo thời gian</p>
                                 </div>
-                                <span class="le-pill le-pill-success le-tabular" id="chart-revenue-mom">--</span>
+                                <span class="le-pill le-pill-neutral le-tabular" id="chart-revenue-badge">Cước vận chuyển</span>
                             </div>
-                            <div class="mt-3" id="chart-revenue-analytics">
+                            <div class="mt-3 flex-grow-1" id="chart-revenue-analytics">
                                 <div class="le-skeleton" style="height:160px;width:100%;"></div>
                             </div>
                         </div>
                     </div>
 
-                    <!-- Chart 4: Delivery Performance -->
+                    <!-- Chart 4: Hiệu suất giao hàng theo khu vực -->
                     <div class="col-12 col-lg-6">
-                        <div class="le-card p-4 h-100">
+                        <div class="le-card p-4 h-100 d-flex flex-column">
                             <div>
-                                <h2 class="le-section-title-md">Delivery Performance</h2>
-                                <p class="le-section-sub">Tỷ lệ giao thành công &amp; thất bại theo khu vực</p>
+                                <h3 class="le-section-title-md">Hiệu suất giao hàng theo khu vực</h3>
+                                <p class="le-section-sub">Tổng vận đơn, tỷ lệ thành công/thất bại và thời gian giao TB</p>
                             </div>
-                            <div class="mt-4 d-flex flex-column gap-3" id="chart-delivery-performance">
-                                <div class="le-skeleton" style="height:36px;width:100%;"></div>
-                                <div class="le-skeleton" style="height:36px;width:100%;"></div>
-                                <div class="le-skeleton" style="height:36px;width:100%;"></div>
+                            <div class="mt-3 flex-grow-1 d-flex flex-column gap-3" id="chart-delivery-performance">
+                                <div class="le-skeleton" style="height:56px;width:100%;"></div>
+                                <div class="le-skeleton" style="height:56px;width:100%;"></div>
+                                <div class="le-skeleton" style="height:56px;width:100%;"></div>
                             </div>
                         </div>
                     </div>
                 </div>
             </section>
 
-            <!-- 2.3 Operational Overview – Tình hình vận hành -->
-            <section id="operational-overview" aria-label="Tình hình vận hành và cảnh báo">
+            <!-- Tier 3: Operational Warnings (3 Cards) -->
+            <section id="operational-overview" aria-label="Khu vực cảnh báo cần xử lý">
+                <div class="le-kpi-group-header">
+                    <h2 class="le-kpi-group-title">Cảnh báo cần can thiệp</h2>
+                    <span class="small text-muted">Ưu tiên xử lý các vấn đề phát sinh trong vận hành</span>
+                </div>
+
                 <div class="row g-4">
+                    <!-- Alert 1: Hub cần chú ý -->
                     <div class="col-12 col-lg-4">
-                        <div class="le-card p-4 h-100">
+                        <div class="le-card p-4 h-100 d-flex flex-column">
                             <div class="d-flex align-items-center justify-content-between gap-2">
-                                <h2 class="le-section-title-md">Hub tồn kho &amp; hiệu suất thấp</h2>
+                                <h3 class="le-section-title-md">Hub cần chú ý</h3>
                                 <i data-lucide="warehouse" style="width:16px;height:16px;color:var(--le-primary);" aria-hidden="true"></i>
                             </div>
-                            <div id="ops-hub-list" class="mt-3 d-flex flex-column gap-3">
+                            <p class="le-section-sub mt-1">Hub có đơn tồn, giao thất bại hoặc quá hạn xử lý</p>
+                            <div id="ops-hub-list" class="mt-3 flex-grow-1 d-flex flex-column gap-2">
                                 <div class="le-skeleton" style="height:52px;width:100%;"></div>
                                 <div class="le-skeleton" style="height:52px;width:100%;"></div>
                             </div>
                         </div>
                     </div>
 
+                    <!-- Alert 2: Vận đơn cần xử lý -->
                     <div class="col-12 col-lg-4">
-                        <div class="le-card p-4 h-100">
+                        <div class="le-card p-4 h-100 d-flex flex-column">
                             <div class="d-flex align-items-center justify-content-between gap-2">
-                                <h2 class="le-section-title-md">Vận đơn cần xử lý</h2>
+                                <h3 class="le-section-title-md">Vận đơn cần xử lý</h3>
                                 <i data-lucide="alert-triangle" style="width:16px;height:16px;color:var(--le-primary);" aria-hidden="true"></i>
                             </div>
-                            <div class="mt-3 d-flex flex-column gap-3">
-                                <a th:href="@{/ops/shipments}" class="le-ops-list-item le-ops-list-link is-alert">
-                                    <span style="font-size:12px;font-weight:600;color:var(--le-wine);">Vận đơn tồn quá hạn (&gt;48h)</span>
-                                    <strong class="le-tabular" style="font-size:17px;font-weight:700;color:var(--le-primary-hover);" id="alert-overdue-count">0</strong>
+                            <p class="le-section-sub mt-1">Nhấn vào từng mục để mở danh sách vận đơn tương ứng</p>
+                            <div class="mt-3 flex-grow-1 d-flex flex-column gap-2" id="ops-action-shipments-list">
+                                <a th:href="@{/ops/shipments}" class="le-ops-list-item le-ops-list-link" id="row-alert-overdue">
+                                    <div>
+                                        <div style="font-size:12px;font-weight:600;color:var(--le-ink-label);">Vận đơn quá hạn (&gt;48h)</div>
+                                        <div style="font-size:11px;color:var(--le-muted);">Chưa hoàn tất sau 48 giờ tạo đơn</div>
+                                    </div>
+                                    <strong class="le-tabular" style="font-size:17px;font-weight:700;color:var(--le-on-surface);" id="alert-overdue-count">0</strong>
                                 </a>
-                                <a th:href="@{/ops/shipments(status='DELIVERY_FAILED')}" class="le-ops-list-item le-ops-list-link">
-                                    <span style="font-size:12px;font-weight:600;color:var(--le-ink-label);">Giao thất bại cần điều phối lại</span>
+                                <a th:href="@{/ops/shipments(status='DELIVERY_FAILED')}" class="le-ops-list-item le-ops-list-link" id="row-alert-failed">
+                                    <div>
+                                        <div style="font-size:12px;font-weight:600;color:var(--le-ink-label);">Giao thất bại cần điều phối lại</div>
+                                        <div style="font-size:11px;color:var(--le-muted);">Trạng thái Giao thất bại</div>
+                                    </div>
                                     <strong class="le-tabular" style="font-size:17px;font-weight:700;color:var(--le-on-surface);" id="alert-failed-count">0</strong>
+                                </a>
+                                <a th:href="@{/ops/shipments(status='REFUSED')}" class="le-ops-list-item le-ops-list-link" id="row-alert-refused">
+                                    <div>
+                                        <div style="font-size:12px;font-weight:600;color:var(--le-ink-label);">Khách từ chối nhận hàng</div>
+                                        <div style="font-size:11px;color:var(--le-muted);">Cần xác nhận cứu đơn hoặc hoàn</div>
+                                    </div>
+                                    <strong class="le-tabular" style="font-size:17px;font-weight:700;color:var(--le-on-surface);" id="alert-refused-count">0</strong>
                                 </a>
                             </div>
                         </div>
                     </div>
 
+                    <!-- Alert 3: Khiếu nại và yêu cầu lấy hàng -->
                     <div class="col-12 col-lg-4">
-                        <div class="le-card p-4 h-100">
+                        <div class="le-card p-4 h-100 d-flex flex-column">
                             <div class="d-flex align-items-center justify-content-between gap-2">
-                                <h2 class="le-section-title-md">Khiếu nại &amp; Lấy hàng</h2>
+                                <h3 class="le-section-title-md">Khiếu nại và yêu cầu lấy hàng</h3>
                                 <i data-lucide="inbox" style="width:16px;height:16px;color:var(--le-primary);" aria-hidden="true"></i>
                             </div>
-                            <div class="mt-3 d-flex flex-column gap-3">
-                                <a th:href="@{/ops/shipments(status='ON_HOLD_FOR_RETURN')}" class="le-ops-list-item le-ops-list-link">
-                                    <span style="font-size:12px;font-weight:600;color:var(--le-ink-label);">Đơn khiếu nại &amp; chờ hoàn</span>
-                                    <strong class="le-tabular" style="font-size:17px;font-weight:700;color:var(--le-primary-hover);" id="alert-return-count">0</strong>
+                            <p class="le-section-sub mt-1">Theo dõi yêu cầu lấy hàng và đơn chờ cứu đơn</p>
+                            <div class="mt-3 flex-grow-1 d-flex flex-column gap-2">
+                                <a th:href="@{/ops/shipments(status='ON_HOLD_FOR_RETURN')}" class="le-ops-list-item le-ops-list-link" id="row-alert-hold">
+                                    <div>
+                                        <div style="font-size:12px;font-weight:600;color:var(--le-ink-label);">Đơn chờ cứu đơn / giữ hoàn</div>
+                                        <div style="font-size:11px;color:var(--le-muted);">Chưa có API phiếu khiếu nại riêng</div>
+                                    </div>
+                                    <strong class="le-tabular" style="font-size:17px;font-weight:700;color:var(--le-on-surface);" id="alert-return-count">0</strong>
                                 </a>
-                                <a th:href="@{/ops/shipments(status='CREATED')}" class="le-ops-list-item le-ops-list-link">
-                                    <span style="font-size:12px;font-weight:600;color:var(--le-ink-label);">Yêu cầu lấy hàng đang chờ</span>
+                                <a th:href="@{/ops/shipments(status='CREATED')}" class="le-ops-list-item le-ops-list-link" id="row-alert-created">
+                                    <div>
+                                        <div style="font-size:12px;font-weight:600;color:var(--le-ink-label);">Yêu cầu lấy hàng đang chờ</div>
+                                        <div style="font-size:11px;color:var(--le-muted);">Mới tạo, chưa phân công lấy</div>
+                                    </div>
                                     <strong class="le-tabular" style="font-size:17px;font-weight:700;color:var(--le-on-surface);" id="alert-created-count">0</strong>
+                                </a>
+                                <a th:href="@{/ops/shipments(status='CREATED')}" class="le-ops-list-item le-ops-list-link" id="row-alert-pickup-overdue">
+                                    <div>
+                                        <div style="font-size:12px;font-weight:600;color:var(--le-ink-label);">Yêu cầu lấy hàng quá hạn (&gt;24h)</div>
+                                        <div style="font-size:11px;color:var(--le-muted);">Chờ lấy hoặc đã gán quá 24 giờ</div>
+                                    </div>
+                                    <strong class="le-tabular" style="font-size:17px;font-weight:700;color:var(--le-on-surface);" id="alert-pickup-overdue-count">0</strong>
                                 </a>
                             </div>
                         </div>
@@ -283,16 +389,34 @@
                 </div>
             </section>
 
-            <!-- 2.4 Recent Activities – Hoạt động gần đây -->
+            <!-- Tier 4: Nhật ký hoạt động gần đây -->
             <section id="recent-activities" aria-label="Nhật ký hoạt động gần đây" class="le-card p-4">
-                <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+                <div class="d-flex flex-column flex-lg-row align-items-lg-center justify-content-between gap-3">
                     <div>
-                        <h2 class="le-section-title-lg">Recent Activities</h2>
-                        <p class="le-section-sub">Nhật ký thao tác vận đơn và điều phối hệ thống mới nhất</p>
+                        <h2 class="le-section-title-lg">Nhật ký hoạt động gần đây</h2>
+                        <p class="le-section-sub">Cập nhật trạng thái vận đơn và giao dịch COD mới nhất trong kỳ đã chọn</p>
                     </div>
-                    <a th:href="@{/ops/shipments}" class="text-decoration-none" style="font-size:12px;font-weight:600;color:var(--le-primary);">
-                        Xem tất cả vận đơn &rarr;
-                    </a>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <select id="filter-activity-type" class="form-select form-select-sm" style="width:auto;min-width:160px;" aria-label="Lọc theo loại hoạt động">
+                            <option value="">Tất cả hoạt động</option>
+                            <option value="CREATED">Tạo vận đơn</option>
+                            <option value="HUB">Xử lý tại Hub / Trung chuyển</option>
+                            <option value="DELIVERY">Giao hàng</option>
+                            <option value="ISSUE">Thất bại / Hoàn hàng</option>
+                            <option value="COD">Giao dịch COD</option>
+                        </select>
+                        <select id="filter-activity-actor" class="form-select form-select-sm" style="width:auto;min-width:150px;" aria-label="Lọc theo người thực hiện">
+                            <option value="">Tất cả vai trò</option>
+                            <option value="Shop">Shop</option>
+                            <option value="Shipper">Shipper</option>
+                            <option value="Hub">Nhân viên Hub</option>
+                            <option value="Kế toán">Kế toán</option>
+                        </select>
+                        <a th:href="@{/ops/shipments}" class="le-btn le-btn-tertiary" style="min-height:31px;padding:4px 12px;font-size:12px;">
+                            <span>Xem tất cả vận đơn</span>
+                            <i data-lucide="arrow-right" style="width:14px;height:14px;" aria-hidden="true"></i>
+                        </a>
+                    </div>
                 </div>
 
                 <div class="mt-3 table-responsive">
@@ -300,8 +424,8 @@
                         <thead>
                             <tr>
                                 <th>Thời gian</th>
-                                <th>Hoạt động</th>
-                                <th>Chi tiết vận đơn</th>
+                                <th>Nội dung hoạt động</th>
+                                <th>Mã vận đơn / Đối tượng</th>
                                 <th>Người thực hiện</th>
                             </tr>
                         </thead>

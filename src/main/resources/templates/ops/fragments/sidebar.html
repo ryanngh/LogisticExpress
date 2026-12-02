@@ -11,30 +11,30 @@
             </span>
             <div>
                 <div class="fw-bold" style="font-size:16px;color:var(--le-on-surface);line-height:1.2;">UTE EXPRESS</div>
-                <div style="font-size:11px;color:var(--le-muted);">Admin Control Center</div>
+                <div style="font-size:11px;color:var(--le-muted);">Trung tâm điều hành</div>
             </div>
         </a>
 
         <!-- Navigation Groups -->
         <nav aria-label="Điều hướng quản trị" class="mt-4 d-flex flex-column gap-4">
-            <!-- Group 1: Overview -->
+            <!-- Group 1: Tổng quan -->
             <div>
-                <div class="le-ops-nav-group-label">Overview</div>
+                <div class="le-ops-nav-group-label">Tổng quan</div>
                 <ul class="list-unstyled mb-0 d-flex flex-column gap-1">
                     <li>
                         <a th:href="@{/ops/dashboard}" class="le-ops-nav-link"
                            th:classappend="${activeNav == 'dashboard'} ? ' is-active'"
                            th:attr="aria-current=${activeNav == 'dashboard'} ? 'page' : null">
                             <i data-lucide="layout-dashboard" style="width:16px;height:16px;" aria-hidden="true"></i>
-                            <span>Dashboard</span>
+                            <span>Bảng điều khiển</span>
                         </a>
                     </li>
                 </ul>
             </div>
 
-            <!-- Group 2: Operations -->
+            <!-- Group 2: Vận hành -->
             <div>
-                <div class="le-ops-nav-group-label">Operations</div>
+                <div class="le-ops-nav-group-label">Vận hành</div>
                 <ul class="list-unstyled mb-0 d-flex flex-column gap-1">
                     <li>
                         <a th:href="@{/ops/shipments}" class="le-ops-nav-link"
@@ -79,9 +79,9 @@
                 </ul>
             </div>
 
-            <!-- Group 3: System -->
+            <!-- Group 3: Hệ thống -->
             <div>
-                <div class="le-ops-nav-group-label">System</div>
+                <div class="le-ops-nav-group-label">Hệ thống</div>
                 <ul class="list-unstyled mb-0 d-flex flex-column gap-1">
                     <li>
                         <a th:href="@{/ops/finance}" class="le-ops-nav-link"
