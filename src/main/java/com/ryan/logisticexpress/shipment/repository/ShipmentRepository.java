@@ -38,6 +38,24 @@ public interface ShipmentRepository extends JpaRepository<Shipment, UUID>, JpaSp
             Collection<ShipmentStatus> statuses
     );
 
+    @EntityGraph(attributePaths = {
+            "serviceType",
+            "originHub",
+            "destHub",
+            "currentHub",
+            "assignedPickupShipper",
+            "pickupAddress",
+            "pickupAddress.province",
+            "pickupAddress.ward",
+            "deliveryAddress",
+            "deliveryAddress.province",
+            "deliveryAddress.ward"
+    })
+    List<Shipment> findByAssignedPickupShipperIdAndCurrentStatusInOrderByCreatedAtDesc(
+            UUID shipperId,
+            Collection<ShipmentStatus> statuses
+    );
+
     List<Shipment> findByCurrentHubIdAndCurrentStatusInAndDestHubIdNot(
             UUID currentHubId,
             Collection<ShipmentStatus> statuses,

@@ -8,6 +8,7 @@ import com.ryan.logisticexpress.security.CustomUserDetails;
 import com.ryan.logisticexpress.shipment.dto.ShipmentResponse;
 import com.ryan.logisticexpress.shipment.dto.ShopActionDtos.CompleteReturnRequest;
 import com.ryan.logisticexpress.shipment.entity.Shipment;
+import com.ryan.logisticexpress.shipment.enums.ShipmentStatus;
 import com.ryan.logisticexpress.shipment.service.ShipmentService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -43,6 +45,22 @@ public class ShipperTaskController {
             @AuthenticationPrincipal CustomUserDetails user
     ) {
         return ResponseEntity.ok(dispatchService.getShipperTasks(user.getId(), date));
+    }
+
+    @GetMapping("/api/shipper/pickups")
+    @PreAuthorize("hasRole('SHIPPER')")
+    public ResponseEntity<List<ShipmentResponse>> getShipperPickups(
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        List<ShipmentResponse> pickups = shipmentService
+                .findShipmentsByPickupShipperAndStatuses(
+                        user.getId(),
+                        List.of(ShipmentStatus.PICKUP_ASSIGNED, ShipmentStatus.PICKED_UP)
+                )
+                .stream()
+                .map(s -> phoneMaskingService.maskForShipper(s, user.getId()))
+                .toList();
+        return ResponseEntity.ok(pickups);
     }
 
     @GetMapping("/api/shipper/stops/{stopId}")
