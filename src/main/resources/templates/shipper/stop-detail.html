@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='UTE Express — Chi tiết điểm dừng & e-POD',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/shipper/shipper.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div class="le-sh-shell">
+        <th:block th:replace="~{shipper/fragments/shell :: shell('tasks', ${currentUsername}, false)}"></th:block>
+
+        <main id="main-content" class="le-sh-main has-sticky-actions" th:attr="data-stop-id=${stopId}">
+            <div class="le-sh-container-narrow d-flex flex-column" style="gap:14px;">
+
+                <!-- Top Navigation Bar -->
+                <header class="d-flex align-items-center justify-content-between gap-2">
+                    <a th:href="@{/shipper/tasks}" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm">
+                        <i data-lucide="arrow-left" style="width:16px;height:16px;" aria-hidden="true"></i>
+                        <span>Lộ trình</span>
+                    </a>
+                    <div class="d-flex align-items-center gap-2">
+                        <button type="button" id="btn-copy-tracking" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm d-none">
+                            <i data-lucide="copy" style="width:14px;height:14px;" aria-hidden="true"></i>
+                            <span id="top-tracking-code" class="font-monospace fw-bold">...</span>
+                        </button>
+                        <button type="button" id="btn-stop-refresh" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm" aria-label="Tải lại điểm dừng">
+                            <i data-lucide="refresh-cw" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                </header>
+
+                <!-- Loading State -->
+                <div id="stop-loading" class="le-sh-card p-4 text-center">
+                    <div class="spinner-border spinner-border-sm text-danger mb-2" role="status"></div>
+                    <div style="font-size:13.5px;color:var(--le-muted);">Đang tải thông tin điểm dừng...</div>
+                </div>
+
+                <!-- Error State -->
+                <div id="stop-error" class="le-sh-card p-4 text-center d-none">
+                    <i data-lucide="alert-triangle" style="width:32px;height:32px;color:var(--le-primary);" class="mb-2" aria-hidden="true"></i>
+                    <div id="stop-error-msg" class="fw-semibold mb-3" style="font-size:14px;color:var(--le-on-surface);">Không tải được thông tin điểm dừng.</div>
+                    <div class="d-flex justify-content-center gap-2">
+                        <a th:href="@{/shipper/tasks}" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm">Về lộ trình</a>
+                        <button type="button" id="btn-stop-retry" class="le-sh-btn le-sh-btn-primary le-sh-btn-sm">Thử lại</button>
+                    </div>
+                </div>
+
+                <!-- Main Stop Content -->
+                <div id="stop-content" class="d-flex flex-column d-none" style="gap:14px;">
+
+                    <!-- Open Handover Warning Banner -->
+                    <div id="stop-handover-warning" class="le-sh-warn-banner d-none d-flex align-items-start gap-2">
+                        <i data-lucide="lock" style="width:18px;height:18px;flex-shrink:0;margin-top:2px;" aria-hidden="true"></i>
+                        <div class="flex-grow-1">
+                            <div class="fw-bold">Đang có phiên đóng ca chờ Hub xác nhận</div>
+                            <div>Bạn không thể xác nhận giao thành công đơn mới cho đến khi Hub hoàn tất xác nhận nộp quỹ COD.</div>
+                        </div>
+                        <a th:href="@{/shipper/cod}" class="le-sh-btn le-sh-btn-warn le-sh-btn-sm flex-shrink-0">Xem quỹ</a>
+                    </div>
+
+                    <!-- 1. Stop Header Summary Card -->
+                    <section class="le-sh-card p-3">
+                        <div class="d-flex align-items-start justify-content-between gap-2">
+                            <div class="d-flex align-items-center gap-2 min-w-0">
+                                <span id="stop-seq-circle" class="le-sh-seq-circle">#1</span>
+                                <div class="min-w-0">
+                                    <div id="stop-tracking-heading" class="fw-bold font-monospace text-truncate" style="font-size:16px;color:var(--le-on-surface);">—</div>
+                                    <div id="stop-meta-line" class="d-flex flex-wrap align-items-center gap-2 mt-1" style="font-size:12px;color:var(--le-muted);"></div>
+                                </div>
+                            </div>
+                            <span id="stop-status-badge" class="le-sh-badge le-sh-badge-info">Chờ giao</span>
+                        </div>
+                    </section>
+
+                    <!-- 2. Highlighted Amount to Collect (COD) Card -->
+                    <section id="cod-collect-card" class="le-sh-card p-3">
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                            <div>
+                                <div class="text-uppercase fw-bold" style="font-size:11px;letter-spacing:0.06em;color:var(--le-wine);">Tiền cần thu người nhận</div>
+                                <div id="stop-expected-cod" class="fw-bolder le-tabular mt-1" style="font-size:26px;line-height:1.15;color:var(--le-primary-hover);">0 đ</div>
+                            </div>
+                            <span id="stop-fee-payer-badge" class="le-sh-badge le-sh-badge-neutral">—</span>
+                        </div>
+                        <div class="d-flex flex-wrap gap-3 pt-2 border-top" style="font-size:12.5px;color:var(--le-ink-nav);">
+                            <span>Tiền hàng COD: <strong id="stop-cod-amount" class="le-tabular text-dark">0 đ</strong></span>
+                            <span>Cước vận chuyển: <strong id="stop-shipping-fee" class="le-tabular text-dark">0 đ</strong></span>
+                        </div>
+                    </section>
+
+                    <!-- 3. Receiver Information & Quick Contact -->
+                    <section class="le-sh-card p-3">
+                        <div class="d-flex align-items-center gap-2 mb-2">
+                            <i data-lucide="user-round" style="width:16px;height:16px;color:var(--le-primary);" aria-hidden="true"></i>
+                            <h2 class="mb-0 fw-bold" style="font-size:14px;color:var(--le-on-surface);">Thông tin người nhận</h2>
+                        </div>
+                        <div id="stop-receiver-name" class="fw-bold" style="font-size:15.5px;color:var(--le-on-surface);">—</div>
+                        <div id="stop-receiver-phone" class="le-tabular mt-1" style="font-size:13.5px;color:var(--le-ink-label);">—</div>
+                        <div class="d-flex align-items-start gap-2 mt-2" style="font-size:13.5px;color:var(--le-ink-nav);line-height:1.45;">
+                            <i data-lucide="map-pin" style="width:16px;height:16px;color:var(--le-primary);flex-shrink:0;margin-top:2px;" aria-hidden="true"></i>
+                            <span id="stop-delivery-address">—</span>
+                        </div>
+
+                        <div class="row g-2 mt-3">
+                            <div class="col-6">
+                                <a id="btn-call-receiver" href="#" class="le-sh-btn le-sh-btn-dark w-100">
+                                    <i data-lucide="phone-call" style="width:16px;height:16px;" aria-hidden="true"></i>
+                                    <span>Gọi người nhận</span>
+                                </a>
+                            </div>
+                            <div class="col-6">
+                                <a id="btn-map-receiver" href="#" target="_blank" rel="noopener" class="le-sh-btn le-sh-btn-outline w-100">
+                                    <i data-lucide="navigation" style="width:16px;height:16px;color:var(--le-primary);" aria-hidden="true"></i>
+                                    <span>Chỉ đường Maps</span>
+                                </a>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- 4. Sender (Shop) Info Accordion -->
+                    <section class="le-sh-card">
+                        <button type="button" class="w-100 p-3 bg-transparent border-0 d-flex align-items-center justify-content-between text-start"
+                                data-bs-toggle="collapse" data-bs-target="#senderInfoCollapse" aria-expanded="false" aria-controls="senderInfoCollapse">
+                            <span class="d-inline-flex align-items-center gap-2 fw-semibold" style="font-size:13.5px;color:var(--le-on-surface);">
+                                <i data-lucide="store" style="width:16px;height:16px;color:var(--le-muted);" aria-hidden="true"></i>
+                                <span>Thông tin người gửi (Shop): <span id="stop-sender-summary" class="fw-normal text-muted">—</span></span>
+                            </span>
+                            <i data-lucide="chevron-down" style="width:16px;height:16px;color:var(--le-muted);" aria-hidden="true"></i>
+                        </button>
+                        <div id="senderInfoCollapse" class="collapse">
+                            <div class="px-3 pb-3 pt-1 border-top d-flex flex-column gap-1" style="font-size:13px;color:var(--le-ink-nav);">
+                                <div>Người gửi: <strong id="stop-sender-name" class="text-dark">—</strong></div>
+                                <div>Điện thoại: <span id="stop-sender-phone" class="le-tabular">—</span></div>
+                                <div>Địa chỉ lấy: <span id="stop-pickup-address">—</span></div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- 5A. Active e-POD Capture Form (PENDING / ARRIVED + OUT_FOR_DELIVERY) -->
+                    <section id="section-active-epod" class="d-flex flex-column d-none" style="gap:14px;">
+
+                        <!-- Photo e-POD Card -->
+                        <div class="le-sh-card p-3">
+                            <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                                <div class="d-flex align-items-center gap-2">
+                                    <i data-lucide="camera" style="width:17px;height:17px;color:var(--le-primary);" aria-hidden="true"></i>
+                                    <h2 class="mb-0 fw-bold" style="font-size:14.5px;color:var(--le-on-surface);">Ảnh bằng chứng giao hàng (e-POD)</h2>
+                                </div>
+                                <span id="pod-upload-status" class="le-sh-badge le-sh-badge-neutral">Chưa chụp ảnh</span>
+                            </div>
+
+                            <input type="file" id="pod-camera-input" class="d-none" accept="image/jpeg,image/png,image/webp" capture="environment">
+                            <input type="file" id="pod-gallery-input" class="d-none" accept="image/jpeg,image/png,image/webp">
+
+                            <div id="pod-dropzone" class="le-sh-pod-dropzone" role="button" tabindex="0" aria-label="Chụp hoặc tải ảnh e-POD">
+                                <div id="pod-dropzone-empty" class="d-flex flex-column align-items-center gap-2">
+                                    <span class="rounded-circle d-inline-grid place-items-center"
+                                          style="width:48px;height:48px;background:var(--le-rose);color:var(--le-primary);display:grid;place-items:center;">
+                                        <i data-lucide="camera" style="width:22px;height:22px;" aria-hidden="true"></i>
+                                    </span>
+                                    <div class="fw-semibold" style="font-size:13.5px;color:var(--le-on-surface);">Chạm để chụp ảnh kiện hàng đã giao</div>
+                                    <div style="font-size:12px;color:var(--le-muted);">Hỗ trợ JPG, PNG, WebP · Tối đa 5MB</div>
+                                </div>
+                                <img id="pod-preview-img" class="le-sh-pod-preview d-none" alt="Ảnh e-POD đã tải lên">
+                            </div>
+
+                            <div id="pod-uploading-bar" class="d-none mt-2 d-flex align-items-center gap-2" style="font-size:12.5px;color:var(--le-primary);">
+                                <div class="spinner-border spinner-border-sm" role="status"></div>
+                                <span>Đang tải ảnh e-POD lên máy chủ...</span>
+                            </div>
+
+                            <div class="d-flex flex-wrap gap-2 mt-2">
+                                <button type="button" id="btn-pod-camera" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm flex-grow-1">
+                                    <i data-lucide="camera" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                    <span>Mở Camera</span>
+                                </button>
+                                <button type="button" id="btn-pod-gallery" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm flex-grow-1">
+                                    <i data-lucide="image" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                    <span>Chọn từ thư viện</span>
+                                </button>
+                                <button type="button" id="btn-pod-zoom-active" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm d-none">
+                                    <i data-lucide="zoom-in" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                    <span>Xem lớn</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Receiver Signature Pad Card -->
+                        <div class="le-sh-card p-3">
+                            <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                                <div class="d-flex align-items-center gap-2">
+                                    <i data-lucide="pen-tool" style="width:16px;height:16px;color:var(--le-primary);" aria-hidden="true"></i>
+                                    <h2 class="mb-0 fw-bold" style="font-size:14.5px;color:var(--le-on-surface);">Chữ ký người nhận</h2>
+                                    <span style="font-size:11.5px;color:var(--le-muted);">(Tùy chọn)</span>
+                                </div>
+                                <button type="button" id="btn-sig-clear" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm" style="min-height:32px;padding:4px 10px;">
+                                    <i data-lucide="eraser" style="width:13px;height:13px;" aria-hidden="true"></i>
+                                    <span>Xóa ký</span>
+                                </button>
+                            </div>
+                            <div class="le-sh-sig-wrap">
+                                <canvas id="pod-sig-canvas" class="le-sh-sig-canvas"></canvas>
+                                <div id="pod-sig-placeholder" class="le-sh-sig-placeholder">Người nhận ký trực tiếp bằng ngón tay tại đây</div>
+                            </div>
+                        </div>
+
+                        <!-- Note & GPS Status Card -->
+                        <div class="le-sh-card p-3">
+                            <label for="deliver-note" class="le-sh-label">Ghi chú giao hàng (tùy chọn)</label>
+                            <textarea id="deliver-note" class="form-control le-sh-input" rows="2"
+                                      placeholder="VD: Giao cho bảo vệ / người nhà nhận hộ, đã thu đủ tiền mặt..."></textarea>
+
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3 pt-2 border-top">
+                                <div class="d-flex align-items-center gap-2" style="font-size:12px;color:var(--le-ink-nav);">
+                                    <i data-lucide="crosshair" style="width:15px;height:15px;color:var(--le-teal);" aria-hidden="true"></i>
+                                    <span id="gps-status-text">Đang lấy tọa độ GPS...</span>
+                                </div>
+                                <button type="button" id="btn-refresh-gps" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm" style="min-height:32px;padding:4px 10px;">
+                                    Cập nhật GPS
+                                </button>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- 5B. Finalized Stop Result Card (DELIVERED / FAILED / REFUSED / SKIPPED) -->
+                    <section id="section-completed-result" class="d-flex flex-column d-none" style="gap:14px;">
+                        <div id="completed-banner" class="le-sh-success-banner d-flex align-items-start gap-2">
+                            <i id="completed-banner-icon" data-lucide="check-circle-2" style="width:19px;height:19px;flex-shrink:0;margin-top:2px;" aria-hidden="true"></i>
+                            <div>
+                                <div id="completed-banner-title" class="fw-bold">Điểm dừng đã hoàn tất</div>
+                                <div id="completed-banner-desc" style="font-size:12.5px;"></div>
+                            </div>
+                        </div>
+
+                        <!-- Stored e-POD Photo -->
+                        <div id="stored-pod-card" class="le-sh-card p-3 d-none">
+                            <div class="d-flex align-items-center justify-content-between mb-2">
+                                <h2 class="mb-0 fw-bold" style="font-size:14px;color:var(--le-on-surface);">Ảnh e-POD đã lưu</h2>
+                                <button type="button" id="btn-stored-pod-zoom" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm" style="min-height:32px;padding:4px 10px;">
+                                    <i data-lucide="zoom-in" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                    <span>Phóng to</span>
+                                </button>
+                            </div>
+                            <img id="stored-pod-img" class="le-sh-pod-preview rounded-3 border" alt="Ảnh e-POD đã lưu" style="cursor:pointer;">
+                        </div>
+
+                        <!-- Stored Receiver Signature -->
+                        <div id="stored-sig-card" class="le-sh-card p-3 d-none">
+                            <h2 class="mb-2 fw-bold" style="font-size:14px;color:var(--le-on-surface);">Chữ ký xác nhận người nhận</h2>
+                            <div id="stored-sig-body" class="p-2 rounded-3 border bg-white text-center"></div>
+                        </div>
+
+                        <a th:href="@{/shipper/tasks}" class="le-sh-btn le-sh-btn-dark w-100">
+                            <i data-lucide="arrow-left" style="width:16px;height:16px;" aria-hidden="true"></i>
+                            <span>Quay lại danh sách lộ trình</span>
+                        </a>
+                    </section>
+                </div>
+            </div>
+        </main>
+
+        <!-- Sticky Bottom 1-Hand Action Bar (Shown only for active stops) -->
+        <div id="stop-sticky-bar" class="le-sh-sticky-bar d-none">
+            <div class="le-sh-container-narrow d-flex flex-column gap-2">
+                <button type="button" id="btn-confirm-deliver" class="le-sh-btn le-sh-btn-success w-100" style="min-height:48px;font-size:14.5px;">
+                    <i data-lucide="check-circle-2" style="width:18px;height:18px;" aria-hidden="true"></i>
+                    <span id="btn-confirm-deliver-label">Xác nhận Giao thành công</span>
+                </button>
+                <div class="row g-2">
+                    <div class="col-6">
+                        <button type="button" id="btn-open-fail-modal" class="le-sh-btn le-sh-btn-warn w-100">
+                            <i data-lucide="clock-alert" style="width:16px;height:16px;" aria-hidden="true"></i>
+                            <span>Giao thất bại</span>
+                        </button>
+                    </div>
+                    <div class="col-6">
+                        <button type="button" id="btn-open-refuse-modal" class="le-sh-btn le-sh-btn-rose w-100">
+                            <i data-lucide="x-circle" style="width:16px;height:16px;" aria-hidden="true"></i>
+                            <span>Khách từ chối</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 1: Report Delivery Failure -->
+    <div class="modal fade" id="failStopModal" tabindex="-1" aria-labelledby="failStopModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content rounded-4 border-0 shadow">
+                <div class="modal-header border-bottom">
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0" id="failStopModalLabel" style="font-size:16px;">Báo cáo giao thất bại</h5>
+                        <div class="text-muted" style="font-size:12px;">Đơn sẽ được hẹn giao lại hoặc hoàn về Hub theo quy định</div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body d-flex flex-column gap-3">
+                    <div>
+                        <label class="le-sh-label">Chọn lý do giao thất bại <span class="text-danger">*</span></label>
+                        <div id="fail-reasons-list" class="d-flex flex-column gap-2"></div>
+                    </div>
+                    <div>
+                        <label for="fail-stop-note" class="le-sh-label">Ghi chú chi tiết</label>
+                        <textarea id="fail-stop-note" class="form-control le-sh-input" rows="2"
+                                  placeholder="VD: Gọi 3 cuộc không nghe máy, khách hẹn chiều mai..."></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-top">
+                    <button type="button" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm" data-bs-dismiss="modal">Hủy</button>
+                    <button type="button" id="btn-submit-fail" class="le-sh-btn le-sh-btn-primary le-sh-btn-sm">
+                        <i data-lucide="alert-triangle" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Xác nhận giao thất bại</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 2: Report Receiver Refusal -->
+    <div class="modal fade" id="refuseStopModal" tabindex="-1" aria-labelledby="refuseStopModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content rounded-4 border-0 shadow">
+                <div class="modal-header border-bottom">
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0" id="refuseStopModalLabel" style="font-size:16px;">Báo khách từ chối nhận hàng</h5>
+                        <div class="text-muted" style="font-size:12px;">Kiện hàng sẽ chuyển sang quy trình hoàn trả về Shop</div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body d-flex flex-column gap-3">
+                    <div>
+                        <label class="le-sh-label">Lý do từ chối</label>
+                        <div id="refuse-reasons-list" class="d-flex flex-column gap-2"></div>
+                    </div>
+                    <div>
+                        <label for="refuse-stop-note" class="le-sh-label">Ghi chú thêm</label>
+                        <textarea id="refuse-stop-note" class="form-control le-sh-input" rows="2"
+                                  placeholder="VD: Khách báo đặt nhầm / không đúng sản phẩm..."></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-top">
+                    <button type="button" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm" data-bs-dismiss="modal">Hủy</button>
+                    <button type="button" id="btn-submit-refuse" class="le-sh-btn le-sh-btn-primary le-sh-btn-sm">
+                        <i data-lucide="x-circle" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Xác nhận khách từ chối</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 3: e-POD Photo Lightbox -->
+    <div class="modal fade" id="podLightboxModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content bg-dark border-0 rounded-4 overflow-hidden">
+                <div class="modal-header border-0 py-2 px-3">
+                    <span class="text-white fw-semibold" style="font-size:13.5px;">Ảnh bằng chứng giao hàng (e-POD)</span>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body p-2 text-center">
+                    <img id="pod-lightbox-img" src="" alt="e-POD Full View" class="img-fluid rounded-3" style="max-height:78vh;object-fit:contain;">
+                </div>
+            </div>
+        </div>
+    </div>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script th:src="@{/js/shipper/shipper-common.js}"></script>
+    <script th:src="@{/js/shipper/stop-detail.js}"></script>
+</th:block>
+
+</html>
