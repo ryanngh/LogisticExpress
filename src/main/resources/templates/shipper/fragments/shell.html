@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+
+<th:block th:fragment="shell(activeNav, currentUsername, showBottomNav)">
+    <!-- Mobile Sticky Top App Bar -->
+    <header class="le-sh-topbar">
+        <a th:href="@{/shipper/tasks}" class="d-flex align-items-center gap-2 text-decoration-none">
+            <span class="le-sh-brand-icon">
+                <i data-lucide="route" style="width:19px;height:19px;" aria-hidden="true"></i>
+            </span>
+            <div>
+                <div class="fw-bold" style="font-size:15px;line-height:1.15;color:var(--le-on-surface);">UTE Shipper</div>
+                <div data-sh-user-name style="font-size:11px;color:var(--le-muted);" th:text="${currentUsername ?: 'Shipper'}">Shipper</div>
+            </div>
+        </a>
+
+        <div class="d-flex align-items-center gap-2">
+            <a th:href="@{/shipper/cod}" class="le-sh-cod-chip" title="Số dư COD đang giữ">
+                <i data-lucide="wallet" style="width:14px;height:14px;color:var(--le-primary);" aria-hidden="true"></i>
+                <span data-sh-holding-cod>0 đ</span>
+            </a>
+        </div>
+    </header>
+
+    <!-- Desktop Sidebar (>= 992px) -->
+    <aside class="le-sh-sidebar">
+        <div class="p-4 overflow-y-auto">
+            <a th:href="@{/shipper/tasks}" class="d-flex align-items-center gap-2 text-decoration-none">
+                <span class="le-sh-brand-icon" style="width:40px;height:40px;">
+                    <i data-lucide="route" style="width:20px;height:20px;" aria-hidden="true"></i>
+                </span>
+                <div class="ms-1">
+                    <div class="fw-bold" style="font-size:17px;line-height:1.2;color:var(--le-on-surface);">UTE Express</div>
+                    <div style="font-size:12px;color:var(--le-muted);">Ứng dụng Shipper</div>
+                </div>
+            </a>
+
+            <!-- Quick Holding Balance Pill -->
+            <a th:href="@{/shipper/cod}" class="d-block mt-4 p-3 rounded-3 text-decoration-none"
+               style="background:var(--le-rose-tint);border:1px solid var(--le-rose-line);">
+                <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--le-wine);">COD đang giữ</div>
+                <div data-sh-holding-cod class="fw-bolder le-tabular mt-1" style="font-size:18px;color:var(--le-primary-hover);">0 đ</div>
+                <div style="font-size:11.5px;color:var(--le-ink-nav);">Nhấn để đóng ca nộp quỹ →</div>
+            </a>
+
+            <nav class="mt-4 d-flex flex-column gap-3" aria-label="Điều hướng Shipper">
+                <div>
+                    <div class="le-sh-nav-label">Ca làm việc</div>
+                    <ul class="list-unstyled mb-0 d-flex flex-column gap-1">
+                        <li>
+                            <a th:href="@{/shipper/tasks}" class="le-sh-nav-link"
+                               th:classappend="${activeNav == 'tasks'} ? ' is-active'"
+                               th:attr="aria-current=${activeNav == 'tasks'} ? 'page' : null">
+                                <span class="d-inline-flex align-items-center gap-2">
+                                    <i data-lucide="navigation" style="width:16px;height:16px;" aria-hidden="true"></i>
+                                    <span>Lộ trình giao &amp; trả</span>
+                                </span>
+                                <span data-sh-pending-badge class="rounded-pill px-2 py-0.5 fw-bold le-tabular d-none"
+                                      style="background:var(--le-primary);color:#fff;font-size:11px;">0</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a th:href="@{/shipper/tasks(tab='pickups')}" class="le-sh-nav-link">
+                                <span class="d-inline-flex align-items-center gap-2">
+                                    <i data-lucide="package-plus" style="width:16px;height:16px;" aria-hidden="true"></i>
+                                    <span>Đơn lấy hàng</span>
+                                </span>
+                                <span data-sh-pickup-badge class="rounded-pill px-2 py-0.5 fw-bold le-tabular d-none"
+                                      style="background:var(--le-info);color:#fff;font-size:11px;">0</span>
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+
+                <div>
+                    <div class="le-sh-nav-label">Quỹ &amp; Tài khoản</div>
+                    <ul class="list-unstyled mb-0 d-flex flex-column gap-1">
+                        <li>
+                            <a th:href="@{/shipper/cod}" class="le-sh-nav-link"
+                               th:classappend="${activeNav == 'cod'} ? ' is-active'"
+                               th:attr="aria-current=${activeNav == 'cod'} ? 'page' : null">
+                                <span class="d-inline-flex align-items-center gap-2">
+                                    <i data-lucide="wallet" style="width:16px;height:16px;" aria-hidden="true"></i>
+                                    <span>Đóng ca &amp; Nộp COD</span>
+                                </span>
+                            </a>
+                        </li>
+                        <li>
+                            <a th:href="@{/shipper/profile}" class="le-sh-nav-link"
+                               th:classappend="${activeNav == 'profile'} ? ' is-active'"
+                               th:attr="aria-current=${activeNav == 'profile'} ? 'page' : null">
+                                <span class="d-inline-flex align-items-center gap-2">
+                                    <i data-lucide="user-circle-2" style="width:16px;height:16px;" aria-hidden="true"></i>
+                                    <span>Tài khoản Shipper</span>
+                                </span>
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+            </nav>
+        </div>
+
+        <div class="border-top p-3 d-flex align-items-center justify-content-between gap-2">
+            <div class="d-flex align-items-center gap-2 min-w-0">
+                <span class="le-sh-avatar" data-sh-initials
+                      th:text="${currentUsername != null && !#strings.isEmpty(currentUsername) ? #strings.toUpperCase(#strings.substring(currentUsername, 0, #strings.length(currentUsername) >= 2 ? 2 : 1)) : 'SH'}">SH</span>
+                <div class="min-w-0">
+                    <div class="fw-semibold text-truncate" data-sh-user-name style="font-size:13px;color:var(--le-on-surface);"
+                         th:text="${currentUsername ?: 'Shipper'}">Shipper</div>
+                    <div class="text-truncate le-tabular" data-sh-user-phone style="font-size:11.5px;color:var(--le-muted);">Tài khoản giao nhận</div>
+                </div>
+            </div>
+            <button type="button" data-sh-logout class="le-btn-icon" title="Đăng xuất" aria-label="Đăng xuất">
+                <i data-lucide="log-out" style="width:16px;height:16px;" aria-hidden="true"></i>
+            </button>
+        </div>
+    </aside>
+
+    <!-- Mobile Bottom Navigation Bar -->
+    <nav th:if="${showBottomNav}" class="le-sh-bottom-nav" aria-label="Điều hướng nhanh Shipper">
+        <a th:href="@{/shipper/tasks}" class="le-sh-bnav-item"
+           th:classappend="${activeNav == 'tasks'} ? ' is-active'">
+            <i data-lucide="navigation" style="width:20px;height:20px;" aria-hidden="true"></i>
+            <span>Giao hàng</span>
+            <span data-sh-pending-badge class="le-sh-bnav-badge d-none">0</span>
+        </a>
+        <a th:href="@{/shipper/tasks(tab='pickups')}" class="le-sh-bnav-item" data-bnav-pickup>
+            <i data-lucide="package-plus" style="width:20px;height:20px;" aria-hidden="true"></i>
+            <span>Lấy hàng</span>
+            <span data-sh-pickup-badge class="le-sh-bnav-badge d-none" style="background:var(--le-info);">0</span>
+        </a>
+        <a th:href="@{/shipper/cod}" class="le-sh-bnav-item"
+           th:classappend="${activeNav == 'cod'} ? ' is-active'">
+            <i data-lucide="wallet" style="width:20px;height:20px;" aria-hidden="true"></i>
+            <span>Đóng ca</span>
+            <span data-sh-cod-dot class="le-sh-bnav-dot d-none"></span>
+        </a>
+        <a th:href="@{/shipper/profile}" class="le-sh-bnav-item"
+           th:classappend="${activeNav == 'profile'} ? ' is-active'">
+            <i data-lucide="user-circle-2" style="width:20px;height:20px;" aria-hidden="true"></i>
+            <span>Tài khoản</span>
+        </a>
+    </nav>
+
+    <!-- Shared Toast -->
+    <div id="shipperToast" class="le-sh-toast d-none" role="status" aria-live="polite">
+        <i id="shipperToastIcon" data-lucide="check-circle-2" style="width:17px;height:17px;color:#BBF7D0;flex-shrink:0;" aria-hidden="true"></i>
+        <span id="shipperToastText">Đã cập nhật.</span>
+    </div>
+</th:block>
+
+</html>
