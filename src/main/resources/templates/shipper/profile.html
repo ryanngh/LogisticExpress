@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='UTE Express — Tài khoản Shipper',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/shipper/shipper.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div class="le-sh-shell">
+        <th:block th:replace="~{shipper/fragments/shell :: shell(${activeNav}, ${currentUsername}, true)}"></th:block>
+
+        <main id="main-content" class="le-sh-main">
+            <div class="le-sh-container-narrow d-flex flex-column" style="gap:16px;">
+
+                <!-- Header -->
+                <header>
+                    <h1 class="mb-0 fw-bold" style="font-size:22px;letter-spacing:-0.02em;color:var(--le-on-surface);">Tài khoản Shipper</h1>
+                    <div style="font-size:12.5px;color:var(--le-ink-nav);">Quản lý thông tin cá nhân, bảo mật mật khẩu và phiên đăng nhập</div>
+                </header>
+
+                <!-- 1. Identity & Profile Card -->
+                <section class="le-sh-card p-3 p-sm-4">
+                    <div class="d-flex align-items-center gap-3 pb-3 border-bottom">
+                        <span id="prof-avatar-initials" class="le-sh-avatar" style="width:52px;height:52px;font-size:18px;">SH</span>
+                        <div class="min-w-0 flex-grow-1">
+                            <div id="prof-display-name" class="fw-bold text-truncate" style="font-size:17px;color:var(--le-on-surface);"
+                                 th:text="${currentUsername ?: 'Shipper'}">Shipper</div>
+                            <div id="prof-email" class="text-truncate" style="font-size:13px;color:var(--le-ink-nav);">—</div>
+                            <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+                                <span class="le-sh-badge le-sh-badge-danger">SHIPPER</span>
+                                <span id="prof-status-badge" class="le-sh-badge le-sh-badge-success">Đang hoạt động</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <form id="shipper-profile-form" class="mt-3 d-flex flex-column gap-3" novalidate>
+                        <div>
+                            <label for="prof-username" class="le-sh-label">Tên đăng nhập</label>
+                            <input type="text" id="prof-username" class="form-control le-sh-input bg-light" readonly>
+                        </div>
+
+                        <div>
+                            <label for="prof-fullname" class="le-sh-label">Họ và tên <span class="text-danger">*</span></label>
+                            <input type="text" id="prof-fullname" class="form-control le-sh-input" placeholder="Nguyễn Văn A" required>
+                        </div>
+
+                        <div>
+                            <label for="prof-phone" class="le-sh-label">Số điện thoại liên hệ <span class="text-danger">*</span></label>
+                            <input type="tel" id="prof-phone" class="form-control le-sh-input le-tabular" placeholder="09xxxxxxxx" required>
+                            <div class="mt-1" style="font-size:11.5px;color:var(--le-muted);">Định dạng hợp lệ: 0xxxxxxxxx hoặc +84xxxxxxxxx</div>
+                        </div>
+
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-1">
+                            <span id="prof-last-login" style="font-size:12px;color:var(--le-muted);"></span>
+                            <button type="submit" id="btn-save-profile" class="le-sh-btn le-sh-btn-primary">
+                                <i data-lucide="save" style="width:16px;height:16px;" aria-hidden="true"></i>
+                                <span>Lưu thông tin</span>
+                            </button>
+                        </div>
+                    </form>
+                </section>
+
+                <!-- 2. Security & Change Password Card -->
+                <section class="le-sh-card p-3 p-sm-4">
+                    <div class="d-flex align-items-center gap-2 mb-3">
+                        <i data-lucide="shield-check" style="width:18px;height:18px;color:var(--le-primary);" aria-hidden="true"></i>
+                        <h2 class="mb-0 fw-bold" style="font-size:15.5px;color:var(--le-on-surface);">Bảo mật &amp; Đổi mật khẩu</h2>
+                    </div>
+
+                    <form id="shipper-password-form" class="d-flex flex-column gap-3" novalidate>
+                        <div>
+                            <label for="current-password" class="le-sh-label">Mật khẩu hiện tại <span class="text-danger">*</span></label>
+                            <div class="input-group">
+                                <input type="password" id="current-password" class="form-control le-sh-input" autocomplete="current-password" required>
+                                <button type="button" class="btn btn-outline-secondary" data-toggle-password="current-password" aria-label="Hiện/ẩn mật khẩu hiện tại"
+                                        style="border-color:var(--le-outline-strong);border-radius:0 10px 10px 0;">
+                                    <i data-lucide="eye" style="width:16px;height:16px;" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label for="new-password" class="le-sh-label">Mật khẩu mới <span class="text-danger">*</span></label>
+                            <div class="input-group">
+                                <input type="password" id="new-password" class="form-control le-sh-input" autocomplete="new-password" minlength="6" required>
+                                <button type="button" class="btn btn-outline-secondary" data-toggle-password="new-password" aria-label="Hiện/ẩn mật khẩu mới"
+                                        style="border-color:var(--le-outline-strong);border-radius:0 10px 10px 0;">
+                                    <i data-lucide="eye" style="width:16px;height:16px;" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                            <div class="mt-1" style="font-size:11.5px;color:var(--le-muted);">Tối thiểu 6 ký tự</div>
+                        </div>
+
+                        <div>
+                            <label for="confirm-password" class="le-sh-label">Xác nhận mật khẩu mới <span class="text-danger">*</span></label>
+                            <div class="input-group">
+                                <input type="password" id="confirm-password" class="form-control le-sh-input" autocomplete="new-password" minlength="6" required>
+                                <button type="button" class="btn btn-outline-secondary" data-toggle-password="confirm-password" aria-label="Hiện/ẩn xác nhận mật khẩu"
+                                        style="border-color:var(--le-outline-strong);border-radius:0 10px 10px 0;">
+                                    <i data-lucide="eye" style="width:16px;height:16px;" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="d-flex justify-content-end pt-1">
+                            <button type="submit" id="btn-change-password" class="le-sh-btn le-sh-btn-dark">
+                                <i data-lucide="key-round" style="width:16px;height:16px;" aria-hidden="true"></i>
+                                <span>Đổi mật khẩu</span>
+                            </button>
+                        </div>
+                    </form>
+                </section>
+
+                <!-- 3. Logout Card -->
+                <section class="le-sh-card p-3 p-sm-4">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+                        <div>
+                            <div class="fw-bold" style="font-size:14.5px;color:var(--le-on-surface);">Kết thúc phiên làm việc</div>
+                            <div style="font-size:12.5px;color:var(--le-muted);">Đăng xuất an toàn khỏi ứng dụng UTE Express Shipper trên thiết bị này.</div>
+                        </div>
+                        <button type="button" id="btn-profile-logout" class="le-sh-btn le-sh-btn-rose flex-grow-1 flex-sm-grow-0">
+                            <i data-lucide="log-out" style="width:16px;height:16px;" aria-hidden="true"></i>
+                            <span>Đăng xuất khỏi ứng dụng</span>
+                        </button>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script th:src="@{/js/shipper/shipper-common.js}"></script>
+    <script th:src="@{/js/shipper/profile.js}"></script>
+</th:block>
+
+</html>

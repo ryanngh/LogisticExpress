@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='UTE Express — Đóng ca & Nộp quỹ COD',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/shipper/shipper.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div class="le-sh-shell">
+        <th:block th:replace="~{shipper/fragments/shell :: shell(${activeNav}, ${currentUsername}, true)}"></th:block>
+
+        <main id="main-content" class="le-sh-main">
+            <div class="le-sh-container d-flex flex-column" style="gap:16px;">
+
+                <!-- 1. Page Header -->
+                <header class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div>
+                        <h1 class="mb-0 fw-bold" style="font-size:22px;letter-spacing:-0.02em;color:var(--le-on-surface);">Đóng ca &amp; Nộp quỹ COD</h1>
+                        <div style="font-size:12.5px;color:var(--le-ink-nav);">Theo dõi số dư thu hộ đang giữ và lịch sử bàn giao về Hub</div>
+                    </div>
+                    <button type="button" id="btn-cod-refresh" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm">
+                        <i data-lucide="refresh-cw" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Làm mới</span>
+                    </button>
+                </header>
+
+                <!-- 2. Wine COD Balance Hero Card -->
+                <section class="le-sh-wine-hero" aria-label="Tổng quan quỹ COD Shipper">
+                    <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+                        <div>
+                            <div class="le-sh-wine-label">Số dư COD đang giữ (Chưa nộp Hub)</div>
+                            <div id="cod-holding-balance" class="le-sh-wine-value mt-1">0 đ</div>
+                        </div>
+                        <span id="cod-shift-status-pill" class="rounded-pill px-3 py-1 fw-semibold"
+                              style="background:rgba(255,255,255,0.16);color:#fff;font-size:12px;">
+                            Đang tải...
+                        </span>
+                    </div>
+
+                    <div class="row g-2 mt-3 pt-3" style="border-top:1px solid rgba(255,255,255,0.18);">
+                        <div class="col-6">
+                            <div class="le-sh-wine-label">Tổng COD đã thu</div>
+                            <div id="cod-total-collected" class="fw-bold le-tabular mt-1" style="font-size:16px;">0 đ</div>
+                        </div>
+                        <div class="col-6">
+                            <div class="le-sh-wine-label">Tổng đã nộp về Hub</div>
+                            <div id="cod-total-remitted" class="fw-bold le-tabular mt-1" style="font-size:16px;">0 đ</div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 3. Open Handover Pending Banner (shown when hasOpenHandover == true) -->
+                <section id="cod-open-handover-card" class="le-sh-warn-banner d-none">
+                    <div class="d-flex flex-wrap align-items-start justify-content-between gap-3">
+                        <div class="d-flex align-items-start gap-2">
+                            <i data-lucide="clock" style="width:20px;height:20px;flex-shrink:0;margin-top:2px;" aria-hidden="true"></i>
+                            <div>
+                                <div class="fw-bold" style="font-size:14px;">Bạn đang có phiên đóng ca chờ Hub xác nhận</div>
+                                <div id="cod-open-handover-meta" class="mt-1" style="font-size:12.5px;">
+                                    Vui lòng mang tiền mặt và kiện giao thất bại (nếu có) đến quầy kế toán/Hub để nhân viên kiểm đếm xác nhận. Trong lúc chờ xác nhận, hệ thống tạm khóa thao tác giao đơn mới.
+                                </div>
+                            </div>
+                        </div>
+                        <button type="button" id="btn-view-open-handover" class="le-sh-btn le-sh-btn-warn le-sh-btn-sm d-none">
+                            Xem phiếu đang mở
+                        </button>
+                    </div>
+                </section>
+
+                <!-- 4. Open New Shift Handover Card (shown when hasOpenHandover == false) -->
+                <section id="cod-create-handover-card" class="le-sh-card p-3 p-sm-4">
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <span class="rounded-3 d-inline-grid" style="width:34px;height:34px;place-items:center;background:var(--le-rose);color:var(--le-primary);">
+                            <i data-lucide="hand-coins" style="width:18px;height:18px;" aria-hidden="true"></i>
+                        </span>
+                        <div>
+                            <h2 class="mb-0 fw-bold" style="font-size:15.5px;color:var(--le-on-surface);">Mở phiên đóng ca nộp quỹ COD</h2>
+                            <div style="font-size:12px;color:var(--le-muted);">Tạo phiếu đối soát cuối ca để bàn giao tiền thu hộ tại Hub</div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 align-items-end mt-1">
+                        <div class="col-12 col-sm-5">
+                            <label for="cod-shift-date" class="le-sh-label">Ngày ca làm việc</label>
+                            <input type="date" id="cod-shift-date" class="form-control le-sh-input le-tabular">
+                        </div>
+                        <div class="col-12 col-sm-7">
+                            <button type="button" id="btn-open-handover-modal" class="le-sh-btn le-sh-btn-primary w-100" style="min-height:44px;">
+                                <i data-lucide="send" style="width:16px;height:16px;" aria-hidden="true"></i>
+                                <span>Tạo phiếu đóng ca nộp quỹ</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="mt-3 pt-2 border-top d-flex align-items-start gap-2" style="font-size:12px;color:var(--le-ink-nav);">
+                        <i data-lucide="info" style="width:15px;height:15px;color:var(--le-info);flex-shrink:0;margin-top:1px;" aria-hidden="true"></i>
+                        <span>Hệ thống sẽ tự động tính số tiền COD dự kiến dựa trên các đơn bạn đã giao thành công chưa bàn giao và gán về Hub phụ trách của bạn.</span>
+                    </div>
+                </section>
+
+                <!-- 5. Handover History List -->
+                <section class="le-sh-card">
+                    <div class="p-3 border-bottom d-flex align-items-center justify-content-between gap-2">
+                        <div class="d-flex align-items-center gap-2">
+                            <i data-lucide="history" style="width:17px;height:17px;color:var(--le-primary);" aria-hidden="true"></i>
+                            <h2 class="mb-0 fw-bold" style="font-size:15px;color:var(--le-on-surface);">Lịch sử phiên đóng ca</h2>
+                        </div>
+                        <span id="handover-total-count" class="le-sh-badge le-sh-badge-neutral le-tabular">0 phiên</span>
+                    </div>
+
+                    <div id="handover-loading" class="p-4 text-center">
+                        <div class="spinner-border spinner-border-sm text-danger mb-2" role="status"></div>
+                        <div style="font-size:13px;color:var(--le-muted);">Đang tải lịch sử nộp quỹ...</div>
+                    </div>
+
+                    <div id="handover-empty" class="p-4 text-center d-none">
+                        <i data-lucide="wallet" style="width:30px;height:30px;color:var(--le-muted);" class="mb-2" aria-hidden="true"></i>
+                        <div class="fw-semibold" style="font-size:14px;color:var(--le-on-surface);">Chưa có phiên đóng ca nào</div>
+                        <div style="font-size:12.5px;color:var(--le-muted);">Các phiếu đóng ca nộp quỹ COD của bạn sẽ hiển thị tại đây.</div>
+                    </div>
+
+                    <div id="handover-list" class="le-sh-divide-y d-none"></div>
+
+                    <!-- Pagination -->
+                    <div id="handover-pagination" class="p-3 border-top d-flex align-items-center justify-content-between gap-2 d-none">
+                        <button type="button" id="btn-ho-prev" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm">
+                            <i data-lucide="chevron-left" style="width:15px;height:15px;" aria-hidden="true"></i>
+                            <span>Trước</span>
+                        </button>
+                        <span id="ho-page-info" class="le-tabular fw-semibold" style="font-size:12.5px;color:var(--le-ink-nav);">Trang 1 / 1</span>
+                        <button type="button" id="btn-ho-next" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm">
+                            <span>Sau</span>
+                            <i data-lucide="chevron-right" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <!-- Modal 1: Confirm Open Shift Handover -->
+    <div class="modal fade" id="confirmOpenHandoverModal" tabindex="-1" aria-labelledby="confirmOpenHandoverLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content rounded-4 border-0 shadow">
+                <div class="modal-header border-bottom">
+                    <h5 class="modal-title fw-bold mb-0" id="confirmOpenHandoverLabel" style="font-size:16px;">Xác nhận mở phiên đóng ca</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body d-flex flex-column gap-3">
+                    <div class="p-3 rounded-3" style="background:var(--le-rose-tint);border:1px solid var(--le-rose-line);">
+                        <div class="text-uppercase fw-bold" style="font-size:11px;letter-spacing:0.06em;color:var(--le-wine);">COD dự kiến nộp về Hub</div>
+                        <div id="modal-open-expected-cod" class="fw-bolder le-tabular mt-1" style="font-size:24px;color:var(--le-primary-hover);">0 đ</div>
+                        <div class="mt-1" style="font-size:12.5px;color:var(--le-ink-label);">Ngày ca làm việc: <strong id="modal-open-shift-date">—</strong></div>
+                    </div>
+                    <div class="d-flex align-items-start gap-2" style="font-size:13px;color:var(--le-ink-nav);">
+                        <i data-lucide="alert-circle" style="width:17px;height:17px;color:var(--le-warning);flex-shrink:0;margin-top:2px;" aria-hidden="true"></i>
+                        <span>Sau khi mở phiên đóng ca, bạn sẽ không thể xác nhận giao thêm đơn hàng cho đến khi nhân viên Hub xác nhận đã nhận quỹ. Bạn chắc chắn muốn tiếp tục?</span>
+                    </div>
+                </div>
+                <div class="modal-footer border-top">
+                    <button type="button" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm" data-bs-dismiss="modal">Để sau</button>
+                    <button type="button" id="btn-confirm-open-handover" class="le-sh-btn le-sh-btn-primary le-sh-btn-sm">
+                        <i data-lucide="check" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Mở phiên đóng ca</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 2: Shift Handover Detail -->
+    <div class="modal fade" id="handoverDetailModal" tabindex="-1" aria-labelledby="handoverDetailLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content rounded-4 border-0 shadow">
+                <div class="modal-header border-bottom">
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0" id="handoverDetailLabel" style="font-size:16px;">Chi tiết phiếu đóng ca</h5>
+                        <div id="detail-ho-subtitle" class="text-muted" style="font-size:12px;">—</div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body" id="detail-ho-body">
+                    <div class="text-center py-3">
+                        <div class="spinner-border spinner-border-sm text-danger" role="status"></div>
+                    </div>
+                </div>
+                <div class="modal-footer border-top">
+                    <button type="button" class="le-sh-btn le-sh-btn-dark le-sh-btn-sm w-100" data-bs-dismiss="modal">Đóng</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script th:src="@{/js/shipper/shipper-common.js}"></script>
+    <script th:src="@{/js/shipper/cod.js}"></script>
+</th:block>
+
+</html>
