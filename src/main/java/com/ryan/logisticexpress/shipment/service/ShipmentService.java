@@ -351,6 +351,11 @@ public class ShipmentService {
     }
 
     @Transactional(readOnly = true)
+    public List<Shipment> findShipmentsByPickupShipperAndStatuses(UUID shipperId, Collection<ShipmentStatus> statuses) {
+        return shipmentRepository.findByAssignedPickupShipperIdAndCurrentStatusInOrderByCreatedAtDesc(shipperId, statuses);
+    }
+
+    @Transactional(readOnly = true)
     public List<Shipment> findSortableShipmentsAtHub(UUID hubId) {
         return shipmentRepository.findByCurrentHubIdAndCurrentStatusInAndDestHubIdNot(
                 hubId,

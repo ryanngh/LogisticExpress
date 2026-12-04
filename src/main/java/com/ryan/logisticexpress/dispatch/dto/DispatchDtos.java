@@ -85,6 +85,9 @@ public final class DispatchDtos {
             UUID routeId,
             UUID shipmentId,
             String trackingCode,
+            String serviceTypeCode,
+            String serviceTypeName,
+            Integer actualWeightGram,
             Integer stopSequence,
             StopStatus stopStatus,
             ShipmentStatus shipmentStatus,
@@ -100,6 +103,7 @@ public final class DispatchDtos {
             BigDecimal shippingFee,
             FeePayer feePayer,
             BigDecimal expectedCodAmount,
+            Integer plannedEtaMinutes,
             Integer timeWindowStartMin,
             Integer timeWindowEndMin,
             Instant actualArrivalAt,
@@ -113,6 +117,9 @@ public final class DispatchDtos {
                     stop.getRoute().getId(),
                     shipmentView.id(),
                     shipmentView.trackingCode(),
+                    shipmentView.serviceTypeCode(),
+                    shipmentView.serviceTypeName(),
+                    shipmentView.actualWeightGram(),
                     stop.getStopSequence(),
                     stop.getStopStatus(),
                     shipmentView.currentStatus(),
@@ -128,6 +135,7 @@ public final class DispatchDtos {
                     shipmentView.shippingFee(),
                     shipmentView.feePayer(),
                     shipmentView.amountToCollect(),
+                    stop.getPlannedEtaMinutes(),
                     stop.getTimeWindowStartMin(),
                     stop.getTimeWindowEndMin(),
                     stop.getActualArrivalAt(),
@@ -143,6 +151,9 @@ public final class DispatchDtos {
             UUID optimizationBatchId,
             UUID hubId,
             String hubCode,
+            String hubName,
+            BigDecimal hubLat,
+            BigDecimal hubLng,
             UUID shipperId,
             String shipperUsername,
             LocalDate routeDate,
@@ -158,6 +169,9 @@ public final class DispatchDtos {
                     route.getOptimizationBatchId(),
                     route.getHub().getId(),
                     route.getHub().getCode(),
+                    route.getHub().getName(),
+                    route.getHub().getLat(),
+                    route.getHub().getLng(),
                     route.getShipper().getId(),
                     route.getShipper().getUsername(),
                     route.getRouteDate(),
@@ -173,8 +187,16 @@ public final class DispatchDtos {
     public record ShipperTasksResponse(
             LocalDate routeDate,
             List<DispatchRouteResponse> routes,
+            List<ShipmentResponse> pickupTasks,
             List<ShipmentResponse> returnTasks
     ) {
+        public ShipperTasksResponse(
+                LocalDate routeDate,
+                List<DispatchRouteResponse> routes,
+                List<ShipmentResponse> returnTasks
+        ) {
+            this(routeDate, routes, List.of(), returnTasks);
+        }
     }
 
     public record ShiftCodItem(

@@ -66,6 +66,21 @@ public class CodController {
         return ResponseEntity.ok(codLedgerService.getShipperBalance(user.getId(), user.getId(), false));
     }
 
+    @GetMapping("/api/shipper/cod/ledger")
+    @PreAuthorize("hasRole('SHIPPER')")
+    public ResponseEntity<Page<CodTransactionResponse>> searchMyShipperLedger(
+            @RequestParam(required = false) UUID shipmentId,
+            @RequestParam(required = false) CodTxType txType,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(
+                codLedgerService.searchLedger(null, user.getId(), shipmentId, txType, fromDate, toDate, pageable)
+        );
+    }
+
     @GetMapping("/api/ops/cod/handovers")
     @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT', 'MANAGER', 'HUB_STAFF')")
     public ResponseEntity<Page<ShiftHandoverResponse>> listOpsHandovers(
