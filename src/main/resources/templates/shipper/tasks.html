@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='UTE Express — Công việc Shipper',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+    <link rel="stylesheet" th:href="@{/css/shipper/shipper.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div class="le-sh-shell">
+        <th:block th:replace="~{shipper/fragments/shell :: shell(${activeNav}, ${currentUsername}, true)}"></th:block>
+
+        <main id="main-content" class="le-sh-main">
+            <div class="le-sh-container d-flex flex-column" style="gap:16px;">
+
+                <!-- 1. Page Header + Date Selector -->
+                <header class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div>
+                        <h1 class="mb-0 fw-bold" style="font-size:22px;letter-spacing:-0.02em;color:var(--le-on-surface);">Công việc hôm nay</h1>
+                        <div id="sh-date-subtitle" style="font-size:12.5px;color:var(--le-ink-nav);">Lộ trình giao nhận, lấy hàng và trả hoàn</div>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <input type="date" id="sh-route-date" class="form-control le-sh-input le-tabular py-1" style="width:152px;min-height:38px;" aria-label="Chọn ngày chạy tuyến">
+                        <button type="button" id="btn-sh-refresh" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm" aria-label="Làm mới dữ liệu">
+                            <i data-lucide="refresh-cw" style="width:15px;height:15px;" aria-hidden="true"></i>
+                            <span class="d-none d-sm-inline">Làm mới</span>
+                        </button>
+                    </div>
+                </header>
+
+                <!-- 2. Wine Shift Summary Hero Strip -->
+                <section class="le-sh-wine-hero" aria-label="Tóm tắt ca làm việc">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <div>
+                            <div class="le-sh-wine-label">Tiến độ giao hàng</div>
+                            <div class="d-flex align-items-baseline gap-2 mt-1">
+                                <span id="hero-progress-text" class="le-sh-wine-value">0 / 0</span>
+                                <span style="font-size:13px;color:rgba(255,255,255,0.82);">điểm dừng</span>
+                            </div>
+                        </div>
+                        <a th:href="@{/shipper/cod}" class="le-sh-btn le-sh-btn-sm"
+                           style="background:rgba(255,255,255,0.16);color:#fff;border-color:rgba(255,255,255,0.28);">
+                            <i data-lucide="wallet" style="width:14px;height:14px;" aria-hidden="true"></i>
+                            <span>Đóng ca COD →</span>
+                        </a>
+                    </div>
+
+                    <div class="rounded-pill overflow-hidden my-2" style="height:6px;background:rgba(255,255,255,0.22);">
+                        <div id="hero-progress-bar" style="height:100%;width:0%;background:#FFFFFF;border-radius:9999px;transition:width 260ms ease;"></div>
+                    </div>
+
+                    <div class="row g-2 pt-2 mt-2" style="border-top:1px solid rgba(255,255,255,0.18);">
+                        <div class="col-4">
+                            <div style="font-size:11px;color:rgba(255,255,255,0.75);">Dự thu tuyến</div>
+                            <div id="hero-expected-cod" class="fw-bold le-tabular" style="font-size:14px;">0 đ</div>
+                        </div>
+                        <div class="col-4">
+                            <div style="font-size:11px;color:rgba(255,255,255,0.75);">COD đang giữ</div>
+                            <div id="hero-holding-cod" class="fw-bold le-tabular" style="font-size:14px;">0 đ</div>
+                        </div>
+                        <div class="col-4">
+                            <div style="font-size:11px;color:rgba(255,255,255,0.75);">Lấy / Trả hoàn</div>
+                            <div id="hero-pickup-return" class="fw-bold le-tabular" style="font-size:14px;">0 / 0</div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 3. Open Shift Handover Lock Notice -->
+                <div id="sh-open-handover-alert" class="le-sh-warn-banner d-none d-flex flex-wrap align-items-center justify-content-between gap-2" role="alert">
+                    <div class="d-flex align-items-start gap-2">
+                        <i data-lucide="alert-triangle" style="width:17px;height:17px;flex-shrink:0;margin-top:1px;" aria-hidden="true"></i>
+                        <span>Bạn đang có <strong>phiên đóng ca COD chưa được Hub xác nhận</strong>. Không thể chốt giao đơn mới cho đến khi hoàn tất bàn giao quỹ.</span>
+                    </div>
+                    <a th:href="@{/shipper/cod}" class="fw-bold text-decoration-none" style="color:var(--le-on-warning-container);">Xem phiên đóng ca →</a>
+                </div>
+
+                <!-- 4. Quick Search / Tracking Filter -->
+                <div class="le-sh-search-wrap">
+                    <i data-lucide="search" class="le-sh-search-icon" style="width:16px;height:16px;" aria-hidden="true"></i>
+                    <input type="search" id="sh-search-input" class="form-control le-sh-input"
+                           placeholder="Tìm nhanh mã vận đơn (LE...), tên, SĐT hoặc địa chỉ...">
+                </div>
+
+                <!-- 5. 4 Horizontal Tabs -->
+                <div id="sh-task-tabs" class="le-sh-tabs" role="tablist" aria-label="Phân loại công việc Shipper">
+                    <button type="button" role="tab" class="le-sh-tab is-active" data-sh-tab="stops" aria-selected="true">
+                        <i data-lucide="truck" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Giao hàng</span>
+                        <span id="cnt-tab-stops" class="le-sh-tab-count">0</span>
+                    </button>
+                    <button type="button" role="tab" class="le-sh-tab" data-sh-tab="pickups" aria-selected="false">
+                        <i data-lucide="package-plus" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Lấy hàng</span>
+                        <span id="cnt-tab-pickups" class="le-sh-tab-count">0</span>
+                    </button>
+                    <button type="button" role="tab" class="le-sh-tab" data-sh-tab="returns" aria-selected="false">
+                        <i data-lucide="rotate-ccw" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Trả hoàn</span>
+                        <span id="cnt-tab-returns" class="le-sh-tab-count">0</span>
+                    </button>
+                    <button type="button" role="tab" class="le-sh-tab" data-sh-tab="map" aria-selected="false">
+                        <i data-lucide="map" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Bản đồ tuyến</span>
+                    </button>
+                </div>
+
+                <!-- TAB 1: DELIVERY STOPS -->
+                <section id="panel-stops" role="tabpanel" class="d-flex flex-column gap-3">
+                    <div id="stop-filter-pills" class="d-flex flex-wrap gap-2">
+                        <button type="button" data-stop-filter="all" class="le-sh-btn le-sh-btn-dark le-sh-btn-sm">Tất cả</button>
+                        <button type="button" data-stop-filter="active" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm">Chờ giao</button>
+                        <button type="button" data-stop-filter="delivered" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm">Đã giao</button>
+                        <button type="button" data-stop-filter="issue" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm">Thất bại / Từ chối</button>
+                    </div>
+
+                    <div id="stops-list-container" class="d-flex flex-column gap-3">
+                        <div class="le-sh-card p-5 text-center text-muted small">Đang tải lộ trình giao hàng...</div>
+                    </div>
+                </section>
+
+                <!-- TAB 2: PICKUPS -->
+                <section id="panel-pickups" role="tabpanel" class="d-none d-flex flex-column gap-3">
+                    <div id="pickups-list-container" class="d-flex flex-column gap-3">
+                        <div class="le-sh-card p-5 text-center text-muted small">Đang tải danh sách đơn lấy hàng...</div>
+                    </div>
+                </section>
+
+                <!-- TAB 3: RETURNS -->
+                <section id="panel-returns" role="tabpanel" class="d-none d-flex flex-column gap-3">
+                    <div id="returns-list-container" class="d-flex flex-column gap-3">
+                        <div class="le-sh-card p-5 text-center text-muted small">Đang tải danh sách đơn trả hoàn...</div>
+                    </div>
+                </section>
+
+                <!-- TAB 4: ROUTE MAP -->
+                <section id="panel-map" role="tabpanel" class="d-none d-flex flex-column gap-3">
+                    <div class="le-sh-card p-3">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                            <div class="fw-bold" style="font-size:14px;">Bản đồ lộ trình giao hàng</div>
+                            <div class="d-flex flex-wrap gap-2" style="font-size:11.5px;color:var(--le-ink-nav);">
+                                <span><span class="d-inline-block rounded-circle me-1" style="width:9px;height:9px;background:#DC2626;"></span>Chờ giao</span>
+                                <span><span class="d-inline-block rounded-circle me-1" style="width:9px;height:9px;background:#15803D;"></span>Đã giao</span>
+                                <span><span class="d-inline-block rounded-circle me-1" style="width:9px;height:9px;background:#D97706;"></span>Thất bại</span>
+                            </div>
+                        </div>
+                        <div id="shipper-route-map" class="le-sh-map"></div>
+                        <div id="map-empty-hint" class="small text-muted mt-2 d-none">
+                            Chưa có tọa độ GPS cho các điểm dừng trong ngày này. Bạn vẫn có thể bấm nút "Chỉ đường" trên từng thẻ đơn để mở Google Maps.
+                        </div>
+                    </div>
+                </section>
+
+            </div>
+        </main>
+    </div>
+
+    <!-- Modal: Pickup Failed Reason -->
+    <div class="modal fade" id="pickupFailModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content" style="border-radius:14px;">
+                <form id="pickup-fail-form">
+                    <div class="modal-header">
+                        <h5 class="modal-title fw-bold" style="font-size:16px;">Báo lấy hàng thất bại · <span id="pf-code" class="le-tabular text-danger"></span></h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                    </div>
+                    <div class="modal-body d-flex flex-column gap-3">
+                        <input type="hidden" id="pf-shipment-id">
+                        <div>
+                            <div class="le-sh-label">Chọn lý do không lấy được hàng <span class="text-danger">*</span></div>
+                            <div id="pf-reasons-list" class="d-flex flex-column gap-2"></div>
+                        </div>
+                        <div>
+                            <label for="pf-note" class="le-sh-label">Ghi chú thêm</label>
+                            <textarea id="pf-note" rows="2" class="form-control le-sh-input" placeholder="VD: Shop hẹn chiều 15h quay lại lấy..."></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer bg-light">
+                        <button type="button" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm" data-bs-dismiss="modal">Hủy</button>
+                        <button type="submit" id="pf-submit-btn" class="le-sh-btn le-sh-btn-primary le-sh-btn-sm">Xác nhận lấy thất bại</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Complete Return to Shop -->
+    <div class="modal fade" id="completeReturnModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content" style="border-radius:14px;">
+                <form id="complete-return-form">
+                    <div class="modal-header">
+                        <h5 class="modal-title fw-bold" style="font-size:16px;">Xác nhận trả hàng về Shop · <span id="cr-code" class="le-tabular text-danger"></span></h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                    </div>
+                    <div class="modal-body d-flex flex-column gap-3">
+                        <input type="hidden" id="cr-shipment-id">
+                        <div class="le-sh-rose-banner">
+                            Xác nhận Shop đã nhận lại nguyên vẹn kiện hàng hoàn. Hệ thống sẽ ghi nhận hoàn tất chuyển hoàn và tính phí hoàn vào bảng kê đối soát của Shop.
+                        </div>
+                        <div>
+                            <label for="cr-note" class="le-sh-label">Ghi chú bàn giao hoàn</label>
+                            <textarea id="cr-note" rows="2" class="form-control le-sh-input" placeholder="VD: Đã giao tận tay chủ Shop..."></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer bg-light">
+                        <button type="button" class="le-sh-btn le-sh-btn-outline le-sh-btn-sm" data-bs-dismiss="modal">Đóng</button>
+                        <button type="submit" id="cr-submit-btn" class="le-sh-btn le-sh-btn-success le-sh-btn-sm">Xác nhận đã trả Shop</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <script th:src="@{/js/shipper/shipper-common.js}"></script>
+    <script th:src="@{/js/shipper/tasks.js}"></script>
+</th:block>
+</html>
