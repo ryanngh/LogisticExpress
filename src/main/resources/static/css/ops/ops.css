@@ -667,13 +667,33 @@
 }
 
 .le-timeline-item.is-latest .le-timeline-dot {
-  background: var(--le-primary);
-  box-shadow: 0 0 0 3px var(--le-rose-line);
+  background: var(--le-info);
+  box-shadow: 0 0 0 3px var(--le-info-border);
+}
+
+.le-timeline-item.is-warning .le-timeline-dot {
+  background: var(--le-warning);
+  box-shadow: 0 0 0 3px var(--le-warning-border);
 }
 
 .le-timeline-item.is-error .le-timeline-dot {
   background: var(--le-primary-hover);
   box-shadow: 0 0 0 3px var(--le-rose-line);
+}
+
+.le-metric-box .le-copy-inline-btn {
+  opacity: 0.7;
+}
+
+/* Clickable KPI Cards (e.g. Hubs interactive filters) */
+.le-kpi-card-btn {
+  appearance: none;
+  cursor: pointer;
+}
+
+.le-kpi-card-btn.is-active {
+  border-color: var(--le-primary);
+  box-shadow: 0 0 0 2px var(--le-rose-muted);
 }
 
 /* Hub Tree Hierarchy */
@@ -691,6 +711,81 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.le-hub-orphan-box {
+  border: 1px solid var(--le-warning-border);
+  border-radius: var(--le-radius-md);
+  background: var(--le-warning-container);
+  padding: 16px 18px;
+}
+
+/* Hub Network Map */
+.le-hub-map-canvas {
+  width: 100%;
+  height: 460px;
+  min-height: 360px;
+  background: var(--le-surface-alt);
+  z-index: 1;
+}
+
+@media (max-width: 767.98px) {
+  .le-hub-map-canvas {
+    height: 360px;
+  }
+}
+
+.le-map-legend-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 9999px;
+  display: inline-block;
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 0 0 1px var(--le-outline-strong);
+}
+
+.le-map-legend-dot.is-regional {
+  background: var(--le-primary);
+}
+
+.le-map-legend-dot.is-local {
+  background: var(--le-teal);
+}
+
+/* Floating Toast Notification (matching Shop Portal design system) */
+.le-ops-toast {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 1090;
+  border-radius: var(--le-radius-md);
+  border: 1px solid var(--le-outline-strong);
+  background: var(--le-on-surface);
+  color: var(--le-surface);
+  padding: 11px 15px;
+  box-shadow: var(--le-shadow-float);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  max-width: min(92vw, 400px);
+  animation: le-toast-in 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.le-ops-toast[hidden] {
+  display: none !important;
+}
+
+@keyframes le-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* Ward Picker List */
@@ -799,8 +894,334 @@
   background: var(--le-surface);
 }
 
+/* =========================================================
+   Logistics Operations Control Center (Admin Dashboard)
+   ========================================================= */
+.le-kpi-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.le-kpi-group-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--le-ink-nav);
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.le-kpi-group-title::before {
+  content: "";
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--le-primary);
+  display: inline-block;
+}
+
+.le-kpi-group-title.is-finance::before {
+  background: var(--le-success);
+}
+
+.le-kpi-card.is-alert-active {
+  border-color: var(--le-rose-line);
+  background: linear-gradient(180deg, var(--le-rose-tint) 0%, var(--le-surface) 100%);
+}
+
+.le-kpi-card.is-warning-active {
+  border-color: var(--le-warning-border);
+  background: linear-gradient(180deg, var(--le-warning-container) 0%, var(--le-surface) 100%);
+}
+
+.le-kpi-card-link {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* Neutral Operational Efficiency Panel */
+.le-ops-perf-panel {
+  background: var(--le-surface);
+  border: 1px solid var(--le-outline);
+  border-radius: var(--le-radius-xl);
+  padding: 18px 22px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.le-ops-perf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--le-outline);
+}
+
+.le-ops-perf-item {
+  padding: 4px 0;
+}
+
+@media (min-width: 992px) {
+  .le-ops-perf-col + .le-ops-perf-col {
+    border-left: 1px solid var(--le-outline);
+    padding-left: 20px;
+  }
+}
+
+.le-ops-perf-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--le-muted);
+  margin-bottom: 4px;
+}
+
+.le-ops-perf-value {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 28px;
+  letter-spacing: -0.01em;
+  color: var(--le-on-surface);
+}
+
+.le-ops-perf-value.is-warning {
+  color: var(--le-warning);
+}
+
+.le-ops-perf-value.is-danger {
+  color: var(--le-primary-hover);
+}
+
+.le-ops-perf-value.is-good {
+  color: var(--le-on-success-container);
+}
+
+.le-ops-perf-note {
+  font-size: 12px;
+  color: var(--le-muted);
+  margin-top: 2px;
+}
+
+/* Empty & Error States */
+.le-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 32px 16px;
+  border: 1px dashed var(--le-outline-strong);
+  border-radius: var(--le-radius-md);
+  background: var(--le-surface-alt);
+  color: var(--le-muted);
+  min-height: 164px;
+}
+
+.le-empty-state-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--le-radius-full);
+  background: var(--le-surface);
+  border: 1px solid var(--le-outline);
+  color: var(--le-muted);
+  display: inline-grid;
+  place-items: center;
+  margin-bottom: 10px;
+}
+
+.le-empty-state-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--le-ink-label);
+  margin-bottom: 4px;
+}
+
+.le-empty-state-desc {
+  font-size: 12px;
+  color: var(--le-muted);
+  max-width: 340px;
+}
+
+/* Regional Delivery Performance Cards */
+.le-region-item {
+  padding: 12px 14px;
+  border: 1px solid var(--le-outline);
+  border-radius: var(--le-radius-md);
+  background: var(--le-surface-alt);
+}
+
+.le-region-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 12px;
+  color: var(--le-ink-body);
+  margin-top: 6px;
+  margin-bottom: 8px;
+}
+
+/* Operational Alert Sub-rows */
+.le-ops-list-item.is-warning {
+  background: var(--le-warning-container);
+  border: 1px solid var(--le-warning-border);
+}
+
+.le-ops-list-link {
+  cursor: pointer;
+}
+
+.le-pill-warning {
+  background: var(--le-warning-container);
+  color: var(--le-on-warning-container);
+}
+
+/* =========================================================
+   Operations Shipments Table Enhancements
+   ========================================================= */
+.le-ship-code-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.le-copy-inline-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--le-radius-sm);
+  background: transparent;
+  color: var(--le-muted);
+  cursor: pointer;
+  opacity: 0.45;
+  transition: opacity var(--le-ease-state), background-color var(--le-ease-state), color var(--le-ease-state), border-color var(--le-ease-state);
+}
+
+.le-table tbody tr:hover .le-copy-inline-btn,
+.le-copy-inline-btn:focus-visible,
+.le-copy-inline-btn.is-copied {
+  opacity: 1;
+}
+
+.le-copy-inline-btn:hover {
+  background: var(--le-surface-subtle);
+  border-color: var(--le-outline);
+  color: var(--le-on-surface);
+}
+
+.le-copy-inline-btn.is-copied {
+  background: var(--le-success-container);
+  border-color: var(--le-success-border);
+  color: var(--le-on-success-container);
+}
+
+.le-party-block + .le-party-block {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--le-outline);
+}
+
+.le-party-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--le-muted);
+  line-height: 1.2;
+}
+
+.le-hub-current-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: var(--le-radius-sm);
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--le-surface-subtle);
+  color: var(--le-on-surface);
+  border: 1px solid var(--le-outline);
+}
+
+.le-hub-current-pill.is-at-hub {
+  background: var(--le-teal-container);
+  color: var(--le-on-teal-container);
+  border-color: var(--le-teal-border);
+}
+
+.le-hub-current-pill.is-shipper {
+  background: var(--le-warning-container);
+  color: var(--le-on-warning-container);
+  border-color: var(--le-warning-border);
+}
+
+.le-hub-current-pill.is-done {
+  background: var(--le-success-container);
+  color: var(--le-on-success-container);
+  border-color: var(--le-success-border);
+}
+
+.le-status-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.le-status-meta {
+  font-size: 11px;
+  color: var(--le-muted);
+  line-height: 1.35;
+}
+
+.le-filter-bar-split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.le-dropdown-menu-compact {
+  min-width: 210px;
+  font-size: 13px;
+  padding: 6px;
+  border-radius: var(--le-radius-md);
+  border-color: var(--le-outline);
+  box-shadow: var(--le-shadow-float);
+}
+
+.le-dropdown-menu-compact .dropdown-item {
+  border-radius: var(--le-radius-sm);
+  padding: 7px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.le-dropdown-menu-compact .dropdown-item:hover {
+  background: var(--le-surface-alt);
+  color: var(--le-primary-hover);
+}
+
 /* Print Styles for Shipping Label */
 @media print {
+  .le-ops-wrapper {
+    background: #FFFFFF !important;
+  }
   .le-ops-sidebar,
   .le-ops-mobile-bar,
   .le-no-print {
@@ -808,5 +1229,13 @@
   }
   .le-ops-main {
     padding: 0 !important;
+  }
+  .le-print-label {
+    border: 2px solid #0F172A;
+    padding: 16px;
+    max-width: 148mm;
+    margin: 0 auto;
+    background: #FFFFFF;
+    color: #0F172A;
   }
 }

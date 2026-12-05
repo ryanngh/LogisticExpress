@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='Nhiệm vụ giao nhận — UTE Express Driver',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/shipper/shipper.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div class="le-ship-stage">
+        <div th:replace="~{shipper/fragments/shell :: desktopHint}"></div>
+
+        <div class="le-ship-app"
+             id="shipper-tasks-root"
+             th:attr="data-initial-tab=${initialTab},
+                      data-initial-date=${initialDate},
+                      data-today-iso=${todayIso},
+                      data-initial-open=${initialOpenCode}">
+
+            <header th:replace="~{shipper/fragments/shell :: topbar(${vehiclePlate}, true)}"></header>
+
+            <main id="main-content" class="le-ship-main">
+                <!-- Open Handover Lock Alert (shown dynamically when hasOpenHandover == true) -->
+                <div id="open-handover-alert" class="le-ship-lock-banner" hidden>
+                    <i data-lucide="lock" style="width:17px;height:17px;flex-shrink:0;margin-top:1px;" aria-hidden="true"></i>
+                    <div class="flex-grow-1">
+                        <div class="fw-bold">Đang mở phiếu bàn giao COD cuối ca</div>
+                        <div>Hệ thống tạm khóa xác nhận giao đơn mới (F3) cho đến khi Thu ngân Bưu cục xác nhận thu tiền.</div>
+                        <a th:href="@{/shipper/cod}" class="fw-bold text-decoration-underline mt-1 d-inline-block" style="color:inherit;">
+                            Mở Ví COD &amp; Phiếu bàn giao →
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Shift Summary & Date Selector Card -->
+                <section class="le-ship-summary-card" aria-label="Tiến độ ca làm việc">
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                        <div class="d-flex align-items-center gap-2">
+                            <label for="task-date-input" class="visually-hidden">Ngày phân tuyến</label>
+                            <input id="task-date-input"
+                                   type="date"
+                                   class="form-control form-control-sm fw-semibold le-tabular"
+                                   style="font-size:13px;border-radius:8px;padding:4px 8px;width:auto;"
+                                   th:value="${initialDate}">
+                            <button type="button" id="btn-reset-today" class="le-ship-badge le-badge-danger border-0"
+                                    style="cursor:pointer;" hidden>
+                                Hôm nay
+                            </button>
+                        </div>
+                        <a th:href="@{/shipper/cod}" class="text-decoration-none d-inline-flex align-items-center gap-1"
+                           style="font-size:12px;font-weight:700;color:var(--le-primary-hover);">
+                            <i data-lucide="wallet" style="width:14px;height:14px;" aria-hidden="true"></i>
+                            <span class="le-tabular" id="summary-holding-cod">0 đ</span>
+                        </a>
+                    </div>
+
+                    <div class="d-flex align-items-center justify-content-between mb-1" style="font-size:12px;">
+                        <span class="fw-semibold" style="color:var(--le-ink-label);" id="summary-progress-text">Tiến độ giao: 0/0 điểm dừng</span>
+                        <span class="fw-bold le-tabular" style="color:var(--le-muted);" id="summary-route-km">0 km</span>
+                    </div>
+                    <div class="le-ship-progress-track" role="progressbar" aria-label="Tiến độ tuyến giao" aria-valuemin="0" aria-valuemax="100" id="summary-progress-bar-wrap">
+                        <div class="le-ship-progress-fill" id="summary-progress-fill" style="width:0%;"></div>
+                    </div>
+
+                    <div class="le-ship-stat-grid">
+                        <div class="le-ship-stat-box">
+                            <div class="le-ship-stat-num" style="color:var(--le-primary);" id="stat-pending-delivery">0</div>
+                            <div class="le-ship-stat-lbl">Chờ giao</div>
+                        </div>
+                        <div class="le-ship-stat-box">
+                            <div class="le-ship-stat-num" style="color:var(--le-success);" id="stat-done-delivery">0</div>
+                            <div class="le-ship-stat-lbl">Đã giao</div>
+                        </div>
+                        <div class="le-ship-stat-box">
+                            <div class="le-ship-stat-num" style="color:var(--le-info);" id="stat-pending-pickup">0</div>
+                            <div class="le-ship-stat-lbl">Cần lấy</div>
+                        </div>
+                        <div class="le-ship-stat-box">
+                            <div class="le-ship-stat-num" style="color:var(--le-warning);" id="stat-pending-return">0</div>
+                            <div class="le-ship-stat-lbl">Cần hoàn</div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Search & Quick Scan -->
+                <div class="le-ship-search-row">
+                    <div class="le-ship-search-wrap">
+                        <i data-lucide="search" class="le-ship-search-icon" style="width:17px;height:17px;" aria-hidden="true"></i>
+                        <label for="task-search-input" class="visually-hidden">Tìm mã vận đơn, tên, SĐT hoặc địa chỉ</label>
+                        <input id="task-search-input"
+                               type="search"
+                               class="le-ship-input has-left-icon"
+                               placeholder="Tìm mã đơn (4 số cuối), tên, phường..."
+                               autocomplete="off">
+                        <button type="button" id="btn-clear-search" class="le-ship-clear-btn" aria-label="Xóa tìm kiếm" hidden>
+                            <i data-lucide="x" style="width:16px;height:16px;" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                    <button type="button" class="le-ship-scan-btn" data-open-scanner>
+                        <i data-lucide="qr-code" style="width:17px;height:17px;" aria-hidden="true"></i>
+                        <span>Quét</span>
+                    </button>
+                </div>
+
+                <!-- 3 Primary Courier Tabs -->
+                <div class="le-ship-tabs" role="tablist" aria-label="Phân loại nhiệm vụ Shipper">
+                    <button type="button" role="tab" class="le-ship-tab is-active" data-task-tab="delivery" aria-selected="true">
+                        <span>Giao hàng</span>
+                        <span class="le-ship-tab-count" id="tab-count-delivery">0</span>
+                    </button>
+                    <button type="button" role="tab" class="le-ship-tab" data-task-tab="pickup" aria-selected="false">
+                        <span>Lấy hàng</span>
+                        <span class="le-ship-tab-count" id="tab-count-pickup">0</span>
+                    </button>
+                    <button type="button" role="tab" class="le-ship-tab" data-task-tab="return" aria-selected="false">
+                        <span>Hoàn Shop</span>
+                        <span class="le-ship-tab-count" id="tab-count-return">0</span>
+                    </button>
+                </div>
+
+                <!-- Sub-filter Pills -->
+                <div class="le-ship-chip-row" id="subfilter-bar" aria-label="Bộ lọc trạng thái xử lý">
+                    <button type="button" class="le-ship-chip is-active" data-status-filter="active">
+                        Cần xử lý (<span id="chip-count-active">0</span>)
+                    </button>
+                    <button type="button" class="le-ship-chip" data-status-filter="done">
+                        Đã xử lý (<span id="chip-count-done">0</span>)
+                    </button>
+                    <button type="button" class="le-ship-chip" data-status-filter="all">
+                        Tất cả (<span id="chip-count-all">0</span>)
+                    </button>
+                </div>
+
+                <!-- Loading Skeleton -->
+                <div id="tasks-loading" class="d-flex flex-column gap-3">
+                    <div class="le-ship-skeleton" style="height:156px;"></div>
+                    <div class="le-ship-skeleton" style="height:156px;"></div>
+                </div>
+
+                <!-- Dynamic Task Cards Container -->
+                <div id="tasks-list-container" class="d-flex flex-column gap-3" hidden></div>
+            </main>
+
+            <nav th:replace="~{shipper/fragments/shell :: bottomNav('tasks')}"></nav>
+        </div>
+    </div>
+
+    <!-- ================= SHEET 1: DELIVER + COD + e-POD (F3 & F4) ================= -->
+    <div id="sheet-deliver" class="le-ship-sheet-backdrop" hidden>
+        <div class="le-ship-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-deliver-title">
+            <div class="le-ship-sheet-handle"></div>
+            <div class="le-ship-sheet-header">
+                <div>
+                    <h2 id="sheet-deliver-title" class="fw-bold mb-0" style="font-size:16px;">Xác nhận giao thành công</h2>
+                    <div class="le-tabular fw-semibold" style="font-size:12px;color:var(--le-muted);" id="deliver-sheet-sub">—</div>
+                </div>
+                <button type="button" class="le-btn-icon" data-close-sheet="sheet-deliver" aria-label="Đóng">
+                    <i data-lucide="x" style="width:18px;height:18px;" aria-hidden="true"></i>
+                </button>
+            </div>
+
+            <div class="le-ship-sheet-body d-flex flex-column gap-3">
+                <!-- Cash Collection Box -->
+                <div id="deliver-cod-panel" class="le-ship-cod-box flex-column align-items-stretch">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <span class="fw-bold" style="font-size:12.5px;color:var(--le-ink-label);">Số tiền phải thu tại cửa:</span>
+                        <span class="le-ship-cod-amount" id="deliver-cod-amount">0 đ</span>
+                    </div>
+                    <div id="deliver-cod-breakdown" style="font-size:11.5px;color:var(--le-muted);"></div>
+                    <label id="deliver-cod-confirm-wrap" for="deliver-cod-checkbox"
+                           class="d-flex align-items-center gap-2 pt-2 mt-1 border-top"
+                           style="border-color:var(--le-rose-line) !important;cursor:pointer;font-size:13px;font-weight:600;color:var(--le-primary-hover);">
+                        <input id="deliver-cod-checkbox" type="checkbox" class="form-check-input m-0" style="width:20px;height:20px;">
+                        <span>Tôi xác nhận đã thu đủ tiền mặt từ người nhận</span>
+                    </label>
+                </div>
+
+                <!-- e-POD Photo Proof -->
+                <div>
+                    <div class="d-flex align-items-center justify-content-between mb-1">
+                        <span class="fw-bold" style="font-size:13px;">1. Ảnh chứng từ giao hàng (e-POD)</span>
+                        <span style="font-size:11px;color:var(--le-muted);">JPEG / PNG / WebP ≤ 5MB</span>
+                    </div>
+                    <div id="deliver-pod-preview-wrap" class="mb-2" hidden>
+                        <img id="deliver-pod-preview" class="le-ship-pod-preview" alt="Ảnh chứng từ giao hàng e-POD" src="">
+                        <div class="d-flex justify-content-between align-items-center mt-1">
+                            <span style="font-size:11.5px;color:var(--le-success);font-weight:600;" id="deliver-pod-status">Đã sẵn sàng tải lên</span>
+                            <button type="button" id="btn-remove-pod-photo" class="btn btn-link btn-sm p-0 text-danger text-decoration-none">
+                                Chụp lại / Xóa ảnh
+                            </button>
+                        </div>
+                    </div>
+                    <label for="deliver-pod-file" class="le-ship-btn le-ship-btn-outline w-100 mb-0">
+                        <i data-lucide="camera" style="width:17px;height:17px;" aria-hidden="true"></i>
+                        <span id="deliver-pod-btn-label">Chụp ảnh kiện hàng / người nhận</span>
+                    </label>
+                    <input id="deliver-pod-file" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" class="d-none">
+                </div>
+
+                <!-- e-POD Touch Signature Canvas -->
+                <div>
+                    <div class="d-flex align-items-center justify-content-between mb-1">
+                        <span class="fw-bold" style="font-size:13px;">2. Chữ ký người nhận trên màn hình</span>
+                        <button type="button" id="btn-clear-signature" class="btn btn-link btn-sm p-0 text-decoration-none"
+                                style="font-size:12px;color:var(--le-primary);">
+                            Xóa ký lại
+                        </button>
+                    </div>
+                    <div class="le-ship-sig-pad-wrap">
+                        <canvas id="deliver-sig-canvas" class="le-ship-sig-canvas" width="400" height="132"
+                                aria-label="Khung ký tên người nhận"></canvas>
+                    </div>
+                    <div style="font-size:11px;color:var(--le-muted);margin-top:3px;">
+                        Khách ký trực tiếp bằng ngón tay (tùy chọn bổ sung cùng ảnh e-POD).
+                    </div>
+                </div>
+
+                <!-- Quick Delivery Note Chips -->
+                <div>
+                    <label for="deliver-note-input" class="fw-bold mb-1 d-block" style="font-size:13px;">3. Ghi chú giao hàng</label>
+                    <div class="le-ship-chip-row mb-2">
+                        <button type="button" class="le-ship-chip" data-quick-note="Giao tận tay chính chủ">Chính chủ nhận</button>
+                        <button type="button" class="le-ship-chip" data-quick-note="Gửi lễ tân / bảo vệ theo yêu cầu khách">Gửi lễ tân/bảo vệ</button>
+                        <button type="button" class="le-ship-chip" data-quick-note="Người thân nhận thay tại địa chỉ">Người nhà nhận thay</button>
+                    </div>
+                    <input id="deliver-note-input" type="text" class="le-ship-input" placeholder="Ghi chú thêm (nếu có)...">
+                </div>
+            </div>
+
+            <div class="le-ship-sheet-footer">
+                <button type="button" class="le-ship-btn le-ship-btn-outline" data-close-sheet="sheet-deliver">Hủy</button>
+                <button type="button" id="btn-submit-deliver" class="le-ship-btn le-ship-btn-success flex-grow-1">
+                    <i data-lucide="check-circle-2" style="width:18px;height:18px;" aria-hidden="true"></i>
+                    <span>Hoàn tất giao hàng</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= SHEET 2: FAIL OR REFUSE (F5 & F8) ================= -->
+    <div id="sheet-exception" class="le-ship-sheet-backdrop" hidden>
+        <div class="le-ship-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-exception-title">
+            <div class="le-ship-sheet-handle"></div>
+            <div class="le-ship-sheet-header">
+                <div>
+                    <h2 id="sheet-exception-title" class="fw-bold mb-0" style="font-size:16px;">Báo giao không thành công</h2>
+                    <div class="le-tabular fw-semibold" style="font-size:12px;color:var(--le-muted);" id="exception-sheet-sub">—</div>
+                </div>
+                <button type="button" class="le-btn-icon" data-close-sheet="sheet-exception" aria-label="Đóng">
+                    <i data-lucide="x" style="width:18px;height:18px;" aria-hidden="true"></i>
+                </button>
+            </div>
+
+            <div class="le-ship-sheet-body d-flex flex-column gap-3">
+                <div class="le-ship-tabs" style="grid-template-columns:1fr 1fr;" role="tablist">
+                    <button type="button" class="le-ship-tab is-active" data-exc-mode="fail">
+                        Giao thất bại (F5)
+                    </button>
+                    <button type="button" class="le-ship-tab" data-exc-mode="refuse">
+                        Khách từ chối (F8)
+                    </button>
+                </div>
+
+                <div id="exception-rule-banner" class="le-ship-lock-banner" style="font-size:12px;"></div>
+
+                <div>
+                    <div class="fw-bold mb-2" style="font-size:13px;">Chọn lý do chuẩn:</div>
+                    <div id="exception-reason-list" class="le-ship-reason-list"></div>
+                </div>
+
+                <div>
+                    <label for="exception-note-input" class="fw-bold mb-1 d-block" style="font-size:13px;">Chi tiết thực tế tại điểm giao</label>
+                    <textarea id="exception-note-input" rows="2" class="le-ship-textarea"
+                              placeholder="VD: Đã gọi 3 cuộc lúc 09:15 không nghe máy..."></textarea>
+                </div>
+            </div>
+
+            <div class="le-ship-sheet-footer">
+                <button type="button" class="le-ship-btn le-ship-btn-outline" data-close-sheet="sheet-exception">Quay lại</button>
+                <button type="button" id="btn-submit-exception" class="le-ship-btn le-ship-btn-primary flex-grow-1">
+                    <i data-lucide="alert-triangle" style="width:17px;height:17px;" aria-hidden="true"></i>
+                    <span id="btn-submit-exception-label">Xác nhận báo thất bại</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= SHEET 3: PICKUP ACTION (D2) ================= -->
+    <div id="sheet-pickup" class="le-ship-sheet-backdrop" hidden>
+        <div class="le-ship-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-pickup-title">
+            <div class="le-ship-sheet-handle"></div>
+            <div class="le-ship-sheet-header">
+                <div>
+                    <h2 id="sheet-pickup-title" class="fw-bold mb-0" style="font-size:16px;">Xác nhận lấy hàng từ Shop</h2>
+                    <div class="le-tabular fw-semibold" style="font-size:12px;color:var(--le-muted);" id="pickup-sheet-sub">—</div>
+                </div>
+                <button type="button" class="le-btn-icon" data-close-sheet="sheet-pickup" aria-label="Đóng">
+                    <i data-lucide="x" style="width:18px;height:18px;" aria-hidden="true"></i>
+                </button>
+            </div>
+
+            <div class="le-ship-sheet-body d-flex flex-column gap-3">
+                <div class="le-ship-tabs" style="grid-template-columns:1fr 1fr;">
+                    <button type="button" class="le-ship-tab is-active" data-pickup-mode="success">Đã nhận kiện hàng</button>
+                    <button type="button" class="le-ship-tab" data-pickup-mode="fail">Lấy thất bại</button>
+                </div>
+
+                <div id="pickup-fail-reasons-wrap" hidden>
+                    <div id="pickup-attempt-warning" class="le-ship-lock-banner mb-2" style="font-size:12px;"></div>
+                    <label for="pickup-reason-select" class="fw-bold mb-1 d-block" style="font-size:13px;">Lý do chưa lấy được hàng</label>
+                    <select id="pickup-reason-select" class="le-ship-select">
+                        <option value="RECEIVER_ABSENT">Shop đóng cửa / Chưa có người giao</option>
+                        <option value="CUSTOMER_UNREACHABLE">Không liên lạc được với Shop</option>
+                        <option value="INCOMPLETE_ORDER">Shop chưa đóng gói xong hàng</option>
+                        <option value="DAMAGED_PACKAGE">Kiện hàng không đạt quy cách đóng gói</option>
+                        <option value="WRONG_ADDRESS">Sai địa chỉ lấy hàng</option>
+                        <option value="OTHER">Lý do khác</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="pickup-note-input" class="fw-bold mb-1 d-block" style="font-size:13px;">Ghi chú lấy hàng</label>
+                    <input id="pickup-note-input" type="text" class="le-ship-input" placeholder="VD: Đã kiểm tra ngoại quan nguyên vẹn...">
+                </div>
+            </div>
+
+            <div class="le-ship-sheet-footer">
+                <button type="button" class="le-ship-btn le-ship-btn-outline" data-close-sheet="sheet-pickup">Đóng</button>
+                <button type="button" id="btn-submit-pickup" class="le-ship-btn le-ship-btn-success flex-grow-1">
+                    <i data-lucide="package-check" style="width:18px;height:18px;" aria-hidden="true"></i>
+                    <span id="btn-submit-pickup-label">Xác nhận đã lấy hàng</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= SHEET 4: RETURN COMPLETE (F7) & POD VIEWER ================= -->
+    <div id="sheet-return" class="le-ship-sheet-backdrop" hidden>
+        <div class="le-ship-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-return-title">
+            <div class="le-ship-sheet-handle"></div>
+            <div class="le-ship-sheet-header">
+                <div>
+                    <h2 id="sheet-return-title" class="fw-bold mb-0" style="font-size:16px;">Xác nhận hoàn trả về Shop</h2>
+                    <div class="le-tabular fw-semibold" style="font-size:12px;color:var(--le-muted);" id="return-sheet-sub">—</div>
+                </div>
+                <button type="button" class="le-btn-icon" data-close-sheet="sheet-return" aria-label="Đóng">
+                    <i data-lucide="x" style="width:18px;height:18px;" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div class="le-ship-sheet-body d-flex flex-column gap-3">
+                <div class="p-3 rounded-3" style="background:var(--le-surface-subtle);font-size:13px;">
+                    <div class="fw-bold mb-1" id="return-shop-line">—</div>
+                    <div style="color:var(--le-ink-body);" id="return-addr-line">—</div>
+                </div>
+                <div>
+                    <label for="return-note-input" class="fw-bold mb-1 d-block" style="font-size:13px;">Ghi chú bàn giao hoàn</label>
+                    <input id="return-note-input" type="text" class="le-ship-input" placeholder="VD: Chủ shop đã kiểm hàng và ký nhận hoàn...">
+                </div>
+            </div>
+            <div class="le-ship-sheet-footer">
+                <button type="button" class="le-ship-btn le-ship-btn-outline" data-close-sheet="sheet-return">Hủy</button>
+                <button type="button" id="btn-submit-return" class="le-ship-btn le-ship-btn-primary flex-grow-1">
+                    <i data-lucide="corner-up-left" style="width:18px;height:18px;" aria-hidden="true"></i>
+                    <span>Xác nhận đã trả Shop</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="sheet-pod-view" class="le-ship-sheet-backdrop" hidden>
+        <div class="le-ship-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-pod-view-title">
+            <div class="le-ship-sheet-handle"></div>
+            <div class="le-ship-sheet-header">
+                <h2 id="sheet-pod-view-title" class="fw-bold mb-0" style="font-size:16px;">Chứng từ giao hàng e-POD</h2>
+                <button type="button" class="le-btn-icon" data-close-sheet="sheet-pod-view" aria-label="Đóng">
+                    <i data-lucide="x" style="width:18px;height:18px;" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div class="le-ship-sheet-body d-flex flex-column gap-3" id="pod-viewer-body"></div>
+        </div>
+    </div>
+
+    <th:block th:replace="~{shipper/fragments/shell :: scannerSheet}"></th:block>
+    <th:block th:replace="~{shipper/fragments/shell :: toastBanner}"></th:block>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script th:src="@{/js/shipper/shipper-common.js}"></script>
+    <script th:src="@{/js/shipper/tasks.js}"></script>
+</th:block>
+</html>

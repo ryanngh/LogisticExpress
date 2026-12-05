@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='Bản đồ lộ trình — UTE Express Driver',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+    <link rel="stylesheet" th:href="@{/css/shipper/shipper.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div class="le-ship-stage">
+        <div th:replace="~{shipper/fragments/shell :: desktopHint}"></div>
+
+        <div class="le-ship-app"
+             id="shipper-map-root"
+             th:attr="data-initial-date=${initialDate},
+                      data-focus-code=${focusTrackingCode}">
+
+            <header th:replace="~{shipper/fragments/shell :: topbar(${vehiclePlate}, false)}"></header>
+
+            <main id="main-content" class="le-ship-main is-map-screen">
+                <div class="position-relative">
+                    <div id="shipper-leaflet-map" class="le-ship-map-canvas" role="region" aria-label="Bản đồ lộ trình giao hàng VRPTW"></div>
+
+                    <!-- Floating Map Controls -->
+                    <div class="position-absolute d-flex flex-column gap-2" style="right:12px;bottom:24px;z-index:20;">
+                        <button type="button" id="btn-map-my-gps"
+                                class="le-ship-btn le-ship-btn-outline le-ship-btn-icon-sq shadow-sm"
+                                aria-label="Định vị vị trí hiện tại">
+                            <i data-lucide="locate-fixed" style="width:18px;height:18px;color:var(--le-primary);" aria-hidden="true"></i>
+                        </button>
+                        <button type="button" id="btn-map-fit-all"
+                                class="le-ship-btn le-ship-btn-outline le-ship-btn-icon-sq shadow-sm"
+                                aria-label="Thu phóng toàn tuyến">
+                            <i data-lucide="maximize-2" style="width:17px;height:17px;" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Route Sequence Sheet -->
+                <section class="le-ship-map-drawer" aria-label="Danh sách điểm dừng trên lộ trình">
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                        <div>
+                            <h1 class="fw-bold mb-0" style="font-size:15px;">Thứ tự điểm dừng VRPTW</h1>
+                            <div style="font-size:11.5px;color:var(--le-muted);" id="map-route-meta">Đang tải tuyến...</div>
+                        </div>
+                        <label for="map-date-input" class="visually-hidden">Chọn ngày xem lộ trình</label>
+                        <input id="map-date-input" type="date"
+                               class="form-control form-control-sm fw-semibold le-tabular"
+                               style="width:auto;font-size:12.5px;border-radius:8px;"
+                               th:value="${initialDate}">
+                    </div>
+
+                    <div id="map-stops-list" class="d-flex flex-column gap-2 mt-2"></div>
+                </section>
+            </main>
+
+            <nav th:replace="~{shipper/fragments/shell :: bottomNav('map')}"></nav>
+        </div>
+    </div>
+
+    <th:block th:replace="~{shipper/fragments/shell :: toastBanner}"></th:block>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <script th:src="@{/js/shipper/shipper-common.js}"></script>
+    <script th:src="@{/js/shipper/map.js}"></script>
+</th:block>
+</html>

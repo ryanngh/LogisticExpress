@@ -2,30 +2,61 @@
     'use strict';
 
     const LEVEL_META = {
-        REGIONAL_HUB: { label: 'Hub Vùng', short: 'REGIONAL', cls: 'le-badge-info' },
-        LOCAL_POST_OFFICE: { label: 'Bưu cục địa phương', short: 'LOCAL', cls: 'le-badge-teal' }
+        REGIONAL_HUB: { label: 'Hub vùng', short: 'Cấp vùng', cls: 'le-badge-info' },
+        LOCAL_POST_OFFICE: { label: 'Bưu cục địa phương', short: 'Cấp cơ sở', cls: 'le-badge-teal' }
     };
 
     let allHubs = [];
     let hubById = new Map();
     let allProvinces = [];
+    let provincesLoadError = null;
     let wardsCacheByProvince = new Map();
+    let wardMetaByCode = new Map();
     let isAdmin = false;
 
     let selectedDrawerHubId = null;
     let currentCoverageWards = [];
+    let coverageLoadError = null;
     let awSelectedWardCodes = new Set();
     let awCurrentProvinceWards = [];
 
+    let hubCurrentPage = 0;
+    let hubPageSize = 20;
+    let covCurrentPage = 0;
+    let covPageSize = 20;
+    let hierarchyCollapsedIds = new Set();
+    let activeKpiFilter = 'ALL';
+
     let hubFormModalInstance = null;
     let assignWardsModalInstance = null;
+    let quickAssignWardModalInstance = null;
     let deleteHubModalInstance = null;
     let detailDrawerInstance = null;
+    let tooltipInstances = [];
+
+    let networkMap = null;
+    let networkLayerGroup = null;
+    let hubsLoadFailed = false;
+    let toastTimer = null;
 
     function refreshIcons() {
         if (global.lucide && typeof global.lucide.createIcons === 'function') {
             global.lucide.createIcons();
         }
+    }
+
+    function initTooltips() {
+        tooltipInstances.forEach(function (t) {
+            try { t.dispose(); } catch (_) { /* ignore */ }
+        });
+        tooltipInstances = [];
+        if (!global.bootstrap || !global.bootstrap.Tooltip) return;
+        document.querySelectorAll('[data-hub-tooltip]').forEach(function (el) {
+            tooltipInstances.push(new global.bootstrap.Tooltip(el, {
+                trigger: 'hover focus',
+                placement: 'top'
+            }));
+        });
     }
 
     function showPageAlert(type, message) {
@@ -34,6 +65,13 @@
         el.className = 'alert alert-' + type + ' alert-dismissible fade show mb-4';
         el.innerHTML = global.opsCommon.escapeHtml(message) +
             '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>';
+    }
+
+    function hidePageAlert() {
+        const el = document.getElementById('hubs-alert');
+        if (!el) return;
+        el.className = 'alert d-none mb-4';
+        el.innerHTML = '';
     }
 
     function setBoxError(id, msg) {
@@ -66,6 +104,120 @@
         return Number(lat).toFixed(4) + ', ' + Number(lng).toFixed(4);
     }
 
+    function haversineKm(lat1, lng1, lat2, lng2) {
+        if (lat1 == null || lng1 == null || lat2 == null || lng2 == null) return null;
+        const toRad = function (deg) { return (Number(deg) * Math.PI) / 180; };
+        const dLat = toRad(lat2 - lat1);
+        const dLng = toRad(lng2 - lng1);
+        const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+            Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        return 6371 * c;
+    }
+
+    function formatWardDisplay(code) {
+        const meta = wardMetaByCode.get(code);
+        return meta ? (meta.name + ' (' + code + ')') : code;
+    }
+
+    function renderEmptyBox(iconName, title, desc, actionHtml) {
+        return '<div class="le-empty-state">' +
+            '<div class="le-empty-state-icon">' +
+                '<i data-lucide="' + global.opsCommon.escapeHtml(iconName) + '" style="width:18px;height:18px;" aria-hidden="true"></i>' +
+            '</div>' +
+            '<div class="le-empty-state-title">' + global.opsCommon.escapeHtml(title) + '</div>' +
+            '<div class="le-empty-state-desc">' + global.opsCommon.escapeHtml(desc) + '</div>' +
+            (actionHtml ? '<div class="mt-3">' + actionHtml + '</div>' : '') +
+        '</div>';
+    }
+
+    function showToast(message, variant) {
+        const toast = document.getElementById('hubs-toast');
+        const textEl = document.getElementById('hubs-toast-text');
+        const iconWrap = document.getElementById('hubs-toast-icon-wrap');
+        if (!toast || !textEl) return;
+
+        textEl.textContent = message;
+        if (iconWrap) {
+            const isErr = variant === 'error';
+            const iconName = isErr ? 'alert-circle' : 'check-circle-2';
+            const iconColor = isErr ? '#FECACA' : '#BBF7D0';
+            iconWrap.innerHTML = '<i data-lucide="' + iconName + '" style="width:16px;height:16px;color:' + iconColor + ';" aria-hidden="true"></i>';
+            refreshIcons();
+        }
+        toast.hidden = false;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+            toast.hidden = true;
+        }, 2800);
+    }
+
+    async function copyHubCode(code, btnEl) {
+        if (!code) return;
+        let copied = false;
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(code);
+                copied = true;
+            }
+        } catch (_) { /* fallback below */ }
+
+        if (!copied) {
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = code;
+                ta.setAttribute('readonly', '');
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                copied = document.execCommand('copy');
+                ta.remove();
+            } catch (_) { /* ignore */ }
+        }
+
+        if (btnEl) {
+            btnEl.classList.add('is-copied');
+            btnEl.innerHTML = '<i data-lucide="check" style="width:13px;height:13px;" aria-hidden="true"></i>';
+            refreshIcons();
+            setTimeout(function () {
+                btnEl.classList.remove('is-copied');
+                btnEl.innerHTML = '<i data-lucide="copy" style="width:13px;height:13px;" aria-hidden="true"></i>';
+                refreshIcons();
+            }, 1400);
+        }
+        if (copied) {
+            showToast('Đã sao chép mã Hub ' + code + '.');
+        } else {
+            showToast('Không thể sao chép mã Hub vào bộ nhớ tạm.', 'error');
+        }
+    }
+
+    function switchTab(targetId) {
+        const buttons = document.querySelectorAll('[data-hub-tab]');
+        buttons.forEach(function (b) {
+            const active = b.getAttribute('data-hub-tab') === targetId;
+            b.classList.toggle('is-active', active);
+            b.setAttribute('aria-selected', String(active));
+            const panel = document.getElementById(b.getAttribute('data-hub-tab'));
+            if (panel) panel.classList.toggle('d-none', !active);
+        });
+
+        if (targetId === 'panel-coverage') {
+            fetchProvincesIfNeeded();
+        } else if (targetId === 'panel-map') {
+            renderNetworkMap();
+        }
+    }
+
+    function syncKpiCardActiveState() {
+        document.querySelectorAll('[data-kpi-filter]').forEach(function (btn) {
+            const key = btn.getAttribute('data-kpi-filter');
+            btn.classList.toggle('is-active', key === activeKpiFilter);
+        });
+    }
+
     function updateStats() {
         const c = global.opsCommon;
         const total = allHubs.length;
@@ -73,10 +225,16 @@
         let local = 0;
         let totalWards = 0;
         let hubsWithoutWards = 0;
+        let orphanLocals = 0;
 
         allHubs.forEach(function (h) {
             if (h.level === 'REGIONAL_HUB') regional++;
-            else if (h.level === 'LOCAL_POST_OFFICE') local++;
+            else if (h.level === 'LOCAL_POST_OFFICE') {
+                local++;
+                if (!h.parentHubId || !hubById.has(h.parentHubId)) {
+                    orphanLocals++;
+                }
+            }
             const wc = Array.isArray(h.assignedWardCodes) ? h.assignedWardCodes.length : 0;
             totalWards += wc;
             if (wc === 0) hubsWithoutWards++;
@@ -88,19 +246,29 @@
         };
 
         setText('stat-total-hubs', c.formatNumber(total));
-        setText('stat-hub-breakdown', regional + ' Hub Vùng · ' + local + ' Bưu cục');
+        setText('stat-hub-breakdown', regional + ' Hub vùng · ' + local + ' Bưu cục');
         setText('stat-regional-hubs', c.formatNumber(regional));
         setText('stat-local-hubs', c.formatNumber(local));
         setText('stat-assigned-wards', c.formatNumber(totalWards));
         setText('tab-hub-count', c.formatNumber(total));
 
+        const orphanBadge = document.getElementById('tab-orphan-badge');
+        if (orphanBadge) {
+            if (orphanLocals > 0) {
+                orphanBadge.textContent = String(orphanLocals);
+                orphanBadge.classList.remove('d-none');
+            } else {
+                orphanBadge.classList.add('d-none');
+            }
+        }
+
         const hintEl = document.getElementById('stat-unassigned-hubs-hint');
         const badgeEl = document.getElementById('stat-coverage-badge');
         if (hintEl && badgeEl) {
             if (hubsWithoutWards > 0) {
-                hintEl.textContent = hubsWithoutWards + ' Hub chưa gán Phường/Xã nào';
+                hintEl.textContent = hubsWithoutWards + ' Hub chưa gán Phường/Xã (nhấp để lọc)';
                 badgeEl.className = 'le-badge le-badge-warning';
-                badgeEl.textContent = 'Cần bổ sung';
+                badgeEl.textContent = 'Cần phân vùng';
             } else if (total > 0) {
                 hintEl.textContent = 'Tất cả Hub đều đã có vùng phụ trách';
                 badgeEl.className = 'le-badge le-badge-success';
@@ -130,13 +298,13 @@
     function populateFormParentSelect(editingHubId) {
         const esc = global.opsCommon.escapeHtml;
         const select = document.getElementById('hf-parent-id');
+        const hintEl = document.getElementById('hf-parent-hint');
         if (!select) return;
         const level = document.getElementById('hf-level')?.value || 'REGIONAL_HUB';
         const currentVal = select.value;
 
         const candidates = allHubs.filter(function (h) {
             if (editingHubId && h.id === editingHubId) return false;
-            if (level === 'LOCAL_POST_OFFICE') return h.level === 'REGIONAL_HUB';
             return h.level === 'REGIONAL_HUB';
         });
 
@@ -148,30 +316,98 @@
         if (currentVal && candidates.some(function (c) { return c.id === currentVal; })) {
             select.value = currentVal;
         }
+
+        if (hintEl) {
+            const hasChildren = editingHubId
+                ? allHubs.some(function (h) { return h.parentHubId === editingHubId; })
+                : false;
+            if (level === 'LOCAL_POST_OFFICE' && hasChildren) {
+                hintEl.className = 'form-text text-danger fw-semibold';
+                hintEl.textContent = 'Cảnh báo: Hub này đang có bưu cục con trực thuộc. Cần chuyển bưu cục con trước khi đổi cấp.';
+            } else if (level === 'LOCAL_POST_OFFICE') {
+                hintEl.className = 'form-text';
+                hintEl.textContent = 'Bưu cục địa phương nên trực thuộc một Hub vùng.';
+            } else {
+                hintEl.className = 'form-text';
+                hintEl.textContent = 'Hub vùng có thể đứng độc lập hoặc trực thuộc một Hub vùng tổng.';
+            }
+        }
     }
 
     function getFilteredHubs() {
         const q = (document.getElementById('filter-hub-search')?.value || '').trim().toLowerCase();
         const level = document.getElementById('filter-hub-level')?.value || '';
         const parentVal = document.getElementById('filter-hub-parent')?.value || '';
+        const wardState = document.getElementById('filter-hub-ward-state')?.value || '';
 
         return allHubs.filter(function (h) {
             if (level && h.level !== level) return false;
             if (parentVal === '__ROOT__' && h.parentHubId) return false;
             if (parentVal && parentVal !== '__ROOT__' && h.parentHubId !== parentVal) return false;
+
+            const wc = Array.isArray(h.assignedWardCodes) ? h.assignedWardCodes.length : 0;
+            if (wardState === 'ASSIGNED' && wc === 0) return false;
+            if (wardState === 'UNASSIGNED' && wc > 0) return false;
+
             if (q) {
                 const parent = h.parentHubId ? hubById.get(h.parentHubId) : null;
+                const wardTexts = Array.isArray(h.assignedWardCodes)
+                    ? h.assignedWardCodes.map(function (c) { return formatWardDisplay(c); }).join(' ')
+                    : '';
                 const haystack = [
                     h.code,
                     h.name,
                     parent ? parent.name : '',
                     parent ? parent.code : '',
-                    Array.isArray(h.assignedWardCodes) ? h.assignedWardCodes.join(' ') : ''
+                    wardTexts
                 ].join(' ').toLowerCase();
                 if (!haystack.includes(q)) return false;
             }
             return true;
         });
+    }
+
+    function renderPaginationControls(infoId, ulId, currentPage, size, totalItems, itemLabel) {
+        const infoEl = document.getElementById(infoId);
+        const ul = document.getElementById(ulId);
+        if (!infoEl || !ul) return;
+
+        if (totalItems === 0) {
+            infoEl.textContent = 'Hiển thị 0 ' + itemLabel;
+            ul.innerHTML = '';
+            return;
+        }
+
+        const totalPages = Math.max(1, Math.ceil(totalItems / size));
+        const safePage = Math.min(Math.max(0, currentPage), totalPages - 1);
+        const start = safePage * size + 1;
+        const end = Math.min(totalItems, start + size - 1);
+        infoEl.textContent = 'Đang xem ' + start + '–' + end + ' trên tổng ' + global.opsCommon.formatNumber(totalItems) + ' ' + itemLabel;
+
+        if (totalPages <= 1) {
+            ul.innerHTML = '';
+            return;
+        }
+
+        const maxButtons = 5;
+        let from = Math.max(0, safePage - 2);
+        let to = Math.min(totalPages - 1, from + maxButtons - 1);
+        if (to - from < maxButtons - 1) {
+            from = Math.max(0, to - maxButtons + 1);
+        }
+
+        let html = '<li class="page-item' + (safePage <= 0 ? ' disabled' : '') + '">' +
+            '<button type="button" class="page-link" data-page="' + (safePage - 1) + '" aria-label="Trang trước">&laquo;</button></li>';
+
+        for (let p = from; p <= to; p++) {
+            html += '<li class="page-item' + (p === safePage ? ' active' : '') + '">' +
+                '<button type="button" class="page-link" data-page="' + p + '">' + (p + 1) + '</button></li>';
+        }
+
+        html += '<li class="page-item' + (safePage >= totalPages - 1 ? ' disabled' : '') + '">' +
+            '<button type="button" class="page-link" data-page="' + (safePage + 1) + '" aria-label="Trang sau">&raquo;</button></li>';
+
+        ul.innerHTML = html;
     }
 
     function renderDirectoryTable() {
@@ -180,42 +416,79 @@
         if (!tbody) return;
 
         const esc = global.opsCommon.escapeHtml;
-        const rows = getFilteredHubs();
+
+        if (hubsLoadFailed) {
+            if (countLabel) countLabel.textContent = 'Không thể tải danh sách Hub';
+            tbody.innerHTML =
+                '<tr><td colspan="6" class="p-4">' +
+                    renderEmptyBox(
+                        'alert-triangle',
+                        'Không thể tải danh sách điểm Hub',
+                        'Đã xảy ra sự cố kết nối máy chủ. Vui lòng thử tải lại dữ liệu.',
+                        '<button type="button" class="le-btn le-btn-primary" data-action="retry-hubs">Thử lại</button>'
+                    ) +
+                '</td></tr>';
+            renderPaginationControls('hubs-pagination-info', 'hubs-pagination', 0, hubPageSize, 0, 'điểm Hub');
+            refreshIcons();
+            return;
+        }
+
+        const filtered = getFilteredHubs();
+        const totalPages = Math.max(1, Math.ceil(filtered.length / hubPageSize));
+        if (hubCurrentPage >= totalPages) hubCurrentPage = Math.max(0, totalPages - 1);
 
         if (countLabel) {
-            countLabel.textContent = 'Hiển thị ' + rows.length + ' / ' + allHubs.length + ' điểm Hub';
+            countLabel.textContent = 'Hiển thị ' + filtered.length + ' / ' + allHubs.length + ' điểm Hub';
         }
 
         if (allHubs.length === 0) {
             tbody.innerHTML =
-                '<tr><td colspan="6" class="text-center py-5">' +
-                '<div class="fw-semibold mb-1">Chưa có điểm Hub nào trong hệ thống</div>' +
-                '<div class="small text-muted mb-3">Khởi tạo Hub Vùng đầu tiên để thiết lập mạng lưới giao nhận và phân vùng Phường/Xã.</div>' +
-                (isAdmin ? '<button type="button" class="le-btn le-btn-primary" data-action="empty-create-hub">+ Tạo Hub đầu tiên</button>' : '') +
+                '<tr><td colspan="6" class="p-4">' +
+                    renderEmptyBox(
+                        'warehouse',
+                        'Chưa có điểm Hub nào trong hệ thống',
+                        'Khởi tạo Hub vùng đầu tiên để thiết lập mạng lưới giao nhận và phân vùng Phường/Xã.',
+                        isAdmin ? '<button type="button" class="le-btn le-btn-primary" data-action="empty-create-hub">+ Tạo Hub đầu tiên</button>' : ''
+                    ) +
                 '</td></tr>';
+            renderPaginationControls('hubs-pagination-info', 'hubs-pagination', 0, hubPageSize, 0, 'điểm Hub');
+            refreshIcons();
             return;
         }
 
-        if (rows.length === 0) {
+        if (filtered.length === 0) {
             tbody.innerHTML =
-                '<tr><td colspan="6" class="text-center py-5 text-muted">' +
-                'Không tìm thấy Hub nào khớp với bộ lọc hiện tại.' +
+                '<tr><td colspan="6" class="p-4">' +
+                    renderEmptyBox(
+                        'search-x',
+                        'Không tìm thấy Hub phù hợp',
+                        'Thử thay đổi từ khóa tìm kiếm hoặc đặt lại bộ lọc để xem toàn bộ mạng lưới Hub.',
+                        '<button type="button" class="le-btn le-btn-tertiary" data-action="reset-hub-filters">Đặt lại bộ lọc</button>'
+                    ) +
                 '</td></tr>';
+            renderPaginationControls('hubs-pagination-info', 'hubs-pagination', 0, hubPageSize, 0, 'điểm Hub');
+            refreshIcons();
             return;
         }
 
-        tbody.innerHTML = rows.map(function (h) {
+        const startIdx = hubCurrentPage * hubPageSize;
+        const pageRows = filtered.slice(startIdx, startIdx + hubPageSize);
+
+        tbody.innerHTML = pageRows.map(function (h) {
             const parent = h.parentHubId ? hubById.get(h.parentHubId) : null;
             const wardCodes = Array.isArray(h.assignedWardCodes) ? h.assignedWardCodes : [];
             const selectedCls = selectedDrawerHubId === h.id ? ' le-row-selected' : '';
+            const isOrphanLocal = h.level === 'LOCAL_POST_OFFICE' && (!h.parentHubId || !parent);
 
-            let wardsHtml = '<span class="le-badge le-badge-warning">Chưa gán</span>';
+            let wardsHtml = '<span class="le-badge le-badge-warning">Chưa phân vùng</span>';
             if (wardCodes.length > 0) {
-                const preview = wardCodes.slice(0, 3).map(function (c) {
-                    return '<span class="badge text-bg-light border font-monospace" style="font-size:11px;">' + esc(c) + '</span>';
+                const preview = wardCodes.slice(0, 2).map(function (c) {
+                    const meta = wardMetaByCode.get(c);
+                    const label = meta ? meta.name : c;
+                    return '<span class="badge text-bg-light border" style="font-size:11px;" title="' + esc(c) + '">' + esc(label) + '</span>';
                 }).join(' ');
-                const extra = wardCodes.length > 3
-                    ? ' <span class="small text-muted fw-semibold">+' + (wardCodes.length - 3) + '</span>'
+                const extra = wardCodes.length > 2
+                    ? ' <span class="small text-muted fw-semibold">+' + (wardCodes.length - 2) + '</span>'
                     : '';
                 wardsHtml = '<div class="d-flex flex-wrap align-items-center gap-1">' +
                     '<span class="le-badge le-badge-success le-tabular">' + wardCodes.length + ' phường</span>' +
@@ -226,23 +499,38 @@
             const parentHtml = parent
                 ? '<div class="fw-semibold small">' + esc(parent.name) + '</div>' +
                   '<div class="small text-muted font-monospace">' + esc(parent.code) + '</div>'
-                : '<span class="text-muted small">Cấp gốc</span>';
+                : (isOrphanLocal
+                    ? '<span class="le-badge le-badge-warning">Chưa gắn Hub vùng</span>'
+                    : '<span class="text-muted small">Cấp gốc</span>');
 
-            const adminActions = isAdmin
-                ? '<button type="button" class="le-btn-icon" data-action="wards" data-id="' + esc(h.id) + '" title="Phân vùng Phường/Xã" aria-label="Phân vùng Phường/Xã">' +
-                      '<i data-lucide="map-pinned" style="width:15px;height:15px;" aria-hidden="true"></i>' +
-                  '</button>' +
-                  '<button type="button" class="le-btn-icon" data-action="edit" data-id="' + esc(h.id) + '" title="Chỉnh sửa Hub" aria-label="Chỉnh sửa Hub">' +
-                      '<i data-lucide="pencil" style="width:15px;height:15px;" aria-hidden="true"></i>' +
-                  '</button>' +
-                  '<button type="button" class="le-btn-icon text-danger" data-action="delete" data-id="' + esc(h.id) + '" title="Xóa Hub" aria-label="Xóa Hub">' +
-                      '<i data-lucide="trash-2" style="width:15px;height:15px;" aria-hidden="true"></i>' +
-                  '</button>'
-                : '';
+            const actionMenuItems = [
+                '<li><button type="button" class="dropdown-item" data-action="detail" data-id="' + esc(h.id) + '">' +
+                    '<i data-lucide="panel-right-open" style="width:14px;height:14px;" aria-hidden="true"></i> Xem chi tiết</button></li>',
+                '<li><button type="button" class="dropdown-item" data-action="copy-code" data-code="' + esc(h.code) + '">' +
+                    '<i data-lucide="copy" style="width:14px;height:14px;" aria-hidden="true"></i> Sao chép mã Hub</button></li>'
+            ];
+
+            if (isAdmin) {
+                actionMenuItems.push(
+                    '<li><button type="button" class="dropdown-item" data-action="wards" data-id="' + esc(h.id) + '">' +
+                        '<i data-lucide="map-pinned" style="width:14px;height:14px;" aria-hidden="true"></i> Phân vùng Phường/Xã</button></li>',
+                    '<li><button type="button" class="dropdown-item" data-action="edit" data-id="' + esc(h.id) + '">' +
+                        '<i data-lucide="pencil" style="width:14px;height:14px;" aria-hidden="true"></i> Chỉnh sửa Hub</button></li>',
+                    '<li><hr class="dropdown-divider my-1"></li>',
+                    '<li><button type="button" class="dropdown-item text-danger" data-action="delete" data-id="' + esc(h.id) + '">' +
+                        '<i data-lucide="trash-2" style="width:14px;height:14px;" aria-hidden="true"></i> Xóa Hub</button></li>'
+                );
+            }
 
             return '<tr class="le-row-clickable' + selectedCls + '" data-row-hub-id="' + esc(h.id) + '">' +
                 '<td>' +
-                    '<div class="fw-bold font-monospace" style="color:var(--le-primary-hover);">' + esc(h.code) + '</div>' +
+                    '<div class="le-ship-code-row">' +
+                        '<span class="fw-bold font-monospace" style="color:var(--le-primary-hover);">' + esc(h.code) + '</span>' +
+                        '<button type="button" class="le-copy-inline-btn" data-action="copy-code" data-code="' + esc(h.code) + '" ' +
+                                'data-hub-tooltip="1" title="Sao chép mã Hub" aria-label="Sao chép mã Hub ' + esc(h.code) + '">' +
+                            '<i data-lucide="copy" style="width:13px;height:13px;" aria-hidden="true"></i>' +
+                        '</button>' +
+                    '</div>' +
                     '<div class="fw-semibold">' + esc(h.name) + '</div>' +
                 '</td>' +
                 '<td>' + renderLevelBadge(h.level) + '</td>' +
@@ -251,72 +539,179 @@
                 '<td>' + wardsHtml + '</td>' +
                 '<td class="text-end">' +
                     '<div class="d-inline-flex align-items-center gap-1">' +
-                        '<button type="button" class="le-btn-icon" data-action="detail" data-id="' + esc(h.id) + '" title="Xem chi tiết" aria-label="Xem chi tiết">' +
+                        '<button type="button" class="le-btn-icon" data-action="detail" data-id="' + esc(h.id) + '" ' +
+                                'data-hub-tooltip="1" title="Xem chi tiết Hub" aria-label="Xem chi tiết Hub">' +
                             '<i data-lucide="panel-right-open" style="width:15px;height:15px;" aria-hidden="true"></i>' +
                         '</button>' +
-                        adminActions +
+                        (isAdmin
+                            ? '<button type="button" class="le-btn-icon" data-action="wards" data-id="' + esc(h.id) + '" ' +
+                                      'data-hub-tooltip="1" title="Phân vùng Phường/Xã" aria-label="Phân vùng Phường/Xã">' +
+                                  '<i data-lucide="map-pinned" style="width:15px;height:15px;" aria-hidden="true"></i>' +
+                              '</button>'
+                            : '') +
+                        '<div class="dropdown">' +
+                            '<button type="button" class="le-btn-icon" data-bs-toggle="dropdown" aria-expanded="false" ' +
+                                    'data-hub-tooltip="1" title="Thao tác khác" aria-label="Thao tác khác">' +
+                                '<i data-lucide="more-vertical" style="width:15px;height:15px;" aria-hidden="true"></i>' +
+                            '</button>' +
+                            '<ul class="dropdown-menu dropdown-menu-end le-dropdown-menu-compact">' +
+                                actionMenuItems.join('') +
+                            '</ul>' +
+                        '</div>' +
                     '</div>' +
                 '</td>' +
             '</tr>';
         }).join('');
 
+        renderPaginationControls('hubs-pagination-info', 'hubs-pagination', hubCurrentPage, hubPageSize, filtered.length, 'điểm Hub');
         refreshIcons();
+        initTooltips();
     }
 
     function renderHierarchyTree() {
         const container = document.getElementById('hub-hierarchy-container');
+        const orphanBox = document.getElementById('hierarchy-orphan-container');
         if (!container) return;
         const esc = global.opsCommon.escapeHtml;
 
-        if (allHubs.length === 0) {
-            container.innerHTML = '<div class="le-card p-5 text-center text-muted">Chưa có điểm Hub nào để hiển thị sơ đồ phân cấp.</div>';
+        if (hubsLoadFailed) {
+            if (orphanBox) orphanBox.classList.add('d-none');
+            container.innerHTML = '<div class="le-card p-4">' +
+                renderEmptyBox(
+                    'alert-triangle',
+                    'Không thể tải sơ đồ phân cấp Hub',
+                    'Vui lòng thử tải lại dữ liệu mạng lưới.',
+                    '<button type="button" class="le-btn le-btn-primary" data-action="retry-hubs">Thử lại</button>'
+                ) +
+            '</div>';
+            refreshIcons();
             return;
         }
 
+        if (allHubs.length === 0) {
+            if (orphanBox) orphanBox.classList.add('d-none');
+            container.innerHTML = '<div class="le-card p-4">' +
+                renderEmptyBox('network', 'Chưa có dữ liệu sơ đồ phân cấp', 'Tạo Hub vùng để bắt đầu thiết lập cây phân cấp mạng lưới.', '') +
+            '</div>';
+            refreshIcons();
+            return;
+        }
+
+        const q = (document.getElementById('hierarchy-search')?.value || '').trim().toLowerCase();
         const childrenByParent = new Map();
         const roots = [];
+        const orphanLocals = [];
 
         allHubs.forEach(function (h) {
             if (h.parentHubId && hubById.has(h.parentHubId)) {
                 if (!childrenByParent.has(h.parentHubId)) childrenByParent.set(h.parentHubId, []);
                 childrenByParent.get(h.parentHubId).push(h);
+            } else if (h.level === 'LOCAL_POST_OFFICE') {
+                orphanLocals.push(h);
             } else {
                 roots.push(h);
             }
         });
 
-        container.innerHTML = roots.map(function (root) {
-            const kids = childrenByParent.get(root.id) || [];
-            const rootWards = Array.isArray(root.assignedWardCodes) ? root.assignedWardCodes.length : 0;
+        const matchesSearch = function (h) {
+            if (!q) return true;
+            return ((h.code || '') + ' ' + (h.name || '')).toLowerCase().includes(q);
+        };
 
-            const kidsHtml = kids.length > 0
-                ? '<div class="le-hub-tree-children">' + kids.map(function (kid) {
-                    const kw = Array.isArray(kid.assignedWardCodes) ? kid.assignedWardCodes.length : 0;
-                    return '<div class="le-ops-list-item">' +
-                        '<div class="d-flex flex-wrap align-items-center gap-2">' +
-                            renderLevelBadge(kid.level) +
-                            '<span class="font-monospace fw-bold small" style="color:var(--le-primary-hover);">' + esc(kid.code) + '</span>' +
-                            '<span class="fw-semibold small">' + esc(kid.name) + '</span>' +
-                            '<span class="small text-muted font-monospace">(' + esc(formatCoord(kid.lat, kid.lng)) + ')</span>' +
-                        '</div>' +
+        const filteredOrphans = orphanLocals.filter(matchesSearch);
+        if (orphanBox) {
+            if (filteredOrphans.length > 0) {
+                orphanBox.classList.remove('d-none');
+                orphanBox.innerHTML = '<div class="le-hub-orphan-box">' +
+                    '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">' +
                         '<div class="d-flex align-items-center gap-2">' +
-                            '<span class="le-badge ' + (kw > 0 ? 'le-badge-success' : 'le-badge-warning') + ' le-tabular">' + kw + ' phường</span>' +
-                            '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-action="detail" data-id="' + esc(kid.id) + '">Chi tiết</button>' +
+                            '<i data-lucide="alert-triangle" style="width:16px;height:16px;color:var(--le-warning);" aria-hidden="true"></i>' +
+                            '<strong class="small" style="color:var(--le-on-warning-container);">Bưu cục địa phương chưa gắn Hub vùng cấp trên (' + filteredOrphans.length + ')</strong>' +
                         '</div>' +
-                    '</div>';
-                }).join('') + '</div>'
-                : '<div class="small text-muted mt-2 ps-2">Chưa có bưu cục địa phương trực thuộc.</div>';
+                        '<span class="small" style="color:var(--le-on-warning-container);">Cần gán Hub vùng để đảm bảo luồng trung chuyển</span>' +
+                    '</div>' +
+                    '<div class="d-flex flex-column gap-2">' +
+                        filteredOrphans.map(function (o) {
+                            const ow = Array.isArray(o.assignedWardCodes) ? o.assignedWardCodes.length : 0;
+                            return '<div class="le-ops-list-item bg-white border">' +
+                                '<div class="d-flex flex-wrap align-items-center gap-2">' +
+                                    renderLevelBadge(o.level) +
+                                    '<span class="font-monospace fw-bold small" style="color:var(--le-primary-hover);">' + esc(o.code) + '</span>' +
+                                    '<span class="fw-semibold small">' + esc(o.name) + '</span>' +
+                                    '<span class="le-badge ' + (ow > 0 ? 'le-badge-success' : 'le-badge-warning') + ' le-tabular">' + ow + ' phường</span>' +
+                                '</div>' +
+                                '<div class="d-flex align-items-center gap-2">' +
+                                    (isAdmin
+                                        ? '<button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" data-action="edit" data-id="' + esc(o.id) + '">Gắn Hub cấp trên</button>'
+                                        : '') +
+                                    '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-action="detail" data-id="' + esc(o.id) + '">Chi tiết</button>' +
+                                '</div>' +
+                            '</div>';
+                        }).join('') +
+                    '</div>' +
+                '</div>';
+            } else {
+                orphanBox.classList.add('d-none');
+                orphanBox.innerHTML = '';
+            }
+        }
+
+        const visibleRoots = roots.filter(function (root) {
+            if (!q) return true;
+            if (matchesSearch(root)) return true;
+            const kids = childrenByParent.get(root.id) || [];
+            return kids.some(matchesSearch);
+        });
+
+        if (visibleRoots.length === 0 && filteredOrphans.length === 0) {
+            container.innerHTML = '<div class="le-card p-4">' +
+                renderEmptyBox('search-x', 'Không tìm thấy Hub nào trong sơ đồ', 'Thử nhập từ khóa khác để lọc sơ đồ phân cấp.', '') +
+            '</div>';
+            refreshIcons();
+            return;
+        }
+
+        container.innerHTML = visibleRoots.map(function (root) {
+            const allKids = childrenByParent.get(root.id) || [];
+            const kids = q && !matchesSearch(root) ? allKids.filter(matchesSearch) : allKids;
+            const rootWards = Array.isArray(root.assignedWardCodes) ? root.assignedWardCodes.length : 0;
+            const isCollapsed = !q && hierarchyCollapsedIds.has(root.id);
+
+            const kidsHtml = isCollapsed
+                ? ''
+                : (kids.length > 0
+                    ? '<div class="le-hub-tree-children">' + kids.map(function (kid) {
+                        const kw = Array.isArray(kid.assignedWardCodes) ? kid.assignedWardCodes.length : 0;
+                        return '<div class="le-ops-list-item">' +
+                            '<div class="d-flex flex-wrap align-items-center gap-2">' +
+                                renderLevelBadge(kid.level) +
+                                '<span class="font-monospace fw-bold small" style="color:var(--le-primary-hover);">' + esc(kid.code) + '</span>' +
+                                '<span class="fw-semibold small">' + esc(kid.name) + '</span>' +
+                                '<span class="small text-muted font-monospace">(' + esc(formatCoord(kid.lat, kid.lng)) + ')</span>' +
+                            '</div>' +
+                            '<div class="d-flex align-items-center gap-2">' +
+                                '<span class="le-badge ' + (kw > 0 ? 'le-badge-success' : 'le-badge-warning') + ' le-tabular">' + kw + ' phường</span>' +
+                                '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-action="detail" data-id="' + esc(kid.id) + '">Chi tiết</button>' +
+                            '</div>' +
+                        '</div>';
+                    }).join('') + '</div>'
+                    : '<div class="small text-muted mt-2 ps-2">Chưa có bưu cục địa phương trực thuộc.</div>');
 
             return '<div class="le-hub-tree-node">' +
                 '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2">' +
                     '<div class="d-flex flex-wrap align-items-center gap-2">' +
+                        '<button type="button" class="le-btn-icon" style="width:28px;height:28px;min-height:28px;" ' +
+                                'data-action="toggle-tree-node" data-id="' + esc(root.id) + '" ' +
+                                'aria-expanded="' + String(!isCollapsed) + '" title="' + (isCollapsed ? 'Mở rộng' : 'Thu gọn') + '">' +
+                            '<i data-lucide="' + (isCollapsed ? 'chevron-right' : 'chevron-down') + '" style="width:14px;height:14px;" aria-hidden="true"></i>' +
+                        '</button>' +
                         renderLevelBadge(root.level) +
                         '<span class="font-monospace fw-bold" style="color:var(--le-primary-hover);">' + esc(root.code) + '</span>' +
                         '<span class="fw-bold">' + esc(root.name) + '</span>' +
                         '<span class="small text-muted font-monospace">' + esc(formatCoord(root.lat, root.lng)) + '</span>' +
                     '</div>' +
                     '<div class="d-flex align-items-center gap-2">' +
-                        '<span class="le-badge le-badge-neutral le-tabular">' + kids.length + ' bưu cục con</span>' +
+                        '<span class="le-badge le-badge-neutral le-tabular">' + allKids.length + ' bưu cục con</span>' +
                         '<span class="le-badge ' + (rootWards > 0 ? 'le-badge-success' : 'le-badge-neutral') + ' le-tabular">' + rootWards + ' phường</span>' +
                         '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-action="detail" data-id="' + esc(root.id) + '">Chi tiết</button>' +
                     '</div>' +
@@ -324,6 +719,103 @@
                 kidsHtml +
             '</div>';
         }).join('');
+
+        refreshIcons();
+    }
+
+    function renderNetworkMap() {
+        const container = document.getElementById('hubs-network-map');
+        if (!container) return;
+
+        if (typeof global.L === 'undefined') {
+            container.innerHTML = '<div class="p-5 text-center">' +
+                renderEmptyBox('map-off', 'Không thể tải bản đồ OpenStreetMap', 'Thư viện bản đồ chưa sẵn sàng hoặc đang ngoại tuyến. Bạn vẫn có thể xem tọa độ từng Hub trong danh sách.', '') +
+            '</div>';
+            refreshIcons();
+            return;
+        }
+
+        if (!networkMap) {
+            networkMap = global.L.map('hubs-network-map', { zoomControl: true }).setView([15.9, 106.2], 6);
+            global.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19,
+                attribution: '&copy; OpenStreetMap'
+            }).addTo(networkMap);
+            networkLayerGroup = global.L.layerGroup().addTo(networkMap);
+        }
+
+        networkLayerGroup.clearLayers();
+        const esc = global.opsCommon.escapeHtml;
+        const levelFilter = document.getElementById('map-level-filter')?.value || '';
+
+        let regionalCount = 0;
+        let localCount = 0;
+        const bounds = [];
+
+        const visibleHubs = allHubs.filter(function (h) {
+            if (h.lat == null || h.lng == null) return false;
+            if (levelFilter && h.level !== levelFilter) return false;
+            return true;
+        });
+
+        // Draw parent-child dashed lines first
+        if (!levelFilter || levelFilter === 'LOCAL_POST_OFFICE') {
+            allHubs.forEach(function (h) {
+                if (h.lat == null || h.lng == null || !h.parentHubId) return;
+                const parent = hubById.get(h.parentHubId);
+                if (!parent || parent.lat == null || parent.lng == null) return;
+                if (levelFilter === 'LOCAL_POST_OFFICE' || visibleHubs.some(function (x) { return x.id === h.id; })) {
+                    global.L.polyline(
+                        [[Number(parent.lat), Number(parent.lng)], [Number(h.lat), Number(h.lng)]],
+                        { color: '#94A3B8', weight: 2, dashArray: '5, 6', opacity: 0.75 }
+                    ).addTo(networkLayerGroup);
+                }
+            });
+        }
+
+        visibleHubs.forEach(function (h) {
+            const isRegional = h.level === 'REGIONAL_HUB';
+            if (isRegional) regionalCount++;
+            else localCount++;
+
+            const pt = [Number(h.lat), Number(h.lng)];
+            bounds.push(pt);
+
+            const bg = isRegional ? '#DC2626' : '#0D9488';
+            const size = isRegional ? 16 : 12;
+            const markerIcon = global.L.divIcon({
+                className: 'le-hub-map-pin',
+                iconSize: [size, size],
+                iconAnchor: [size / 2, size / 2],
+                html: '<div style="width:' + size + 'px;height:' + size + 'px;border-radius:9999px;background:' + bg + ';border:2px solid #fff;box-shadow:0 1px 4px rgba(15,23,42,0.35);"></div>'
+            });
+
+            const wardCount = Array.isArray(h.assignedWardCodes) ? h.assignedWardCodes.length : 0;
+            const parent = h.parentHubId ? hubById.get(h.parentHubId) : null;
+            const popupHtml = '<div style="min-width:190px;">' +
+                '<div class="fw-bold font-monospace" style="color:#B91C1C;font-size:12px;">' + esc(h.code) + '</div>' +
+                '<div class="fw-semibold mb-1" style="font-size:13px;">' + esc(h.name) + '</div>' +
+                '<div class="text-muted mb-1" style="font-size:11px;">' + (isRegional ? 'Hub vùng' : 'Bưu cục địa phương') +
+                (parent ? ' · Thuộc ' + esc(parent.code) : '') + '</div>' +
+                '<div class="mb-2" style="font-size:11px;">Phụ trách: <strong>' + wardCount + '</strong> Phường/Xã</div>' +
+                '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 w-100" data-action="detail" data-id="' + esc(h.id) + '">Xem chi tiết Hub</button>' +
+            '</div>';
+
+            global.L.marker(pt, { icon: markerIcon }).bindPopup(popupHtml).addTo(networkLayerGroup);
+        });
+
+        const regEl = document.getElementById('map-count-regional');
+        const locEl = document.getElementById('map-count-local');
+        if (regEl) regEl.textContent = String(regionalCount);
+        if (locEl) locEl.textContent = String(localCount);
+
+        global.requestAnimationFrame(function () {
+            if (!networkMap) return;
+            networkMap.invalidateSize();
+            if (bounds.length > 0) {
+                networkMap.fitBounds(bounds, { padding: [36, 36], maxZoom: 13 });
+            }
+        });
     }
 
     function openDetailDrawer(hubId) {
@@ -380,12 +872,24 @@
             wardsListEl.innerHTML = '<span class="small text-muted">Chưa gán Phường/Xã nào cho Hub này.</span>';
         } else {
             wardsListEl.innerHTML = wards.map(function (code) {
-                return '<span class="badge text-bg-light border font-monospace">' + esc(code) + '</span>';
+                const label = formatWardDisplay(code);
+                return '<span class="badge text-bg-light border" title="' + esc(code) + '">' + esc(label) + '</span>';
             }).join('');
         }
 
         if (detailDrawerInstance) {
             detailDrawerInstance.show();
+        }
+    }
+
+    async function prepareHubModalCoordLookup() {
+        await fetchProvincesIfNeeded();
+        const provEl = document.getElementById('hf-coord-province');
+        const wardEl = document.getElementById('hf-coord-ward');
+        if (provEl) provEl.value = '';
+        if (wardEl) {
+            wardEl.innerHTML = '<option value="">-- Chọn Tỉnh trước --</option>';
+            wardEl.disabled = true;
         }
     }
 
@@ -400,6 +904,7 @@
         document.getElementById('hf-parent-id').value = '';
         document.getElementById('hf-lat').value = '';
         document.getElementById('hf-lng').value = '';
+        prepareHubModalCoordLookup();
         hubFormModalInstance?.show();
     }
 
@@ -416,6 +921,7 @@
         document.getElementById('hf-parent-id').value = hub.parentHubId || '';
         document.getElementById('hf-lat').value = hub.lat != null ? hub.lat : '';
         document.getElementById('hf-lng').value = hub.lng != null ? hub.lng : '';
+        prepareHubModalCoordLookup();
         hubFormModalInstance?.show();
     }
 
@@ -431,14 +937,21 @@
         const latVal = document.getElementById('hf-lat').value;
         const lngVal = document.getElementById('hf-lng').value;
 
-        if (!code || !name) {
-            setBoxError('hub-form-error', 'Vui lòng nhập đầy đủ Mã Hub và Tên Hub.');
+        if (!code) {
+            setBoxError('hub-form-error', 'Vui lòng nhập Mã Hub.');
+            document.getElementById('hf-code')?.focus();
+            return;
+        }
+        if (!name) {
+            setBoxError('hub-form-error', 'Vui lòng nhập Tên Hub / Bưu cục.');
+            document.getElementById('hf-name')?.focus();
             return;
         }
         const lat = Number(latVal);
         const lng = Number(lngVal);
         if (latVal === '' || lngVal === '' || isNaN(lat) || isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
             setBoxError('hub-form-error', 'Tọa độ Vĩ độ (-90..90) và Kinh độ (-180..180) không hợp lệ.');
+            document.getElementById('hf-lat')?.focus();
             return;
         }
 
@@ -455,7 +968,9 @@
         };
 
         const btn = document.getElementById('btn-save-hub');
+        const originalText = btn.textContent;
         btn.disabled = true;
+        btn.textContent = 'Đang lưu...';
         try {
             const url = editingId ? '/api/ops/hubs/' + encodeURIComponent(editingId) : '/api/ops/hubs';
             const method = editingId ? 'PUT' : 'POST';
@@ -476,6 +991,7 @@
             setBoxError('hub-form-error', 'Lỗi kết nối máy chủ. Vui lòng thử lại.');
         } finally {
             btn.disabled = false;
+            btn.textContent = originalText;
         }
     }
 
@@ -494,7 +1010,9 @@
         setBoxError('delete-hub-error', '');
 
         const btn = document.getElementById('btn-confirm-delete-hub');
+        const originalText = btn.textContent;
         btn.disabled = true;
+        btn.textContent = 'Đang xóa...';
         try {
             const res = await global.apiFetch('/api/ops/hubs/' + encodeURIComponent(id), { method: 'DELETE' });
             if (!res.ok) {
@@ -509,23 +1027,35 @@
             }
             wardsCacheByProvince.clear();
             await loadHubs();
+            if (document.getElementById('cov-province')?.value) {
+                await loadCoverageForProvince();
+            }
             showPageAlert('success', 'Đã xóa điểm Hub và giải phóng các Phường/Xã liên kết.');
         } catch (_) {
             setBoxError('delete-hub-error', 'Lỗi kết nối máy chủ.');
         } finally {
             btn.disabled = false;
+            btn.textContent = originalText;
         }
     }
 
     async function fetchProvincesIfNeeded() {
         if (allProvinces.length > 0) return allProvinces;
-        const res = await global.apiFetch('/api/public/provinces');
-        if (res.ok) {
+        provincesLoadError = null;
+        try {
+            const res = await global.apiFetch('/api/public/provinces');
+            if (!res.ok) {
+                provincesLoadError = await extractErrorMessage(res, 'Không thể tải danh sách Tỉnh/Thành phố.');
+                return [];
+            }
             const data = await res.json();
             allProvinces = Array.isArray(data) ? data : [];
             populateProvinceSelects();
+            return allProvinces;
+        } catch (_) {
+            provincesLoadError = 'Lỗi kết nối máy chủ khi tải danh mục Tỉnh/Thành phố.';
+            return [];
         }
-        return allProvinces;
     }
 
     function populateProvinceSelects() {
@@ -535,7 +1065,7 @@
                 return '<option value="' + esc(p.code) + '">' + esc(p.name) + ' (' + esc(p.code) + ')</option>';
             }).join('');
 
-        ['cov-province', 'aw-province'].forEach(function (id) {
+        ['cov-province', 'aw-province', 'hf-coord-province'].forEach(function (id) {
             const el = document.getElementById(id);
             if (!el) return;
             const cur = el.value;
@@ -545,72 +1075,150 @@
     }
 
     async function fetchWardsByProvince(provinceCode, forceReload) {
-        if (!provinceCode) return [];
+        if (!provinceCode) return { ok: true, wards: [] };
         if (!forceReload && wardsCacheByProvince.has(provinceCode)) {
-            return wardsCacheByProvince.get(provinceCode);
+            return { ok: true, wards: wardsCacheByProvince.get(provinceCode) };
         }
-        const res = await global.apiFetch('/api/public/provinces/' + encodeURIComponent(provinceCode) + '/wards');
-        if (!res.ok) return [];
-        const data = await res.json();
-        const list = Array.isArray(data) ? data : [];
-        wardsCacheByProvince.set(provinceCode, list);
-        return list;
+        try {
+            const res = await global.apiFetch('/api/public/provinces/' + encodeURIComponent(provinceCode) + '/wards');
+            if (!res.ok) {
+                const msg = await extractErrorMessage(res, 'Không thể tải danh sách Phường/Xã.');
+                return { ok: false, error: msg, wards: [] };
+            }
+            const data = await res.json();
+            const list = Array.isArray(data) ? data : [];
+            wardsCacheByProvince.set(provinceCode, list);
+            list.forEach(function (w) {
+                wardMetaByCode.set(w.code, w);
+            });
+            return { ok: true, wards: list };
+        } catch (_) {
+            return { ok: false, error: 'Lỗi kết nối máy chủ khi tải danh sách Phường/Xã.', wards: [] };
+        }
     }
 
     async function loadCoverageForProvince() {
         const provinceCode = document.getElementById('cov-province')?.value || '';
         const tbody = document.getElementById('cov-table-body');
+        const progressWrap = document.getElementById('cov-progress-wrap');
+        coverageLoadError = null;
+        covCurrentPage = 0;
+
         if (!provinceCode) {
             currentCoverageWards = [];
             document.getElementById('cov-summary').textContent = 'Chọn Tỉnh/Thành phố để tra cứu vùng phục vụ Hub';
-            tbody.innerHTML = '<tr><td colspan="5" class="text-center py-5 text-muted">Vui lòng chọn Tỉnh/Thành phố phía trên để xem danh sách Phường/Xã.</td></tr>';
+            if (progressWrap) progressWrap.classList.add('d-none');
+            tbody.innerHTML = '<tr><td colspan="5" class="p-4">' +
+                renderEmptyBox('map-pin', 'Chưa chọn Tỉnh / Thành phố', 'Chọn một Tỉnh / Thành phố phía trên để kiểm tra độ phủ Hub trên từng Phường / Xã và gán Hub nhanh.', '') +
+                '</td></tr>';
+            renderPaginationControls('cov-pagination-info', 'cov-pagination', 0, covPageSize, 0, 'Phường/Xã');
+            refreshIcons();
             return;
         }
 
-        tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted">Đang tải danh sách Phường/Xã...</td></tr>';
-        currentCoverageWards = await fetchWardsByProvince(provinceCode, true);
+        tbody.innerHTML = '<tr><td colspan="5" class="py-4"><div class="d-flex flex-column gap-2">' +
+            '<div class="le-skeleton" style="height:22px;width:100%;"></div>' +
+            '<div class="le-skeleton" style="height:22px;width:94%;"></div>' +
+            '<div class="le-skeleton" style="height:22px;width:88%;"></div>' +
+            '</div></td></tr>';
+
+        const result = await fetchWardsByProvince(provinceCode, true);
+        if (!result.ok) {
+            currentCoverageWards = [];
+            coverageLoadError = result.error;
+        } else {
+            currentCoverageWards = result.wards;
+        }
         renderCoverageTable();
     }
 
     function renderCoverageTable() {
         const tbody = document.getElementById('cov-table-body');
         const summaryEl = document.getElementById('cov-summary');
+        const progressWrap = document.getElementById('cov-progress-wrap');
+        const progressBar = document.getElementById('cov-progress-bar');
+        const progressPct = document.getElementById('cov-progress-pct');
         const esc = global.opsCommon.escapeHtml;
+
+        if (coverageLoadError) {
+            summaryEl.textContent = 'Không thể tải dữ liệu phân vùng Phường/Xã';
+            if (progressWrap) progressWrap.classList.add('d-none');
+            tbody.innerHTML = '<tr><td colspan="5" class="p-4">' +
+                renderEmptyBox(
+                    'alert-triangle',
+                    'Lỗi tải danh sách Phường/Xã',
+                    coverageLoadError,
+                    '<button type="button" class="le-btn le-btn-primary" data-action="retry-coverage">Thử lại</button>'
+                ) +
+                '</td></tr>';
+            renderPaginationControls('cov-pagination-info', 'cov-pagination', 0, covPageSize, 0, 'Phường/Xã');
+            refreshIcons();
+            return;
+        }
 
         const q = (document.getElementById('cov-search')?.value || '').trim().toLowerCase();
         const filterState = document.getElementById('cov-filter-assigned')?.value || '';
 
         const total = currentCoverageWards.length;
         const assignedTotal = currentCoverageWards.filter(function (w) { return Boolean(w.assignedHubId); }).length;
+        const pct = total > 0 ? Math.round((assignedTotal / total) * 100) : 0;
+
+        if (progressWrap && progressBar && progressPct) {
+            progressWrap.classList.remove('d-none');
+            progressWrap.classList.add('d-flex');
+            progressBar.style.width = pct + '%';
+            progressPct.textContent = pct + '%';
+        }
 
         const filtered = currentCoverageWards.filter(function (w) {
             if (filterState === 'ASSIGNED' && !w.assignedHubId) return false;
             if (filterState === 'UNASSIGNED' && w.assignedHubId) return false;
             if (q) {
-                const text = (w.code + ' ' + w.name).toLowerCase();
+                const hub = w.assignedHubId ? hubById.get(w.assignedHubId) : null;
+                const text = [w.code, w.name, hub ? hub.code : '', hub ? hub.name : ''].join(' ').toLowerCase();
                 if (!text.includes(q)) return false;
             }
             return true;
         });
 
-        summaryEl.textContent = 'Đã phủ sóng ' + assignedTotal + '/' + total + ' Phường/Xã (đang hiển thị ' + filtered.length + ')';
+        summaryEl.textContent = 'Đã phủ sóng ' + assignedTotal + '/' + total + ' Phường/Xã (khớp bộ lọc: ' + filtered.length + ')';
 
         if (filtered.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted">Không có Phường/Xã nào khớp bộ lọc.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="5" class="p-4">' +
+                renderEmptyBox(
+                    'search-x',
+                    'Không có Phường/Xã nào khớp bộ lọc',
+                    'Thay đổi từ khóa tìm kiếm hoặc chọn trạng thái phân vùng khác.',
+                    '<button type="button" class="le-btn le-btn-tertiary" data-action="reset-cov-filters">Đặt lại bộ lọc</button>'
+                ) +
+                '</td></tr>';
+            renderPaginationControls('cov-pagination-info', 'cov-pagination', 0, covPageSize, 0, 'Phường/Xã');
+            refreshIcons();
             return;
         }
 
-        tbody.innerHTML = filtered.map(function (w) {
+        const totalPages = Math.max(1, Math.ceil(filtered.length / covPageSize));
+        if (covCurrentPage >= totalPages) covCurrentPage = Math.max(0, totalPages - 1);
+        const startIdx = covCurrentPage * covPageSize;
+        const pageRows = filtered.slice(startIdx, startIdx + covPageSize);
+
+        tbody.innerHTML = pageRows.map(function (w) {
             const hub = w.assignedHubId ? hubById.get(w.assignedHubId) : null;
             const hubCell = hub
                 ? '<span class="le-badge le-badge-success">' + esc(hub.code) + ' · ' + esc(hub.name) + '</span>'
                 : '<span class="le-badge le-badge-danger">Chưa phân vùng</span>';
 
-            const actionBtn = isAdmin && hub
-                ? '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-action="wards" data-id="' + esc(hub.id) + '">Điều chỉnh</button>'
-                : (isAdmin && allHubs.length > 0
-                    ? '<button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" data-action="quick-assign-ward" data-ward="' + esc(w.code) + '">Gán Hub</button>'
-                    : '<span class="small text-muted">—</span>');
+            let actionBtn = '<span class="small text-muted">—</span>';
+            if (isAdmin) {
+                if (hub) {
+                    actionBtn = '<div class="d-inline-flex align-items-center gap-1">' +
+                        '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-action="quick-assign-ward" data-ward="' + esc(w.code) + '">Đổi Hub</button>' +
+                        '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-action="wards" data-id="' + esc(hub.id) + '">Vùng Hub</button>' +
+                    '</div>';
+                } else if (allHubs.length > 0) {
+                    actionBtn = '<button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" data-action="quick-assign-ward" data-ward="' + esc(w.code) + '">Gán Hub</button>';
+                }
+            }
 
             return '<tr>' +
                 '<td class="font-monospace small fw-semibold">' + esc(w.code) + '</td>' +
@@ -620,6 +1228,97 @@
                 '<td class="text-end">' + actionBtn + '</td>' +
             '</tr>';
         }).join('');
+
+        renderPaginationControls('cov-pagination-info', 'cov-pagination', covCurrentPage, covPageSize, filtered.length, 'Phường/Xã');
+        refreshIcons();
+    }
+
+    function openQuickAssignWardModal(wardCode) {
+        const ward = wardMetaByCode.get(wardCode) || currentCoverageWards.find(function (w) { return w.code === wardCode; });
+        if (!ward) return;
+        if (allHubs.length === 0) {
+            showPageAlert('warning', 'Cần tạo ít nhất một điểm Hub trước khi phân vùng Phường/Xã.');
+            return;
+        }
+
+        const esc = global.opsCommon.escapeHtml;
+        setBoxError('qaw-form-error', '');
+        document.getElementById('qaw-ward-code').value = ward.code;
+        document.getElementById('qaw-ward-label').textContent = ward.name + ' (' + ward.code + ')';
+
+        const currentHub = ward.assignedHubId ? hubById.get(ward.assignedHubId) : null;
+        const infoEl = document.getElementById('qaw-current-info');
+        if (infoEl) {
+            infoEl.innerHTML = currentHub
+                ? 'Hiện đang thuộc: <strong>' + esc(currentHub.name) + ' (' + esc(currentHub.code) + ')</strong>. Chọn Hub mới bên dưới nếu muốn chuyển vùng.'
+                : 'Phường/Xã này <strong>chưa có Hub phụ trách</strong>. Chọn một điểm Hub bên dưới để gán.';
+        }
+
+        // Sort hubs prioritizing LOCAL_POST_OFFICE and nearest distance if coordinates exist
+        const sortedHubs = allHubs.slice().sort(function (a, b) {
+            const distA = haversineKm(ward.centerLat, ward.centerLng, a.lat, a.lng);
+            const distB = haversineKm(ward.centerLat, ward.centerLng, b.lat, b.lng);
+            if (distA != null && distB != null && Math.abs(distA - distB) > 0.2) {
+                return distA - distB;
+            }
+            if (a.level !== b.level) {
+                return a.level === 'LOCAL_POST_OFFICE' ? -1 : 1;
+            }
+            return (a.code || '').localeCompare(b.code || '');
+        });
+
+        const select = document.getElementById('qaw-hub-id');
+        select.innerHTML = '<option value="">-- Chọn điểm Hub --</option>' +
+            sortedHubs.map(function (h) {
+                const dist = haversineKm(ward.centerLat, ward.centerLng, h.lat, h.lng);
+                const distLabel = dist != null ? ' · cách ~' + dist.toFixed(1) + ' km' : '';
+                const levelLabel = h.level === 'REGIONAL_HUB' ? 'Hub vùng' : 'Bưu cục';
+                return '<option value="' + esc(h.id) + '">' + esc(h.name) + ' (' + esc(h.code) + ' · ' + levelLabel + distLabel + ')</option>';
+            }).join('');
+
+        if (currentHub) {
+            select.value = currentHub.id;
+        }
+        quickAssignWardModalInstance?.show();
+    }
+
+    async function handleQuickAssignWardSubmit(e) {
+        e.preventDefault();
+        setBoxError('qaw-form-error', '');
+        const wardCode = document.getElementById('qaw-ward-code').value;
+        const hubId = document.getElementById('qaw-hub-id').value;
+        if (!wardCode || !hubId) {
+            setBoxError('qaw-form-error', 'Vui lòng chọn điểm Hub phụ trách.');
+            return;
+        }
+
+        const btn = document.getElementById('btn-save-quick-ward');
+        const originalText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Đang lưu...';
+        try {
+            const res = await global.apiFetch('/api/ops/hubs/' + encodeURIComponent(hubId) + '/wards', {
+                method: 'PUT',
+                body: { wardCodes: [wardCode] }
+            });
+            if (!res.ok) {
+                setBoxError('qaw-form-error', await extractErrorMessage(res, 'Không thể gán Hub cho Phường/Xã.'));
+                return;
+            }
+            const targetHub = hubById.get(hubId);
+            quickAssignWardModalInstance?.hide();
+            wardsCacheByProvince.clear();
+            await loadHubs();
+            if (document.getElementById('cov-province')?.value) {
+                await loadCoverageForProvince();
+            }
+            showPageAlert('success', 'Đã gán Phường/Xã ' + formatWardDisplay(wardCode) + ' cho Hub ' + (targetHub ? targetHub.code : '') + '.');
+        } catch (_) {
+            setBoxError('qaw-form-error', 'Lỗi kết nối máy chủ.');
+        } finally {
+            btn.disabled = false;
+            btn.textContent = originalText;
+        }
     }
 
     async function openAssignWardsModal(hubId, preselectWardCode) {
@@ -629,6 +1328,8 @@
         document.getElementById('aw-hub-id').value = hub.id;
         document.getElementById('aw-hub-label').textContent = hub.name + ' (' + hub.code + ')';
         document.getElementById('aw-search').value = '';
+        const filterStateEl = document.getElementById('aw-filter-state');
+        if (filterStateEl) filterStateEl.value = '';
 
         awSelectedWardCodes = new Set(Array.isArray(hub.assignedWardCodes) ? hub.assignedWardCodes : []);
         if (preselectWardCode) {
@@ -639,34 +1340,57 @@
         assignWardsModalInstance?.show();
 
         await fetchProvincesIfNeeded();
+        if (provincesLoadError) {
+            setBoxError('aw-form-error', provincesLoadError);
+            return;
+        }
         const provSelect = document.getElementById('aw-province');
         const covProv = document.getElementById('cov-province')?.value;
         if (covProv && !provSelect.value) {
             provSelect.value = covProv;
         }
         if (provSelect.value) {
-            awCurrentProvinceWards = await fetchWardsByProvince(provSelect.value, false);
+            document.getElementById('aw-ward-list').innerHTML = '<div class="p-4 text-center text-muted small">Đang tải danh sách Phường/Xã...</div>';
+            const res = await fetchWardsByProvince(provSelect.value, false);
+            if (!res.ok) {
+                awCurrentProvinceWards = [];
+                setBoxError('aw-form-error', res.error);
+                document.getElementById('aw-ward-list').innerHTML = '<div class="p-4 text-center text-danger small">' + global.opsCommon.escapeHtml(res.error) + '</div>';
+                return;
+            }
+            awCurrentProvinceWards = res.wards;
             renderWardPickerList();
         } else {
             awCurrentProvinceWards = [];
             document.getElementById('aw-ward-list').innerHTML =
                 '<div class="p-4 text-center text-muted small">Chọn Tỉnh/Thành phố để hiển thị danh sách Phường/Xã.</div>';
+            const countEl = document.getElementById('aw-list-count-label');
+            if (countEl) countEl.textContent = 'Danh sách Phường / Xã';
         }
     }
 
     function renderWardPickerList() {
         const listEl = document.getElementById('aw-ward-list');
+        const countEl = document.getElementById('aw-list-count-label');
         const esc = global.opsCommon.escapeHtml;
         const hubId = document.getElementById('aw-hub-id').value;
         const q = (document.getElementById('aw-search')?.value || '').trim().toLowerCase();
+        const stateFilter = document.getElementById('aw-filter-state')?.value || '';
 
         const visible = awCurrentProvinceWards.filter(function (w) {
+            if (stateFilter === 'UNASSIGNED' && w.assignedHubId) return false;
+            if (stateFilter === 'CURRENT' && w.assignedHubId !== hubId) return false;
+            if (stateFilter === 'OTHER' && (!w.assignedHubId || w.assignedHubId === hubId)) return false;
             if (!q) return true;
             return (w.code + ' ' + w.name).toLowerCase().includes(q);
         });
 
+        if (countEl) {
+            countEl.textContent = 'Danh sách Phường / Xã (' + visible.length + '/' + awCurrentProvinceWards.length + ')';
+        }
+
         if (visible.length === 0) {
-            listEl.innerHTML = '<div class="p-4 text-center text-muted small">Không có Phường/Xã nào khớp tìm kiếm.</div>';
+            listEl.innerHTML = '<div class="p-4 text-center text-muted small">Không có Phường/Xã nào khớp điều kiện lọc.</div>';
             return;
         }
 
@@ -674,8 +1398,8 @@
             const checked = awSelectedWardCodes.has(w.code) ? ' checked' : '';
             const otherHub = w.assignedHubId && w.assignedHubId !== hubId ? hubById.get(w.assignedHubId) : null;
             const otherTag = otherHub
-                ? '<span class="le-badge le-badge-warning" style="font-size:10px;">Đang thuộc ' + esc(otherHub.code) + '</span>'
-                : '';
+                ? '<span class="le-badge le-badge-warning" style="font-size:10px;" title="Lưu sẽ chuyển từ ' + esc(otherHub.code) + ' sang Hub này">Đang thuộc ' + esc(otherHub.code) + '</span>'
+                : (!w.assignedHubId ? '<span class="le-badge le-badge-neutral" style="font-size:10px;">Chưa gán</span>' : '');
 
             return '<label class="le-ward-picker-item">' +
                 '<span class="d-flex align-items-center gap-2">' +
@@ -699,8 +1423,8 @@
             return;
         }
         chipsEl.innerHTML = codes.map(function (c) {
-            return '<span class="badge text-bg-light border font-monospace d-inline-flex align-items-center gap-1">' +
-                esc(c) +
+            return '<span class="badge text-bg-light border d-inline-flex align-items-center gap-1" title="' + esc(c) + '">' +
+                esc(formatWardDisplay(c)) +
                 '<button type="button" class="btn-close" style="width:8px;height:8px;font-size:8px;" data-remove-ward="' + esc(c) + '" aria-label="Bỏ ' + esc(c) + '"></button>' +
             '</span>';
         }).join('');
@@ -715,7 +1439,9 @@
 
         const codes = Array.from(awSelectedWardCodes);
         const btn = document.getElementById('btn-save-wards');
+        const originalText = btn.textContent;
         btn.disabled = true;
+        btn.textContent = 'Đang lưu...';
 
         try {
             // Use PUT /api/ops/hubs/{id} so both additions AND removals of wards are synced cleanly
@@ -752,21 +1478,27 @@
             setBoxError('aw-form-error', 'Lỗi kết nối máy chủ.');
         } finally {
             btn.disabled = false;
+            btn.textContent = originalText;
         }
     }
 
     function exportHubsCsv() {
         const rows = getFilteredHubs();
-        const header = ['Code', 'Name', 'Level', 'ParentHubCode', 'Lat', 'Lng', 'AssignedWardCount', 'AssignedWardCodes'];
+        if (rows.length === 0) {
+            showPageAlert('warning', 'Không có điểm Hub nào phù hợp bộ lọc để xuất CSV.');
+            return;
+        }
+        const header = ['Mã Hub', 'Tên Hub', 'Cấp Hub', 'Mã Hub cấp trên', 'Vĩ độ', 'Kinh độ', 'Số Phường/Xã phụ trách', 'Danh sách mã Phường/Xã'];
         const csvLines = [header.join(',')];
 
         rows.forEach(function (h) {
             const parent = h.parentHubId ? hubById.get(h.parentHubId) : null;
             const wards = Array.isArray(h.assignedWardCodes) ? h.assignedWardCodes : [];
+            const levelLabel = (LEVEL_META[h.level] && LEVEL_META[h.level].label) || h.level || '';
             const cols = [
                 h.code || '',
                 h.name || '',
-                h.level || '',
+                levelLabel,
                 parent ? parent.code : '',
                 h.lat != null ? h.lat : '',
                 h.lng != null ? h.lng : '',
@@ -782,18 +1514,31 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'ute-express-hubs.csv';
+        a.download = 'ute-express-mang-luoi-hub.csv';
         document.body.appendChild(a);
         a.click();
         a.remove();
         URL.revokeObjectURL(url);
+        showPageAlert('success', 'Đã xuất ' + rows.length + ' điểm Hub ra tệp CSV.');
+    }
+
+    function setRefreshLoading(loading) {
+        const btn = document.getElementById('btn-refresh-hubs');
+        const icon = document.getElementById('icon-refresh-hubs');
+        if (btn) btn.disabled = loading;
+        if (icon) icon.classList.toggle('le-spin', loading);
     }
 
     async function loadHubs() {
+        setRefreshLoading(true);
+        hubsLoadFailed = false;
         try {
             const res = await global.apiFetch('/api/ops/hubs');
             if (!res.ok) {
+                hubsLoadFailed = true;
                 showPageAlert('danger', await extractErrorMessage(res, 'Không thể tải danh sách Hub.'));
+                renderDirectoryTable();
+                renderHierarchyTree();
                 return;
             }
             const data = await res.json();
@@ -804,36 +1549,91 @@
             populateParentFilterSelect();
             renderDirectoryTable();
             renderHierarchyTree();
+
+            const mapPanel = document.getElementById('panel-map');
+            if (mapPanel && !mapPanel.classList.contains('d-none')) {
+                renderNetworkMap();
+            }
         } catch (_) {
+            hubsLoadFailed = true;
             showPageAlert('danger', 'Không thể kết nối máy chủ để tải dữ liệu Hub.');
+            renderDirectoryTable();
+            renderHierarchyTree();
+        } finally {
+            setRefreshLoading(false);
         }
     }
 
-    function bindTabs() {
-        const buttons = document.querySelectorAll('[data-hub-tab]');
-        buttons.forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                const targetId = btn.getAttribute('data-hub-tab');
-                buttons.forEach(function (b) {
-                    const active = b === btn;
-                    b.classList.toggle('is-active', active);
-                    b.setAttribute('aria-selected', String(active));
-                    const panel = document.getElementById(b.getAttribute('data-hub-tab'));
-                    if (panel) panel.classList.toggle('d-none', !active);
-                });
-                if (targetId === 'panel-coverage') {
-                    fetchProvincesIfNeeded();
-                }
+    function resetHubFilters() {
+        document.getElementById('filter-hub-search').value = '';
+        document.getElementById('filter-hub-level').value = '';
+        document.getElementById('filter-hub-parent').value = '';
+        document.getElementById('filter-hub-ward-state').value = '';
+        activeKpiFilter = 'ALL';
+        syncKpiCardActiveState();
+        hubCurrentPage = 0;
+        renderDirectoryTable();
+    }
+
+    function applyKpiFilter(filterKey) {
+        activeKpiFilter = filterKey;
+        syncKpiCardActiveState();
+
+        const levelEl = document.getElementById('filter-hub-level');
+        const parentEl = document.getElementById('filter-hub-parent');
+        const wardStateEl = document.getElementById('filter-hub-ward-state');
+
+        if (filterKey === 'ALL') {
+            if (levelEl) levelEl.value = '';
+            if (parentEl) parentEl.value = '';
+            if (wardStateEl) wardStateEl.value = '';
+            switchTab('panel-directory');
+            hubCurrentPage = 0;
+            renderDirectoryTable();
+        } else if (filterKey === 'REGIONAL_HUB' || filterKey === 'LOCAL_POST_OFFICE') {
+            if (levelEl) levelEl.value = filterKey;
+            if (parentEl) parentEl.value = '';
+            if (wardStateEl) wardStateEl.value = '';
+            switchTab('panel-directory');
+            hubCurrentPage = 0;
+            renderDirectoryTable();
+        } else if (filterKey === 'COVERAGE') {
+            const hasUnassigned = allHubs.some(function (h) {
+                return !Array.isArray(h.assignedWardCodes) || h.assignedWardCodes.length === 0;
             });
-        });
+            if (hasUnassigned) {
+                if (levelEl) levelEl.value = '';
+                if (parentEl) parentEl.value = '';
+                if (wardStateEl) wardStateEl.value = 'UNASSIGNED';
+                switchTab('panel-directory');
+                hubCurrentPage = 0;
+                renderDirectoryTable();
+            } else {
+                switchTab('panel-coverage');
+            }
+        }
     }
 
     function bindEvents() {
-        bindTabs();
+        document.querySelectorAll('[data-hub-tab]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                switchTab(btn.getAttribute('data-hub-tab'));
+            });
+        });
+
+        document.querySelectorAll('[data-kpi-filter]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                applyKpiFilter(btn.getAttribute('data-kpi-filter'));
+            });
+        });
 
         document.getElementById('btn-refresh-hubs')?.addEventListener('click', function () {
+            hidePageAlert();
             wardsCacheByProvince.clear();
             loadHubs();
+            if (document.getElementById('cov-province')?.value) {
+                loadCoverageForProvince();
+            }
         });
         document.getElementById('btn-export-hubs-csv')?.addEventListener('click', exportHubsCsv);
         document.getElementById('btn-open-create-hub')?.addEventListener('click', openCreateHubModal);
@@ -841,20 +1641,72 @@
         let searchTimer = null;
         document.getElementById('filter-hub-search')?.addEventListener('input', function () {
             clearTimeout(searchTimer);
-            searchTimer = setTimeout(renderDirectoryTable, 200);
+            searchTimer = setTimeout(function () {
+                hubCurrentPage = 0;
+                renderDirectoryTable();
+            }, 200);
         });
-        document.getElementById('filter-hub-level')?.addEventListener('change', renderDirectoryTable);
-        document.getElementById('filter-hub-parent')?.addEventListener('change', renderDirectoryTable);
-        document.getElementById('btn-reset-hub-filters')?.addEventListener('click', function () {
-            document.getElementById('filter-hub-search').value = '';
-            document.getElementById('filter-hub-level').value = '';
-            document.getElementById('filter-hub-parent').value = '';
+        ['filter-hub-level', 'filter-hub-parent', 'filter-hub-ward-state'].forEach(function (id) {
+            document.getElementById(id)?.addEventListener('change', function () {
+                activeKpiFilter = '';
+                syncKpiCardActiveState();
+                hubCurrentPage = 0;
+                renderDirectoryTable();
+            });
+        });
+        document.getElementById('btn-reset-hub-filters')?.addEventListener('click', resetHubFilters);
+        document.getElementById('hubs-page-size')?.addEventListener('change', function (e) {
+            hubPageSize = Number(e.target.value) || 20;
+            hubCurrentPage = 0;
             renderDirectoryTable();
+        });
+        document.getElementById('hubs-pagination')?.addEventListener('click', function (e) {
+            const btn = e.target.closest('[data-page]');
+            if (!btn || btn.closest('.disabled') || btn.closest('.active')) return;
+            const p = Number(btn.getAttribute('data-page'));
+            if (!isNaN(p) && p >= 0) {
+                hubCurrentPage = p;
+                renderDirectoryTable();
+            }
         });
 
         // Hub form events
         document.getElementById('hf-level')?.addEventListener('change', function () {
             populateFormParentSelect(document.getElementById('hf-id').value || null);
+        });
+        document.getElementById('hf-coord-province')?.addEventListener('change', async function (e) {
+            const code = e.target.value;
+            const wardEl = document.getElementById('hf-coord-ward');
+            if (!wardEl) return;
+            if (!code) {
+                wardEl.innerHTML = '<option value="">-- Chọn Tỉnh trước --</option>';
+                wardEl.disabled = true;
+                return;
+            }
+            wardEl.disabled = true;
+            wardEl.innerHTML = '<option value="">Đang tải Phường/Xã...</option>';
+            const res = await fetchWardsByProvince(code, false);
+            if (!res.ok) {
+                wardEl.innerHTML = '<option value="">Không tải được Phường/Xã</option>';
+                return;
+            }
+            const esc = global.opsCommon.escapeHtml;
+            wardEl.innerHTML = '<option value="">-- Chọn Phường/Xã để điền tọa độ --</option>' +
+                res.wards.map(function (w) {
+                    const hasCoord = w.centerLat != null && w.centerLng != null;
+                    return '<option value="' + esc(w.code) + '"' + (hasCoord ? '' : ' disabled') + '>' +
+                        esc(w.name) + (hasCoord ? '' : ' (chưa có tọa độ)') + '</option>';
+                }).join('');
+            wardEl.disabled = false;
+        });
+        document.getElementById('hf-coord-ward')?.addEventListener('change', function (e) {
+            const code = e.target.value;
+            if (!code) return;
+            const w = wardMetaByCode.get(code);
+            if (w && w.centerLat != null && w.centerLng != null) {
+                document.getElementById('hf-lat').value = w.centerLat;
+                document.getElementById('hf-lng').value = w.centerLng;
+            }
         });
         document.querySelectorAll('[data-preset-coord]').forEach(function (btn) {
             btn.addEventListener('click', function () {
@@ -868,23 +1720,86 @@
 
         // Coverage tab events
         document.getElementById('cov-province')?.addEventListener('change', loadCoverageForProvince);
-        document.getElementById('cov-search')?.addEventListener('input', renderCoverageTable);
-        document.getElementById('cov-filter-assigned')?.addEventListener('change', renderCoverageTable);
+        let covTimer = null;
+        document.getElementById('cov-search')?.addEventListener('input', function () {
+            clearTimeout(covTimer);
+            covTimer = setTimeout(function () {
+                covCurrentPage = 0;
+                renderCoverageTable();
+            }, 200);
+        });
+        document.getElementById('cov-filter-assigned')?.addEventListener('change', function () {
+            covCurrentPage = 0;
+            renderCoverageTable();
+        });
+        document.getElementById('btn-reset-cov-filters')?.addEventListener('click', function () {
+            document.getElementById('cov-search').value = '';
+            document.getElementById('cov-filter-assigned').value = '';
+            covCurrentPage = 0;
+            renderCoverageTable();
+        });
+        document.getElementById('cov-page-size')?.addEventListener('change', function (e) {
+            covPageSize = Number(e.target.value) || 20;
+            covCurrentPage = 0;
+            renderCoverageTable();
+        });
+        document.getElementById('cov-pagination')?.addEventListener('click', function (e) {
+            const btn = e.target.closest('[data-page]');
+            if (!btn || btn.closest('.disabled') || btn.closest('.active')) return;
+            const p = Number(btn.getAttribute('data-page'));
+            if (!isNaN(p) && p >= 0) {
+                covCurrentPage = p;
+                renderCoverageTable();
+            }
+        });
+
+        // Hierarchy tab events
+        let hierarchyTimer = null;
+        document.getElementById('hierarchy-search')?.addEventListener('input', function () {
+            clearTimeout(hierarchyTimer);
+            hierarchyTimer = setTimeout(renderHierarchyTree, 180);
+        });
+        document.getElementById('btn-hierarchy-expand-all')?.addEventListener('click', function () {
+            hierarchyCollapsedIds.clear();
+            renderHierarchyTree();
+        });
+        document.getElementById('btn-hierarchy-collapse-all')?.addEventListener('click', function () {
+            allHubs.forEach(function (h) {
+                if (h.level === 'REGIONAL_HUB' || !h.parentHubId) {
+                    hierarchyCollapsedIds.add(h.id);
+                }
+            });
+            renderHierarchyTree();
+        });
+
+        // Map tab events
+        document.getElementById('map-level-filter')?.addEventListener('change', renderNetworkMap);
+        document.getElementById('btn-fit-hub-map')?.addEventListener('click', renderNetworkMap);
 
         // Assign wards modal events
         document.getElementById('aw-province')?.addEventListener('change', async function (e) {
+            setBoxError('aw-form-error', '');
             const code = e.target.value;
             if (!code) {
                 awCurrentProvinceWards = [];
                 document.getElementById('aw-ward-list').innerHTML =
                     '<div class="p-4 text-center text-muted small">Chọn Tỉnh/Thành phố để hiển thị danh sách Phường/Xã.</div>';
+                document.getElementById('aw-list-count-label').textContent = 'Danh sách Phường / Xã';
                 return;
             }
             document.getElementById('aw-ward-list').innerHTML = '<div class="p-4 text-center text-muted small">Đang tải...</div>';
-            awCurrentProvinceWards = await fetchWardsByProvince(code, false);
+            const res = await fetchWardsByProvince(code, false);
+            if (!res.ok) {
+                awCurrentProvinceWards = [];
+                setBoxError('aw-form-error', res.error);
+                document.getElementById('aw-ward-list').innerHTML = '<div class="p-4 text-center text-danger small">' + global.opsCommon.escapeHtml(res.error) + '</div>';
+                return;
+            }
+            awCurrentProvinceWards = res.wards;
             renderWardPickerList();
         });
         document.getElementById('aw-search')?.addEventListener('input', renderWardPickerList);
+        document.getElementById('aw-filter-state')?.addEventListener('change', renderWardPickerList);
         document.getElementById('aw-ward-list')?.addEventListener('change', function (e) {
             if (!e.target.classList.contains('aw-ward-cb')) return;
             if (e.target.checked) awSelectedWardCodes.add(e.target.value);
@@ -918,8 +1833,13 @@
             renderSelectedWardChips();
         });
         document.getElementById('assign-wards-form')?.addEventListener('submit', handleSaveAssignedWards);
+        document.getElementById('quick-assign-ward-form')?.addEventListener('submit', handleQuickAssignWardSubmit);
 
         // Drawer action buttons
+        document.getElementById('drawer-btn-copy-code')?.addEventListener('click', function () {
+            const hub = selectedDrawerHubId ? hubById.get(selectedDrawerHubId) : null;
+            if (hub) copyHubCode(hub.code, this);
+        });
         document.getElementById('drawer-btn-edit')?.addEventListener('click', function () {
             if (selectedDrawerHubId) openEditHubModal(selectedDrawerHubId);
         });
@@ -930,7 +1850,7 @@
             if (selectedDrawerHubId) openDeleteHubModal(selectedDrawerHubId);
         });
 
-        // Delegated actions across directory, coverage, hierarchy, and drawer
+        // Delegated actions across directory, coverage, hierarchy, map popup, and drawer
         document.addEventListener('click', function (e) {
             const btn = e.target.closest('[data-action]');
             if (btn) {
@@ -944,20 +1864,37 @@
                     openAssignWardsModal(id);
                 } else if (action === 'delete' && id) {
                     openDeleteHubModal(id);
+                } else if (action === 'copy-code') {
+                    const code = btn.getAttribute('data-code');
+                    const inlineBtn = btn.classList.contains('le-copy-inline-btn') ? btn : null;
+                    copyHubCode(code, inlineBtn);
                 } else if (action === 'empty-create-hub') {
                     openCreateHubModal();
+                } else if (action === 'reset-hub-filters') {
+                    resetHubFilters();
+                } else if (action === 'reset-cov-filters') {
+                    document.getElementById('cov-search').value = '';
+                    document.getElementById('cov-filter-assigned').value = '';
+                    covCurrentPage = 0;
+                    renderCoverageTable();
+                } else if (action === 'retry-hubs') {
+                    hidePageAlert();
+                    loadHubs();
+                } else if (action === 'retry-coverage') {
+                    loadCoverageForProvince();
+                } else if (action === 'toggle-tree-node' && id) {
+                    if (hierarchyCollapsedIds.has(id)) hierarchyCollapsedIds.delete(id);
+                    else hierarchyCollapsedIds.add(id);
+                    renderHierarchyTree();
                 } else if (action === 'quick-assign-ward') {
                     const wardCode = btn.getAttribute('data-ward');
-                    const defaultHub = allHubs.find(function (h) { return h.level === 'LOCAL_POST_OFFICE'; }) || allHubs[0];
-                    if (defaultHub) {
-                        openAssignWardsModal(defaultHub.id, wardCode);
-                    }
+                    if (wardCode) openQuickAssignWardModal(wardCode);
                 }
                 return;
             }
 
             const row = e.target.closest('tr[data-row-hub-id]');
-            if (row && !e.target.closest('button, a, input, select')) {
+            if (row && !e.target.closest('button, a, input, select, .dropdown-menu')) {
                 openDetailDrawer(row.getAttribute('data-row-hub-id'));
             }
         });
@@ -970,14 +1907,17 @@
         if (global.bootstrap) {
             const m1 = document.getElementById('hubFormModal');
             const m2 = document.getElementById('assignWardsModal');
-            const m3 = document.getElementById('deleteHubModal');
+            const m3 = document.getElementById('quickAssignWardModal');
+            const m4 = document.getElementById('deleteHubModal');
             const d1 = document.getElementById('hubDetailDrawer');
             if (m1) hubFormModalInstance = new global.bootstrap.Modal(m1);
             if (m2) assignWardsModalInstance = new global.bootstrap.Modal(m2);
-            if (m3) deleteHubModalInstance = new global.bootstrap.Modal(m3);
+            if (m3) quickAssignWardModalInstance = new global.bootstrap.Modal(m3);
+            if (m4) deleteHubModalInstance = new global.bootstrap.Modal(m4);
             if (d1) detailDrawerInstance = new global.bootstrap.Offcanvas(d1);
         }
 
+        syncKpiCardActiveState();
         bindEvents();
         loadHubs();
     });

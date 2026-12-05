@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="vi" xmlns:th="http://www.thymeleaf.org"
       th:replace="~{layout/base :: layout(
-          pageTitle=${'Chi tiết vận đơn ' + trackingCode + ' — UTE Express'},
+          pageTitle=${'Chi tiết vận đơn ' + trackingCode + ' — UTE EXPRESS'},
           extraCss=~{::extraCss},
           content=~{::content},
           extraScripts=~{::extraScripts}
@@ -18,8 +18,11 @@
         <main id="main-content" class="le-ops-main"
               th:attr="data-shipment-id=${shipment != null ? shipment.id() : ''},
                        data-tracking-code=${shipment != null ? shipment.trackingCode() : trackingCode},
+                       data-status=${shipment != null ? shipment.currentStatus().name() : ''},
                        data-origin-hub-id=${shipment != null && shipment.originHubId() != null ? shipment.originHubId() : ''},
                        data-origin-hub-name=${shipment != null && shipment.originHubName() != null ? shipment.originHubName() : ''},
+                       data-dest-hub-name=${shipment != null && shipment.destHubName() != null ? shipment.destHubName() : ''},
+                       data-current-hub-name=${shipment != null && shipment.currentHubName() != null ? shipment.currentHubName() : ''},
                        data-actual-weight=${shipment != null && shipment.actualWeightGram() != null ? shipment.actualWeightGram() : ''},
                        data-length-cm=${shipment != null && shipment.lengthCm() != null ? shipment.lengthCm() : ''},
                        data-width-cm=${shipment != null && shipment.widthCm() != null ? shipment.widthCm() : ''},
@@ -35,7 +38,7 @@
             </div>
 
             <!-- NOT FOUND STATE -->
-            <section th:if="${notFound}" class="le-card p-5 text-center my-4">
+            <section th:if="${notFound}" class="le-card p-5 text-center my-4 le-no-print">
                 <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-3"
                      style="width:56px;height:56px;background:var(--le-rose);color:var(--le-primary-hover);">
                     <i data-lucide="package-x" style="width:26px;height:26px;" aria-hidden="true"></i>
@@ -52,28 +55,27 @@
             <!-- SHIPMENT FOUND CONTENT -->
             <th:block th:if="${!notFound && shipment != null}">
                 <!-- Page Header & Operational Actions -->
-                <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-4">
+                <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-4 le-no-print">
                     <div>
                         <div class="d-flex flex-wrap align-items-center gap-2">
-                            <h1 class="le-ops-page-title font-monospace le-tabular" th:text="${shipment.trackingCode()}">LE2611...</h1>
-                            <button type="button" id="btn-copy-tracking" class="le-btn-icon le-no-print"
-                                    title="Sao chép mã vận đơn" aria-label="Sao chép mã vận đơn"
+                            <h1 class="le-ops-page-title font-monospace le-tabular" th:text="${shipment.trackingCode()}">UTE2612...</h1>
+                            <button type="button" id="btn-copy-tracking" class="le-btn-icon"
+                                    data-detail-tooltip="1" title="Sao chép mã vận đơn" aria-label="Sao chép mã vận đơn"
                                     style="width:32px;height:32px;min-height:32px;">
                                 <i data-lucide="copy" style="width:14px;height:14px;" aria-hidden="true"></i>
                             </button>
                             <span id="detail-status-badge"
                                   th:attr="data-status=${shipment.currentStatus().name()}"
                                   class="le-badge le-badge-neutral"
-                                  th:text="${shipment.currentStatus().name()}">CREATED</span>
+                                  th:text="${shipment.currentStatus().name()}">Mới tạo</span>
                         </div>
                         <p class="le-ops-page-subtitle">
                             Dịch vụ: <strong th:text="${shipment.serviceTypeName()}">—</strong>
-                            (<span class="font-monospace" th:text="${shipment.serviceTypeCode()}">—</span>)
                             · Tạo lúc <span class="le-tabular" th:text="${createdAtFormatted}">—</span>
                         </p>
                     </div>
 
-                    <div class="d-flex flex-wrap align-items-center gap-2 le-no-print">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
                         <button type="button" id="btn-print-label" class="le-btn le-btn-tertiary">
                             <i data-lucide="printer" style="width:15px;height:15px;" aria-hidden="true"></i>
                             <span>In nhãn / Barcode</span>
@@ -99,7 +101,7 @@
                     </div>
                 </div>
 
-                <!-- Feedback Alert Banner -->
+                <!-- Feedback Alert Banner (for operation results) -->
                 <div id="detail-alert" class="alert d-none mb-4 le-no-print" role="alert"></div>
 
                 <!-- Tab Switcher -->
@@ -113,73 +115,83 @@
                 </div>
 
                 <!-- PANEL 1: OVERVIEW -->
-                <div id="panel-overview" role="tabpanel" class="d-flex flex-column gap-4">
+                <div id="panel-overview" role="tabpanel" class="d-flex flex-column gap-4 le-no-print">
 
-                    <!-- 1. Shipment Overview Information -->
+                    <!-- Shipment Route & Schedule Summary -->
                     <section class="le-card p-4">
-                        <h2 class="h6 fw-bold mb-3">1. Thông tin chung vận đơn</h2>
+                        <h2 class="h6 fw-bold mb-3">Tuyến vận chuyển &amp; Tiến độ</h2>
                         <div class="row g-3">
-                            <div class="col-6 col-md-4 col-xl-2">
-                                <div class="small text-muted">Mã vận đơn</div>
-                                <div class="fw-bold font-monospace small mt-1" th:text="${shipment.trackingCode()}">—</div>
-                            </div>
-                            <div class="col-6 col-md-4 col-xl-2">
-                                <div class="small text-muted">Gói dịch vụ</div>
-                                <div class="fw-semibold small mt-1" th:text="${shipment.serviceTypeName()}">—</div>
-                            </div>
-                            <div class="col-6 col-md-4 col-xl-2">
+                            <div class="col-6 col-md-3">
                                 <div class="small text-muted">Hub gốc</div>
                                 <div class="fw-semibold small mt-1" th:text="${shipment.originHubName() ?: 'Chưa xác định'}">—</div>
                             </div>
-                            <div class="col-6 col-md-4 col-xl-2">
+                            <div class="col-6 col-md-3">
                                 <div class="small text-muted">Hub đích</div>
                                 <div class="fw-semibold small mt-1" th:text="${shipment.destHubName() ?: 'Chưa xác định'}">—</div>
                             </div>
-                            <div class="col-6 col-md-4 col-xl-2">
-                                <div class="small text-muted">Hub hiện tại</div>
-                                <div class="fw-semibold small mt-1" style="color:var(--le-on-teal-container);"
-                                     th:text="${shipment.currentHubName() ?: 'Chưa vào Hub'}">—</div>
+                            <div class="col-6 col-md-3">
+                                <div class="small text-muted">Vị trí hiện tại</div>
+                                <div class="mt-1">
+                                    <span id="detail-location-pill" class="le-hub-current-pill">
+                                        <i data-lucide="map-pin" style="width:12px;height:12px;" aria-hidden="true"></i>
+                                        <span id="detail-location-text" th:text="${shipment.currentHubName() ?: 'Đang cập nhật'}">—</span>
+                                    </span>
+                                </div>
                             </div>
-                            <div class="col-6 col-md-4 col-xl-2">
+                            <div class="col-6 col-md-3">
                                 <div class="small text-muted">Giao dự kiến</div>
                                 <div class="fw-semibold small le-tabular mt-1"
-                                     th:text="${shipment.scheduledDeliveryDate() != null ? shipment.scheduledDeliveryDate() : 'Theo chuẩn SLA'}">—</div>
+                                     th:text="${shipment.scheduledDeliveryDate() != null ? #temporals.format(shipment.scheduledDeliveryDate(), 'dd/MM/yyyy') : 'Theo chuẩn SLA'}">—</div>
                             </div>
                         </div>
                     </section>
 
-                    <!-- 2. Sender & Receiver | 3. Package & Codes -->
+                    <!-- Sender & Receiver | Package & Codes -->
                     <div class="row g-4">
                         <div class="col-12 col-lg-6">
                             <section class="le-card p-4 h-100">
-                                <h2 class="h6 fw-bold mb-3">2. Người gửi &amp; Người nhận</h2>
+                                <h2 class="h6 fw-bold mb-3">Người gửi &amp; Người nhận</h2>
                                 <div class="row g-3">
                                     <div class="col-12 col-sm-6">
                                         <div class="le-metric-box">
-                                            <div class="d-flex justify-content-between align-items-center mb-1">
-                                                <span class="small fw-bold text-uppercase text-muted" style="font-size:11px;">Người gửi (Pickup)</span>
+                                            <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                                                <span class="small fw-bold text-uppercase text-muted" style="font-size:11px;">Người gửi</span>
                                                 <span class="le-badge le-badge-neutral" style="font-size:10px;"
                                                       th:if="${shipment.pickupAddress() != null && shipment.pickupAddress().normalizationStatus() != null}"
                                                       th:text="${shipment.pickupAddress().normalizationStatus().name()}">VERIFIED</span>
                                             </div>
                                             <div class="fw-bold mt-1" th:text="${shipment.senderName()}">—</div>
-                                            <div class="small text-muted font-monospace" th:text="${shipment.senderPhone()}">—</div>
-                                            <div class="small mt-2 text-muted"
-                                                 th:text="${pickupAddressText}">—</div>
+                                            <div class="d-inline-flex align-items-center gap-1 mt-1">
+                                                <span class="small text-muted font-monospace le-tabular" th:text="${shipment.senderPhone()}">—</span>
+                                                <button type="button" class="le-copy-inline-btn"
+                                                        th:if="${shipment.senderPhone() != null && !#strings.isEmpty(shipment.senderPhone())}"
+                                                        th:attr="data-copy-text=${shipment.senderPhone()},data-copy-label='SĐT người gửi'"
+                                                        data-detail-tooltip="1" title="Sao chép SĐT người gửi" aria-label="Sao chép SĐT người gửi">
+                                                    <i data-lucide="copy" style="width:12px;height:12px;" aria-hidden="true"></i>
+                                                </button>
+                                            </div>
+                                            <div class="small mt-2 text-muted" th:text="${pickupAddressText}">—</div>
                                         </div>
                                     </div>
                                     <div class="col-12 col-sm-6">
                                         <div class="le-metric-box">
-                                            <div class="d-flex justify-content-between align-items-center mb-1">
-                                                <span class="small fw-bold text-uppercase text-muted" style="font-size:11px;">Người nhận (Delivery)</span>
+                                            <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                                                <span class="small fw-bold text-uppercase text-muted" style="font-size:11px;">Người nhận</span>
                                                 <span class="le-badge le-badge-neutral" style="font-size:10px;"
                                                       th:if="${shipment.deliveryAddress() != null && shipment.deliveryAddress().normalizationStatus() != null}"
                                                       th:text="${shipment.deliveryAddress().normalizationStatus().name()}">VERIFIED</span>
                                             </div>
                                             <div class="fw-bold mt-1" th:text="${shipment.receiverName()}">—</div>
-                                            <div class="small text-muted font-monospace" th:text="${shipment.receiverPhone()}">—</div>
-                                            <div class="small mt-2 text-muted"
-                                                 th:text="${deliveryAddressText}">—</div>
+                                            <div class="d-inline-flex align-items-center gap-1 mt-1">
+                                                <span class="small text-muted font-monospace le-tabular" th:text="${shipment.receiverPhone()}">—</span>
+                                                <button type="button" class="le-copy-inline-btn"
+                                                        th:if="${shipment.receiverPhone() != null && !#strings.isEmpty(shipment.receiverPhone())}"
+                                                        th:attr="data-copy-text=${shipment.receiverPhone()},data-copy-label='SĐT người nhận'"
+                                                        data-detail-tooltip="1" title="Sao chép SĐT người nhận" aria-label="Sao chép SĐT người nhận">
+                                                    <i data-lucide="copy" style="width:12px;height:12px;" aria-hidden="true"></i>
+                                                </button>
+                                            </div>
+                                            <div class="small mt-2 text-muted" th:text="${deliveryAddressText}">—</div>
                                         </div>
                                     </div>
                                 </div>
@@ -188,7 +200,7 @@
 
                         <div class="col-12 col-lg-6">
                             <section class="le-card p-4 h-100">
-                                <h2 class="h6 fw-bold mb-3">3. Kiện hàng &amp; Tem mã vạch</h2>
+                                <h2 class="h6 fw-bold mb-3">Kiện hàng &amp; Tem mã vạch</h2>
                                 <div class="row g-3 align-items-center">
                                     <div class="col-12 col-sm-7">
                                         <div class="row g-2 small">
@@ -196,10 +208,15 @@
                                                 <div class="text-muted">Cân thực tế</div>
                                                 <div class="fw-bold le-tabular" th:text="${#numbers.formatInteger(shipment.actualWeightGram() ?: 0, 1, 'POINT') + ' g'}">0 g</div>
                                             </div>
-                                            <div class="col-6">
+                                            <div class="col-6"
+                                                 th:with="isVolumetric=${shipment.chargeableWeightGram() != null && shipment.actualWeightGram() != null && shipment.chargeableWeightGram() > shipment.actualWeightGram()}">
                                                 <div class="text-muted">KL tính cước</div>
-                                                <div class="fw-bold le-tabular" style="color:var(--le-primary-hover);"
-                                                     th:text="${#numbers.formatInteger(shipment.chargeableWeightGram() ?: 0, 1, 'POINT') + ' g'}">0 g</div>
+                                                <div class="d-flex flex-wrap align-items-center gap-1">
+                                                    <span class="fw-bold le-tabular"
+                                                          th:style="${isVolumetric} ? 'color:var(--le-warning);' : 'color:var(--le-on-surface);'"
+                                                          th:text="${#numbers.formatInteger(shipment.chargeableWeightGram() ?: 0, 1, 'POINT') + ' g'}">0 g</span>
+                                                    <span th:if="${isVolumetric}" class="le-badge le-badge-warning" style="font-size:10px;">Quy đổi</span>
+                                                </div>
                                             </div>
                                             <div class="col-6">
                                                 <div class="text-muted">Kích thước (D×R×C)</div>
@@ -213,7 +230,7 @@
                                             <div class="col-12" th:if="${shipment.deliveryTimeWindowStart() != null && shipment.deliveryTimeWindowEnd() != null}">
                                                 <div class="text-muted">Khung giờ hẹn giao</div>
                                                 <div class="fw-semibold le-tabular"
-                                                     th:text="${shipment.deliveryTimeWindowStart() + ':00 – ' + shipment.deliveryTimeWindowEnd() + ':00'}">—</div>
+                                                     th:text="${#numbers.formatInteger(shipment.deliveryTimeWindowStart() / 60, 2) + ':' + #numbers.formatInteger(shipment.deliveryTimeWindowStart() % 60, 2) + ' – ' + #numbers.formatInteger(shipment.deliveryTimeWindowEnd() / 60, 2) + ':' + #numbers.formatInteger(shipment.deliveryTimeWindowEnd() % 60, 2)}">—</div>
                                             </div>
                                         </div>
                                     </div>
@@ -235,13 +252,15 @@
                         </div>
                     </div>
 
-                    <!-- 4. Financial Information (Primary Top Accent) -->
-                    <section class="le-card le-card-accent-top p-4">
+                    <!-- Financial Information (Primary Top Accent) -->
+                    <section class="le-card le-card-accent-top p-4"
+                             th:with="isReceiverPayer=${shipment.feePayer() != null && shipment.feePayer().name() == 'RECEIVER'},
+                                      isNegativeNet=${!isReceiverPayer && (shipment.codAmount() != null && shipment.shippingFee() != null ? shipment.codAmount().compareTo(shipment.shippingFee()) < 0 : (shipment.codAmount() == null && shipment.shippingFee() != null && shipment.shippingFee().signum() > 0))}">
                         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                            <h2 class="h6 fw-bold mb-0">4. Thông tin tài chính &amp; Thu hộ COD</h2>
+                            <h2 class="h6 fw-bold mb-0">Thông tin tài chính &amp; Thu hộ COD</h2>
                             <span class="le-badge le-badge-neutral"
-                                  th:text="${shipment.feePayer() != null && shipment.feePayer().name() == 'RECEIVER' ? 'Người trả cước: Người nhận (RECEIVER)' : 'Người trả cước: Shop gửi (SENDER)'}">
-                                Người trả cước
+                                  th:text="${isReceiverPayer ? 'Bên trả cước: Người nhận' : 'Bên trả cước: Shop gửi'}">
+                                Bên trả cước
                             </span>
                         </div>
 
@@ -257,54 +276,67 @@
                                 <div class="le-metric-box">
                                     <div class="small text-muted">Cước cơ bản</div>
                                     <div class="fw-bold fs-6 le-tabular mt-1" th:text="${baseFeeFormatted}">0 đ</div>
-                                    <div class="small text-muted" th:text="${'Phí hoàn dự kiến: ' + returnFeeFormatted}">Phí hoàn: 0 đ</div>
+                                    <div class="small text-muted"
+                                         title="Chỉ phát sinh khi đơn hàng giao không thành công và phải hoàn về Shop"
+                                         th:text="${'Phí hoàn dự kiến: ' + returnFeeFormatted}">Phí hoàn dự kiến: 0 đ</div>
                                 </div>
                             </div>
                             <div class="col-6 col-md-4 col-xl">
                                 <div class="le-metric-box">
-                                    <div class="small text-muted">Phí bảo hiểm + Tổng cước</div>
-                                    <div class="fw-bold fs-6 le-tabular mt-1" th:text="${shippingFeeFormatted}">0 đ</div>
-                                    <div class="small text-muted" th:text="${'Trong đó khai giá: ' + insuranceFeeFormatted}">Khai giá: 0 đ</div>
+                                    <div class="small text-muted">Phí bảo hiểm</div>
+                                    <div class="fw-bold fs-6 le-tabular mt-1" th:text="${insuranceFeeFormatted}">0 đ</div>
+                                    <div class="small text-muted" th:text="${'Tổng cước: ' + shippingFeeFormatted}">Tổng cước: 0 đ</div>
                                 </div>
                             </div>
                             <div class="col-6 col-md-6 col-xl">
-                                <div class="le-metric-box is-rose">
-                                    <div class="small fw-semibold" style="color:var(--le-wine);">Thu người nhận (Collect)</div>
-                                    <div class="fw-bold fs-5 le-tabular mt-1" style="color:var(--le-primary-hover);" th:text="${amountToCollectFormatted}">0 đ</div>
-                                    <div class="small" style="color:var(--le-wine);"
-                                         th:text="${shipment.feePayer() != null && shipment.feePayer().name() == 'RECEIVER' ? '= COD + Tổng cước' : '= COD (Shop chịu cước)'}">—</div>
+                                <div class="le-metric-box">
+                                    <div class="small fw-semibold text-muted">Tổng thu người nhận</div>
+                                    <div class="fw-bold fs-5 le-tabular mt-1" style="color:var(--le-on-surface);" th:text="${amountToCollectFormatted}">0 đ</div>
+                                    <div class="small text-muted"
+                                         th:text="${isReceiverPayer ? '= COD + Tổng cước' : '= COD (Shop chịu cước)'}">—</div>
                                 </div>
                             </div>
                             <div class="col-6 col-md-6 col-xl">
-                                <div class="le-metric-box is-success">
-                                    <div class="small fw-semibold" style="color:var(--le-on-success-container);">Ước tính đối soát Shop</div>
-                                    <div class="fw-bold fs-5 le-tabular mt-1" style="color:var(--le-on-success-container);" th:text="${netPayoutFormatted}">0 đ</div>
-                                    <div class="small" style="color:var(--le-on-success-container);"
-                                         th:text="${shipment.feePayer() != null && shipment.feePayer().name() == 'RECEIVER' ? '= COD' : '= COD − Tổng cước'}">—</div>
+                                <div class="le-metric-box" th:classappend="${isNegativeNet} ? '' : ' is-success'">
+                                    <div class="small fw-semibold"
+                                         th:style="${isNegativeNet} ? 'color:var(--le-warning);' : 'color:var(--le-on-success-container);'"
+                                         th:text="${isNegativeNet ? 'Công nợ cước phát sinh' : 'Ước tính đối soát Shop'}">Ước tính đối soát Shop</div>
+                                    <div class="fw-bold fs-5 le-tabular mt-1"
+                                         th:style="${isNegativeNet} ? 'color:var(--le-on-warning-container);' : 'color:var(--le-on-success-container);'"
+                                         th:text="${netPayoutFormatted}">0 đ</div>
+                                    <div class="small"
+                                         th:style="${isNegativeNet} ? 'color:var(--le-on-warning-container);' : 'color:var(--le-on-success-container);'"
+                                         th:text="${isReceiverPayer ? '= COD' : '= COD − Tổng cước'}">—</div>
                                 </div>
                             </div>
                         </div>
                     </section>
 
-                    <!-- 5. Timeline | 6. Dispatch & Delivery Exceptions -->
+                    <!-- Timeline | Dispatch & Delivery Exceptions -->
                     <div class="row g-4">
                         <div class="col-12 col-lg-7">
                             <section class="le-card p-4 h-100">
-                                <h2 class="h6 fw-bold mb-4">5. Hành trình vận đơn (Tracking Timeline)</h2>
+                                <h2 class="h6 fw-bold mb-4">Hành trình vận đơn</h2>
                                 <div th:if="${events == null || events.isEmpty()}" class="text-muted small py-3">
                                     Chưa có sự kiện hành trình nào được ghi nhận.
                                 </div>
                                 <ol th:if="${events != null && !events.isEmpty()}" class="le-timeline">
                                     <li th:each="ev, stat : ${events}"
                                         class="le-timeline-item"
-                                        th:classappend="${stat.first} ? ' is-latest' : ''">
+                                        th:with="stName=${ev.status().name()},
+                                                 isErrEv=${stName == 'DELIVERY_FAILED' || stName == 'REFUSED' || stName == 'CANCELLED'},
+                                                 isWarnEv=${stName == 'ON_HOLD_FOR_RETURN' || stName == 'RETURN_INITIATED' || stName == 'IN_RETURN_TRANSIT' || stName == 'OUT_FOR_DELIVERY'}"
+                                        th:classappend="${stat.first ? ' is-latest' : ''} + ${isErrEv ? ' is-error' : (isWarnEv ? ' is-warning' : '')}">
                                         <span class="le-timeline-dot"></span>
                                         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
                                             <div class="d-flex flex-wrap align-items-center gap-2">
                                                 <span class="fw-bold small"
                                                       th:attr="data-status-label=${ev.status().name()}"
-                                                      th:text="${ev.status().name()}">CREATED</span>
-                                                <span th:if="${stat.first}" class="le-badge le-badge-danger" style="font-size:10px;">Mới nhất</span>
+                                                      th:text="${ev.status().name()}">Mới tạo</span>
+                                                <span th:if="${stat.first}"
+                                                      class="le-badge"
+                                                      th:classappend="${isErrEv} ? ' le-badge-danger' : (${stName == 'DELIVERED'} ? ' le-badge-success' : ' le-badge-info')"
+                                                      style="font-size:10px;">Mới nhất</span>
                                                 <span th:if="${ev.reasonCode() != null && !#strings.isEmpty(ev.reasonCode())}"
                                                       class="badge text-bg-light border font-monospace" style="font-size:10px;"
                                                       th:text="${ev.reasonCode()}">CODE</span>
@@ -326,18 +358,18 @@
 
                         <div class="col-12 col-lg-5 d-flex flex-column gap-4">
                             <section class="le-card p-4">
-                                <h2 class="h6 fw-bold mb-3">6. Điều phối &amp; Chỉ số giao nhận</h2>
+                                <h2 class="h6 fw-bold mb-3">Điều phối &amp; Chỉ số giao nhận</h2>
                                 <div class="d-flex flex-column gap-2 small">
                                     <div class="le-ops-list-item">
-                                        <span class="text-muted">Số lần lấy hàng (Pickup attempts)</span>
+                                        <span class="text-muted">Số lần lấy hàng</span>
                                         <strong class="le-tabular" th:text="${shipment.pickupAttemptCount() ?: 0}">0</strong>
                                     </div>
                                     <div class="le-ops-list-item">
-                                        <span class="text-muted">Số lần giao hàng (Delivery attempts)</span>
+                                        <span class="text-muted">Số lần giao hàng</span>
                                         <strong class="le-tabular" th:text="${shipment.attemptCount() ?: 0}">0</strong>
                                     </div>
                                     <div class="le-ops-list-item">
-                                        <span class="text-muted">Số lần cứu đơn (Rescue)</span>
+                                        <span class="text-muted">Số lần cứu đơn</span>
                                         <strong class="le-tabular" th:text="${shipment.rescueCount() ?: 0}">0</strong>
                                     </div>
                                     <div class="le-ops-list-item">
@@ -354,7 +386,9 @@
                                         Vận đơn đang ở trạng thái ngoại lệ / hoàn / hủy
                                     </div>
                                     <div class="small" style="color:var(--le-wine);">
-                                        Trạng thái hiện tại: <strong th:text="${shipment.currentStatus().name()}">—</strong>.
+                                        Trạng thái hiện tại:
+                                        <strong th:attr="data-status-label=${shipment.currentStatus().name()}"
+                                                th:text="${shipment.currentStatus().name()}">—</strong>.
                                         Kiểm tra nhật ký sự kiện để xem mã lý do và xử lý cứu đơn hoặc hoàn hàng theo quy trình.
                                     </div>
                                 </div>
@@ -365,13 +399,47 @@
                                     </div>
                                 </div>
                             </section>
+
+                            <!-- Delivery Photo (e-POD) — only shown after DELIVERED -->
+                            <section class="le-card p-4" th:if="${shipment.currentStatus().name() == 'DELIVERED'}">
+                                <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
+                                    <h2 class="h6 fw-bold mb-0">Ảnh giao hàng (e-POD)</h2>
+                                    <a th:if="${podImageUrl != null && !#strings.isEmpty(podImageUrl)}"
+                                       th:href="${podImageUrl}" target="_blank" rel="noopener"
+                                       class="small fw-semibold text-decoration-none" style="color:var(--le-primary);">
+                                        Mở tab mới &nearr;
+                                    </a>
+                                </div>
+
+                                <div th:if="${podImageUrl != null && !#strings.isEmpty(podImageUrl)}">
+                                    <button type="button" id="btn-open-pod-modal"
+                                            class="p-0 border rounded-3 overflow-hidden w-100 bg-light d-block"
+                                            style="cursor:zoom-in;" title="Nhấp để phóng to ảnh giao hàng">
+                                        <img id="pod-preview-img"
+                                             th:src="${podImageUrl}"
+                                             th:alt="${'Ảnh giao hàng vận đơn ' + shipment.trackingCode()}"
+                                             style="width:100%;max-height:220px;object-fit:cover;display:block;">
+                                    </button>
+                                    <div id="pod-load-error" class="le-metric-box d-none small text-muted">
+                                        Không thể tải ảnh giao hàng (tệp ảnh không tồn tại hoặc đã bị gỡ khỏi bộ nhớ).
+                                    </div>
+                                    <div id="pod-zoom-hint" class="small text-muted mt-2">
+                                        Nhấp vào ảnh để xem kích thước đầy đủ.
+                                    </div>
+                                </div>
+
+                                <div th:if="${podImageUrl == null || #strings.isEmpty(podImageUrl)}" class="le-metric-box text-center py-3">
+                                    <i data-lucide="camera" style="width:18px;height:18px;color:var(--le-muted);" aria-hidden="true"></i>
+                                    <div class="small text-muted mt-1">Shipper chưa tải ảnh giao hàng cho vận đơn này.</div>
+                                </div>
+                            </section>
                         </div>
                     </div>
                 </div>
 
                 <!-- PANEL 2: SHIPMENT EVENTS FULL TABLE -->
-                <section id="panel-events" role="tabpanel" class="le-card p-4 d-none">
-                    <h2 class="h6 fw-bold mb-3">Nhật ký sự kiện đầy đủ (Shipment Events)</h2>
+                <section id="panel-events" role="tabpanel" class="le-card p-4 d-none le-no-print">
+                    <h2 class="h6 fw-bold mb-3">Nhật ký sự kiện đầy đủ</h2>
                     <div class="table-responsive">
                         <table class="table le-table">
                             <thead>
@@ -405,13 +473,87 @@
                         </table>
                     </div>
                 </section>
+
+                <!-- PRINT-ONLY SHIPPING LABEL -->
+                <section class="le-print-label d-none d-print-block" aria-label="Phiếu gửi hàng in tem">
+                    <div class="d-flex justify-content-between align-items-center pb-2 mb-2 border-bottom border-dark">
+                        <div>
+                            <div class="fw-bold fs-5">UTE EXPRESS</div>
+                            <div class="small" th:text="${shipment.serviceTypeName()}">Giao hàng</div>
+                        </div>
+                        <div class="text-end">
+                            <div class="fw-bold font-monospace fs-5" th:text="${shipment.trackingCode()}">—</div>
+                            <div class="small" th:text="${'Ngày tạo: ' + createdAtFormatted}">—</div>
+                        </div>
+                    </div>
+
+                    <div class="row g-2 pb-2 mb-2 border-bottom border-dark align-items-center">
+                        <div class="col-7">
+                            <div class="small"><strong>Từ Hub:</strong> <span th:text="${shipment.originHubName() ?: '—'}">—</span></div>
+                            <div class="small"><strong>Đến Hub:</strong> <span th:text="${shipment.destHubName() ?: '—'}">—</span></div>
+                            <div class="small" th:if="${shipment.scheduledDeliveryDate() != null}">
+                                <strong>Giao dự kiến:</strong> <span th:text="${#temporals.format(shipment.scheduledDeliveryDate(), 'dd/MM/yyyy')}">—</span>
+                            </div>
+                            <div class="small" th:if="${shipment.deliveryTimeWindowStart() != null && shipment.deliveryTimeWindowEnd() != null}">
+                                <strong>Khung giờ:</strong>
+                                <span th:text="${#numbers.formatInteger(shipment.deliveryTimeWindowStart() / 60, 2) + ':' + #numbers.formatInteger(shipment.deliveryTimeWindowStart() % 60, 2) + ' – ' + #numbers.formatInteger(shipment.deliveryTimeWindowEnd() / 60, 2) + ':' + #numbers.formatInteger(shipment.deliveryTimeWindowEnd() % 60, 2)}">—</span>
+                            </div>
+                        </div>
+                        <div class="col-5 text-center">
+                            <img th:if="${qrCodeBase64 != null && !#strings.isEmpty(qrCodeBase64)}"
+                                 th:src="${'data:image/png;base64,' + qrCodeBase64}"
+                                 alt="QR Code" style="width:88px;height:88px;object-fit:contain;">
+                        </div>
+                    </div>
+
+                    <div class="row g-2 pb-2 mb-2 border-bottom border-dark small">
+                        <div class="col-6">
+                            <div class="fw-bold text-uppercase">Người gửi</div>
+                            <div class="fw-semibold" th:text="${shipment.senderName()}">—</div>
+                            <div th:text="${shipment.senderPhone()}">—</div>
+                            <div th:text="${pickupAddressText}">—</div>
+                        </div>
+                        <div class="col-6">
+                            <div class="fw-bold text-uppercase">Người nhận</div>
+                            <div class="fw-semibold" th:text="${shipment.receiverName()}">—</div>
+                            <div th:text="${shipment.receiverPhone()}">—</div>
+                            <div th:text="${deliveryAddressText}">—</div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center pb-2 mb-2 border-bottom border-dark">
+                        <div class="small">
+                            <div><strong>KL tính cước:</strong> <span th:text="${#numbers.formatInteger(shipment.chargeableWeightGram() ?: 0, 1, 'POINT') + ' g'}">0 g</span></div>
+                            <div><strong>Kích thước:</strong> <span th:text="${(shipment.lengthCm() ?: 0) + '×' + (shipment.widthCm() ?: 0) + '×' + (shipment.heightCm() ?: 0) + ' cm'}">—</span></div>
+                        </div>
+                        <div class="text-end">
+                            <div class="small">Tổng thu người nhận</div>
+                            <div class="fw-bold fs-4 le-tabular" th:text="${amountToCollectFormatted}">0 đ</div>
+                        </div>
+                    </div>
+
+                    <div class="text-center pt-1">
+                        <img th:if="${barcodeBase64 != null && !#strings.isEmpty(barcodeBase64)}"
+                             th:src="${'data:image/png;base64,' + barcodeBase64}"
+                             alt="Barcode" style="max-width:100%;height:46px;object-fit:contain;">
+                        <div class="font-monospace small fw-bold mt-1" th:text="${shipment.trackingCode()}">—</div>
+                    </div>
+                </section>
             </th:block>
 
         </main>
     </div>
 
+    <!-- Floating Toast Notification (bottom-right) -->
+    <div id="detail-toast" class="le-ops-toast le-no-print" role="status" aria-live="polite" hidden>
+        <span id="detail-toast-icon-wrap" class="d-inline-flex align-items-center flex-shrink-0" aria-hidden="true">
+            <i data-lucide="check-circle-2" style="width:16px;height:16px;color:#BBF7D0;" aria-hidden="true"></i>
+        </span>
+        <span id="detail-toast-text">Đã sao chép.</span>
+    </div>
+
     <!-- Modal 1: Assign Pickup Shipper -->
-    <div class="modal fade" id="detailAssignModal" tabindex="-1" aria-labelledby="detailAssignModalTitle" aria-hidden="true">
+    <div class="modal fade le-no-print" id="detailAssignModal" tabindex="-1" aria-labelledby="detailAssignModalTitle" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
                 <form id="detail-assign-form">
@@ -442,7 +584,7 @@
     </div>
 
     <!-- Modal 2: Intake at Origin Hub -->
-    <div class="modal fade" id="detailIntakeModal" tabindex="-1" aria-labelledby="detailIntakeModalTitle" aria-hidden="true">
+    <div class="modal fade le-no-print" id="detailIntakeModal" tabindex="-1" aria-labelledby="detailIntakeModalTitle" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
                 <form id="detail-intake-form">
@@ -470,7 +612,7 @@
     </div>
 
     <!-- Modal 3: Reweigh at Origin Hub (D4) -->
-    <div class="modal fade" id="detailReweighModal" tabindex="-1" aria-labelledby="detailReweighModalTitle" aria-hidden="true">
+    <div class="modal fade le-no-print" id="detailReweighModal" tabindex="-1" aria-labelledby="detailReweighModalTitle" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
                 <form id="detail-reweigh-form">
@@ -510,6 +652,27 @@
                         <button type="submit" id="btn-dr-submit" class="le-btn le-btn-primary">Cập nhật &amp; Tính lại cước</button>
                     </div>
                 </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 4: Fullscreen e-POD Image Preview -->
+    <div class="modal fade le-no-print" id="podPreviewModal" tabindex="-1" aria-labelledby="podPreviewModalTitle" aria-hidden="true"
+         th:if="${podImageUrl != null && !#strings.isEmpty(podImageUrl)}">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h6 fw-bold mb-0" id="podPreviewModalTitle">
+                        Ảnh xác nhận giao hàng — <span class="font-monospace" th:text="${shipment != null ? shipment.trackingCode() : trackingCode}">—</span>
+                    </h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body text-center bg-light p-3">
+                    <img th:src="${podImageUrl}"
+                         th:alt="${'Ảnh giao hàng vận đơn ' + trackingCode}"
+                         class="img-fluid rounded"
+                         style="max-height:75vh;object-fit:contain;">
+                </div>
             </div>
         </div>
     </div>

@@ -303,13 +303,22 @@ public class DispatchService {
                 })
                 .toList();
 
+        List<ShipmentResponse> pickupTasks = shipmentService
+                .findShipmentsByPickupShipperAndStatuses(
+                        shipperUserId,
+                        List.of(ShipmentStatus.PICKUP_ASSIGNED, ShipmentStatus.PICKED_UP)
+                )
+                .stream()
+                .map(s -> phoneMaskingService.maskForShipper(s, shipperUserId))
+                .toList();
+
         List<ShipmentResponse> returnTasks = shipmentService
                 .findShipmentsByDeliveryShipperAndStatuses(shipperUserId, List.of(ShipmentStatus.IN_RETURN_TRANSIT))
                 .stream()
                 .map(s -> phoneMaskingService.maskForShipper(s, shipperUserId))
                 .toList();
 
-        return new ShipperTasksResponse(targetDate, routeResponses, returnTasks);
+        return new ShipperTasksResponse(targetDate, routeResponses, pickupTasks, returnTasks);
     }
 
     @Transactional
@@ -357,6 +366,18 @@ public class DispatchService {
         stop.attachPodImage(url);
         deliveryStopRepository.save(stop);
         return new PodUploadResponse(stop.getId(), url);
+    }
+
+    @Transactional(readOnly = true)
+    public String findDeliveredPodImageUrl(UUID shipmentId) {
+        if (shipmentId == null) {
+            return null;
+        }
+        return deliveryStopRepository
+                .findFirstByShipmentIdAndStopStatusOrderByActualArrivalAtDesc(shipmentId, StopStatus.DELIVERED)
+                .map(DeliveryStop::getPodImageUrl)
+                .filter(this::hasText)
+                .orElse(null);
     }
 
     @Transactional(readOnly = true)
