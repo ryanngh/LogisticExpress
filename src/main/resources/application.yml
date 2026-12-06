@@ -73,6 +73,10 @@ app:
     tick-ms: ${APP_SIMULATOR_TICK_MS}
   routing:
     osrm-url: ${APP_ROUTING_OSRM_URL}
+  maps:
+    provider: ${APP_MAPS_PROVIDER:carto}
+    google-api-key: ${GOOGLE_MAPS_API_KEY:}
+    goong-maptiles-key: ${GOONG_MAPTILES_KEY:}
   rescue:
     auto-return-check-ms: ${APP_RESCUE_AUTO_RETURN_CHECK_MS}
 
