@@ -5,10 +5,13 @@ import com.ryan.logisticexpress.hub.dto.HubRequest;
 import com.ryan.logisticexpress.hub.dto.HubResponse;
 import com.ryan.logisticexpress.hub.dto.LinehaulDtos.*;
 import com.ryan.logisticexpress.hub.enums.HubLevel;
+import com.ryan.logisticexpress.hub.enums.ManifestStatus;
 import com.ryan.logisticexpress.hub.service.HubOperationService;
+import com.ryan.logisticexpress.hub.service.HubScopeService;
 import com.ryan.logisticexpress.hub.service.ManifestService;
 import com.ryan.logisticexpress.security.CustomUserDetails;
 import com.ryan.logisticexpress.shipment.dto.ShipmentResponse;
+import com.ryan.logisticexpress.user.entity.User;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -18,6 +21,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @RestController
@@ -27,16 +31,27 @@ public class HubController {
 
     private final HubOperationService hubOperationService;
     private final ManifestService manifestService;
+    private final HubScopeService hubScopeService;
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'ACCOUNTANT')")
     public ResponseEntity<List<HubResponse>> listHubs(
-            @RequestParam(required = false) HubLevel level
+            @RequestParam(required = false) HubLevel level,
+            @AuthenticationPrincipal CustomUserDetails user
     ) {
-        return ResponseEntity.ok(hubOperationService.listHubs(level));
+        User actor = hubScopeService.getActorOrThrow(user != null ? user.getId() : null);
+        Set<UUID> viewableHubIds = hubScopeService.viewableHubIds(actor);
+        return ResponseEntity.ok(hubOperationService.listHubs(level, viewableHubIds));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<HubResponse> getHubById(@PathVariable UUID id) {
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'ACCOUNTANT')")
+    public ResponseEntity<HubResponse> getHubById(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        User actor = hubScopeService.getActorOrThrow(user != null ? user.getId() : null);
+        hubScopeService.assertCanViewHubId(actor, id);
         return ResponseEntity.ok(hubOperationService.getHubById(id));
     }
 
@@ -72,7 +87,7 @@ public class HubController {
     }
 
     @PostMapping("/transit-scan")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HUB_STAFF')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<ShipmentResponse> scanTransitHub(
             @Valid @RequestBody TransitScanRequest request,
             @AuthenticationPrincipal CustomUserDetails user
@@ -81,7 +96,7 @@ public class HubController {
     }
 
     @GetMapping("/sort")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HUB_STAFF', 'DISPATCHER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<List<SortGroupResponse>> sortShipmentsByDestHub(
             @RequestParam(required = false) UUID hubId,
             @AuthenticationPrincipal CustomUserDetails user
@@ -90,7 +105,7 @@ public class HubController {
     }
 
     @PostMapping("/manifests")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HUB_STAFF')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<ManifestResponse> createManifest(
             @Valid @RequestBody CreateManifestRequest request,
             @AuthenticationPrincipal CustomUserDetails user
@@ -100,7 +115,7 @@ public class HubController {
     }
 
     @PostMapping("/manifests/{id}/items")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HUB_STAFF')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<ManifestResponse> addManifestItem(
             @PathVariable UUID id,
             @Valid @RequestBody AddManifestItemRequest request,
@@ -110,7 +125,7 @@ public class HubController {
     }
 
     @PostMapping("/manifests/{id}/seal")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HUB_STAFF')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<ManifestResponse> sealManifest(
             @PathVariable UUID id,
             @AuthenticationPrincipal CustomUserDetails user
@@ -118,8 +133,19 @@ public class HubController {
         return ResponseEntity.ok(manifestService.sealManifest(id, user.getId()));
     }
 
+    @GetMapping("/manifests")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public ResponseEntity<List<ManifestResponse>> listManifests(
+            @RequestParam(required = false) UUID hubId,
+            @RequestParam(required = false) ManifestStatus status,
+            @RequestParam(required = false) String direction,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(manifestService.listManifests(hubId, status, direction, user.getId()));
+    }
+
     @GetMapping("/manifests/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HUB_STAFF', 'DISPATCHER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<ManifestResponse> getManifest(
             @PathVariable UUID id,
             @AuthenticationPrincipal CustomUserDetails user
@@ -127,8 +153,17 @@ public class HubController {
         return ResponseEntity.ok(manifestService.getManifest(id, user.getId()));
     }
 
+    @GetMapping("/trips")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public ResponseEntity<List<TripResponse>> listTrips(
+            @RequestParam(required = false) UUID hubId,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(manifestService.listTrips(hubId, user.getId()));
+    }
+
     @PostMapping("/trips")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HUB_STAFF', 'DISPATCHER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<TripResponse> dispatchTrip(
             @Valid @RequestBody DispatchTripRequest request,
             @AuthenticationPrincipal CustomUserDetails user
@@ -138,7 +173,7 @@ public class HubController {
     }
 
     @PostMapping("/manifests/{id}/receive")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HUB_STAFF')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<ManifestResponse> receiveManifest(
             @PathVariable UUID id,
             @Valid @RequestBody ReceiveManifestRequest request,

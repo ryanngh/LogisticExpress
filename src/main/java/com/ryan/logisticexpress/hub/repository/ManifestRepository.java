@@ -2,6 +2,7 @@ package com.ryan.logisticexpress.hub.repository;
 
 import com.ryan.logisticexpress.hub.entity.Manifest;
 import com.ryan.logisticexpress.hub.enums.ManifestStatus;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -21,4 +22,13 @@ public interface ManifestRepository extends JpaRepository<Manifest, UUID> {
     List<Manifest> findByTripId(UUID tripId);
 
     boolean existsByTripIdAndStatusNotIn(UUID tripId, Collection<ManifestStatus> statuses);
+
+    @EntityGraph(attributePaths = {"originHub", "destHub", "trip", "createdBy", "receivedBy"})
+    List<Manifest> findAllByOrderByCodeDesc();
+
+    @EntityGraph(attributePaths = {"originHub", "destHub", "trip", "createdBy", "receivedBy"})
+    List<Manifest> findByOriginHubIdOrDestHubIdOrderByCodeDesc(UUID originHubId, UUID destHubId);
+
+    @EntityGraph(attributePaths = {"originHub", "destHub", "trip", "createdBy", "receivedBy"})
+    List<Manifest> findByOriginHubIdInOrDestHubIdInOrderByCodeDesc(Collection<UUID> originHubIds, Collection<UUID> destHubIds);
 }

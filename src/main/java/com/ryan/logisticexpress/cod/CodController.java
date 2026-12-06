@@ -82,7 +82,7 @@ public class CodController {
     }
 
     @GetMapping("/api/ops/cod/handovers")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT', 'MANAGER', 'HUB_STAFF')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
     public ResponseEntity<Page<ShiftHandoverResponse>> listOpsHandovers(
             @RequestParam(required = false) UUID hubId,
             @RequestParam(required = false) UUID shipperId,
@@ -97,7 +97,7 @@ public class CodController {
     }
 
     @GetMapping("/api/ops/cod/handovers/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT', 'MANAGER', 'HUB_STAFF')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
     public ResponseEntity<ShiftHandoverResponse> getOpsHandover(
             @PathVariable UUID id,
             @AuthenticationPrincipal CustomUserDetails user
@@ -106,7 +106,7 @@ public class CodController {
     }
 
     @PostMapping("/api/ops/cod/handovers/{id}/confirm")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT', 'HUB_STAFF')")
+    @PreAuthorize("hasRole('ACCOUNTANT')")
     public ResponseEntity<ShiftHandoverResponse> confirmShiftHandover(
             @PathVariable UUID id,
             @Valid @RequestBody ConfirmShiftHandoverRequest request,
@@ -116,7 +116,7 @@ public class CodController {
     }
 
     @GetMapping("/api/ops/cod/shippers/{shipperId}/balance")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT', 'MANAGER', 'HUB_STAFF')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
     public ResponseEntity<ShipperBalanceResponse> getShipperBalanceForOps(
             @PathVariable UUID shipperId,
             @AuthenticationPrincipal CustomUserDetails user
@@ -125,7 +125,7 @@ public class CodController {
     }
 
     @GetMapping("/api/ops/cod/ledger")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT', 'MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
     public ResponseEntity<Page<CodTransactionResponse>> searchOpsLedger(
             @RequestParam(required = false) UUID shopId,
             @RequestParam(required = false) UUID shipperId,
@@ -183,7 +183,7 @@ public class CodController {
     }
 
     @PostMapping("/api/ops/cod/settlements")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
+    @PreAuthorize("hasRole('ACCOUNTANT')")
     public ResponseEntity<SettlementBatchDetailResponse> createSettlementBatch(
             @Valid @RequestBody CreateSettlementBatchRequest request,
             @AuthenticationPrincipal CustomUserDetails user
@@ -193,7 +193,7 @@ public class CodController {
     }
 
     @GetMapping("/api/ops/cod/settlements")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT', 'MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
     public ResponseEntity<Page<SettlementBatchResponse>> listOpsSettlements(
             @RequestParam(required = false) UUID shopId,
             @RequestParam(required = false) SettlementStatus status,
@@ -203,7 +203,7 @@ public class CodController {
     }
 
     @GetMapping("/api/ops/cod/settlements/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT', 'MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
     public ResponseEntity<SettlementBatchDetailResponse> getOpsSettlementDetail(
             @PathVariable UUID id,
             @AuthenticationPrincipal CustomUserDetails user
@@ -212,24 +212,26 @@ public class CodController {
     }
 
     @DeleteMapping("/api/ops/cod/settlements/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
+    @PreAuthorize("hasRole('ACCOUNTANT')")
     public ResponseEntity<Void> cancelDraftSettlementBatch(@PathVariable UUID id) {
         settlementService.cancelDraftBatch(id);
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/api/ops/cod/settlements/{id}/confirm")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
+    @PreAuthorize("hasRole('ACCOUNTANT')")
     public ResponseEntity<SettlementBatchDetailResponse> confirmSettlementBatch(@PathVariable UUID id) {
         return ResponseEntity.ok(settlementService.confirmBatch(id));
     }
 
     @PostMapping("/api/ops/cod/settlements/{id}/pay")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
+    @PreAuthorize("hasRole('ACCOUNTANT')")
     public ResponseEntity<SettlementBatchDetailResponse> paySettlementBatch(
             @PathVariable UUID id,
+            @Valid @RequestBody(required = false) PaySettlementBatchRequest request,
             @AuthenticationPrincipal CustomUserDetails user
     ) {
-        return ResponseEntity.ok(settlementService.payBatch(id, user.getId()));
+        return ResponseEntity.ok(settlementService.payBatch(
+                id, user.getId(), request != null ? request.paymentReference() : null));
     }
 }

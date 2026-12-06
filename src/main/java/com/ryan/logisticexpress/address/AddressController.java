@@ -67,10 +67,28 @@ public class AddressController {
         return ResponseEntity.status(HttpStatus.CREATED).body(addressService.createProvince(request));
     }
 
+    @PutMapping("/api/ops/addresses/provinces/{code}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ProvinceResponse> updateProvince(
+            @PathVariable String code,
+            @Valid @RequestBody UpdateProvinceRequest request
+    ) {
+        return ResponseEntity.ok(addressService.updateProvince(code, request));
+    }
+
     @PostMapping("/api/ops/addresses/wards")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<WardResponse> createWard(@Valid @RequestBody CreateWardRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(addressService.createWard(request));
+    }
+
+    @PutMapping("/api/ops/addresses/wards/{code}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<WardResponse> updateWard(
+            @PathVariable String code,
+            @Valid @RequestBody UpdateWardRequest request
+    ) {
+        return ResponseEntity.ok(addressService.updateWard(code, request));
     }
 
     @PostMapping("/api/ops/addresses/import-csv")
@@ -84,7 +102,7 @@ public class AddressController {
     }
 
     @GetMapping("/api/ops/addresses/mappings")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'MANAGER')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Page<AdministrativeMappingResponse>> listMappings(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String provinceCode,
@@ -95,7 +113,7 @@ public class AddressController {
     }
 
     @PostMapping("/api/ops/addresses/mappings")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<AdministrativeMappingResponse> createMapping(
             @Valid @RequestBody AdministrativeMappingRequest request
     ) {
@@ -103,7 +121,7 @@ public class AddressController {
     }
 
     @PutMapping("/api/ops/addresses/mappings/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<AdministrativeMappingResponse> updateMapping(
             @PathVariable UUID id,
             @Valid @RequestBody AdministrativeMappingRequest request
@@ -112,14 +130,14 @@ public class AddressController {
     }
 
     @DeleteMapping("/api/ops/addresses/mappings/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> deleteMapping(@PathVariable UUID id) {
         addressNormalizerService.deleteMapping(id);
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/api/ops/addresses/review-queue")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Page<QueuedAddressResponse>> listManualReviewQueue(
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
@@ -127,18 +145,27 @@ public class AddressController {
     }
 
     @GetMapping("/api/ops/addresses/review-queue/count")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'MANAGER')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Map<String, Long>> countManualReviewQueue() {
         return ResponseEntity.ok(Map.of("count", addressNormalizerService.countManualReviewQueue()));
     }
 
     @PostMapping("/api/ops/addresses/review-queue/{id}/verify")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<AddressResponse> verifyQueuedAddress(
             @PathVariable UUID id,
             @Valid @RequestBody VerifyQueuedAddressRequest request,
             @AuthenticationPrincipal CustomUserDetails user
     ) {
         return ResponseEntity.ok(addressNormalizerService.verifyQueuedAddress(id, request, user.getId()));
+    }
+
+    @PatchMapping("/api/ops/addresses/{id}/coordinates")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<AddressResponse> updateAddressCoordinates(
+            @PathVariable UUID id,
+            @Valid @RequestBody UpdateAddressCoordinatesRequest request
+    ) {
+        return ResponseEntity.ok(addressService.updateAddressCoordinates(id, request.lat(), request.lng()));
     }
 }

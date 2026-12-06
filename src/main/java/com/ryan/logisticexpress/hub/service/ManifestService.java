@@ -10,6 +10,7 @@ import com.ryan.logisticexpress.hub.entity.Hub;
 import com.ryan.logisticexpress.hub.entity.Manifest;
 import com.ryan.logisticexpress.hub.entity.ManifestItem;
 import com.ryan.logisticexpress.hub.entity.Trip;
+import com.ryan.logisticexpress.hub.enums.HubLevel;
 import com.ryan.logisticexpress.hub.enums.ManifestStatus;
 import com.ryan.logisticexpress.hub.repository.ManifestItemRepository;
 import com.ryan.logisticexpress.hub.repository.ManifestRepository;
@@ -24,6 +25,7 @@ import com.ryan.logisticexpress.user.entity.User;
 import com.ryan.logisticexpress.user.enums.Role;
 import com.ryan.logisticexpress.user.service.UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,6 +60,9 @@ public class ManifestService {
     private final ShipmentStateMachine shipmentStateMachine;
     private final UserService userService;
     private final TransactionTemplate transactionTemplate;
+
+    @Autowired(required = false)
+    private HubScopeService hubScopeService;
 
     // E1: Transit hub scan — ONLY for IN_LINEHAUL parcels arriving at a hub != current_hub_id.
     // Uses PESSIMISTIC_WRITE lock on shipment row to prevent concurrent duplicate tracking events.
@@ -94,27 +99,59 @@ public class ManifestService {
         return ShipmentResponse.from(updated);
     }
 
-    // E2: Group outbound shipments at actor's hub by destination hub (dest_hub_id)
+    // Hub-and-Spoke next-hop routing:
+    // - LOCAL_POST_OFFICE -> always goes up to parent REGIONAL_HUB (unless already at dest)
+    // - REGIONAL_HUB -> goes down to child LOCAL_POST_OFFICE if dest is own child; else goes to dest's REGIONAL_HUB
+    public Hub resolveNextHop(Hub current, Hub dest) {
+        if (current == null || dest == null || current.getId().equals(dest.getId())) {
+            return null;
+        }
+        if (current.getLevel() == HubLevel.LOCAL_POST_OFFICE) {
+            return current.getParentHub() != null ? current.getParentHub() : dest;
+        }
+        if (dest.getLevel() == HubLevel.LOCAL_POST_OFFICE && dest.getParentHub() != null) {
+            if (dest.getParentHub().getId().equals(current.getId())) {
+                return dest;
+            }
+            return dest.getParentHub();
+        }
+        return dest;
+    }
+
+    // E2: Group outbound shipments at actor's hub by next-hop hub (Hub-and-Spoke)
     @Transactional(readOnly = true)
     public List<SortGroupResponse> sortShipmentsByDestHub(UUID requestedHubId, UUID actorUserId) {
         User actor = userService.getUserEntityById(actorUserId);
         Hub hub = resolveActorHub(actor, requestedHubId);
 
         List<Shipment> sortable = shipmentService.findSortableShipmentsAtHub(hub.getId());
-        Map<Hub, List<Shipment>> grouped = sortable.stream()
-                .filter(s -> s.getDestHub() != null)
-                .collect(Collectors.groupingBy(Shipment::getDestHub, LinkedHashMap::new, Collectors.toList()));
+        if (!sortable.isEmpty()) {
+            List<UUID> candidateIds = sortable.stream().map(Shipment::getId).toList();
+            Set<UUID> baggedIds = manifestItemRepository.findShipmentIdsInManifestStatuses(candidateIds, ACTIVE_MANIFEST_STATUSES);
+            if (!baggedIds.isEmpty()) {
+                sortable = sortable.stream()
+                        .filter(s -> !baggedIds.contains(s.getId()))
+                        .toList();
+            }
+        }
+        Map<Hub, List<Shipment>> grouped = new LinkedHashMap<>();
+        for (Shipment s : sortable) {
+            Hub nextHop = resolveNextHop(hub, s.getDestHub());
+            if (nextHop != null) {
+                grouped.computeIfAbsent(nextHop, k -> new ArrayList<>()).add(s);
+            }
+        }
 
         return grouped.entrySet().stream()
                 .sorted(Comparator.comparing(e -> e.getKey().getCode()))
                 .map(entry -> {
-                    Hub dest = entry.getKey();
+                    Hub nextHop = entry.getKey();
                     List<Shipment> list = entry.getValue();
                     int totalWeight = list.stream().mapToInt(Shipment::getActualWeightGram).sum();
                     return new SortGroupResponse(
-                            dest.getId(),
-                            dest.getCode(),
-                            dest.getName(),
+                            nextHop.getId(),
+                            nextHop.getCode(),
+                            nextHop.getName(),
                             list.size(),
                             totalWeight,
                             list.stream().map(ShipmentResponse::from).toList()
@@ -159,7 +196,11 @@ public class ManifestService {
             }
         }
 
-        return ManifestResponse.from(saved, manifestItemRepository.findByManifestId(saved.getId()));
+        return ManifestResponse.from(
+                saved,
+                manifestItemRepository.findByManifestId(saved.getId()),
+                computeAllowedActions(actor, saved)
+        );
     }
 
     // E3: Add a parcel to an OPEN manifest (DB unique uq_manifest_items_manifest_shipment enforces idempotency)
@@ -183,7 +224,11 @@ public class ManifestService {
         Shipment shipment = shipmentService.getShipmentByTrackingCodeOrThrow(trackingCode);
         Optional<ManifestItem> existing = manifestItemRepository.findByManifestIdAndShipmentId(manifest.getId(), shipment.getId());
         if (existing.isPresent()) {
-            return ManifestResponse.from(manifest, manifestItemRepository.findByManifestId(manifest.getId()));
+            return ManifestResponse.from(
+                    manifest,
+                    manifestItemRepository.findByManifestId(manifest.getId()),
+                    computeAllowedActions(actor, manifest)
+            );
         }
 
         validateShipmentForBagging(shipment, manifest.getOriginHub());
@@ -195,7 +240,11 @@ public class ManifestService {
                 .extra(false)
                 .build());
 
-        return ManifestResponse.from(manifest, manifestItemRepository.findByManifestId(manifest.getId()));
+        return ManifestResponse.from(
+                manifest,
+                manifestItemRepository.findByManifestId(manifest.getId()),
+                computeAllowedActions(actor, manifest)
+        );
     }
 
     // E3: Seal manifest (OPEN -> SEALED), stamp scan_out_at and lock item list
@@ -222,7 +271,7 @@ public class ManifestService {
 
         manifest.seal(now);
         Manifest saved = manifestRepository.saveAndFlush(manifest);
-        return ManifestResponse.from(saved, items);
+        return ManifestResponse.from(saved, items, computeAllowedActions(actor, saved));
     }
 
     // E4: Dispatch trip from originHub -> destHub with one or more SEALED manifests.
@@ -375,21 +424,120 @@ public class ManifestService {
             tripRepository.save(saved.getTrip());
         }
 
-        return ManifestResponse.from(saved, items);
+        return ManifestResponse.from(saved, items, computeAllowedActions(actor, saved));
+    }
+
+    @Transactional(readOnly = true)
+    public List<ManifestResponse> listManifests(
+            UUID requestedHubId,
+            ManifestStatus status,
+            String direction,
+            UUID actorUserId
+    ) {
+        User actor = userService.getUserEntityById(actorUserId);
+        Set<UUID> viewableHubIds = resolveReadableHubIds(actor, requestedHubId);
+
+        List<Manifest> manifests;
+        if (viewableHubIds == null) {
+            manifests = manifestRepository.findAllByOrderByCodeDesc();
+        } else if (viewableHubIds.size() == 1) {
+            UUID singleId = viewableHubIds.iterator().next();
+            manifests = manifestRepository.findByOriginHubIdOrDestHubIdOrderByCodeDesc(singleId, singleId);
+        } else {
+            manifests = manifestRepository.findByOriginHubIdInOrDestHubIdInOrderByCodeDesc(viewableHubIds, viewableHubIds);
+        }
+
+        String dir = direction != null ? direction.trim().toUpperCase(Locale.ROOT) : "ALL";
+        List<Manifest> filtered = manifests.stream()
+                .filter(m -> status == null || m.getStatus() == status)
+                .filter(m -> {
+                    if (viewableHubIds == null) {
+                        return true;
+                    }
+                    if ("OUTBOUND".equals(dir)) {
+                        return viewableHubIds.contains(m.getOriginHub().getId());
+                    }
+                    if ("INBOUND".equals(dir)) {
+                        return viewableHubIds.contains(m.getDestHub().getId());
+                    }
+                    return true;
+                })
+                .toList();
+
+        if (filtered.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> manifestIds = filtered.stream().map(Manifest::getId).toList();
+        Map<UUID, List<ManifestItem>> itemsByManifest = manifestItemRepository.findByManifestIdIn(manifestIds)
+                .stream()
+                .collect(Collectors.groupingBy(item -> item.getManifest().getId()));
+        return filtered.stream()
+                .map(m -> ManifestResponse.from(
+                        m,
+                        itemsByManifest.getOrDefault(m.getId(), List.of()),
+                        computeAllowedActions(actor, m)
+                ))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<TripResponse> listTrips(UUID requestedHubId, UUID actorUserId) {
+        User actor = userService.getUserEntityById(actorUserId);
+        Set<UUID> viewableHubIds = resolveReadableHubIds(actor, requestedHubId);
+
+        List<Trip> trips;
+        if (viewableHubIds == null) {
+            trips = tripRepository.findAllByOrderByDepartedAtDesc();
+        } else if (viewableHubIds.size() == 1) {
+            UUID singleId = viewableHubIds.iterator().next();
+            trips = tripRepository.findByOriginHubIdOrDestHubIdOrderByDepartedAtDesc(singleId, singleId);
+        } else {
+            trips = tripRepository.findByOriginHubIdInOrDestHubIdInOrderByDepartedAtDesc(viewableHubIds, viewableHubIds);
+        }
+
+        if (trips.isEmpty()) {
+            return List.of();
+        }
+        return trips.stream()
+                .map(t -> TripResponse.from(
+                        t,
+                        manifestRepository.findByTripId(t.getId()).stream().map(Manifest::getId).toList()
+                ))
+                .toList();
+    }
+
+    private Set<UUID> resolveReadableHubIds(User actor, UUID requestedHubId) {
+        if (hubScopeService != null) {
+            return hubScopeService.resolveViewableHubIds(actor, requestedHubId);
+        }
+        if (actor.hasRole(Role.ROLE_ADMIN) || actor.hasRole(Role.ROLE_ACCOUNTANT)) {
+            return requestedHubId != null ? Set.of(requestedHubId) : null;
+        }
+        UUID staffHubId = actor.getStaffProfile() != null ? actor.getStaffProfile().getHubId() : null;
+        if (staffHubId == null) {
+            throw new ForbiddenException("HUB_NOT_ASSIGNED", "Tài khoản điều phối chưa được gán Hub.");
+        }
+        if (requestedHubId != null && !requestedHubId.equals(staffHubId)) {
+            throw new ForbiddenException("HUB_ACCESS_DENIED", "Staff can only view linehaul at their assigned hub");
+        }
+        return Set.of(staffHubId);
     }
 
     @Transactional(readOnly = true)
     public ManifestResponse getManifest(UUID manifestId, UUID actorUserId) {
         Manifest manifest = getManifestOrThrow(manifestId);
         User actor = userService.getUserEntityById(actorUserId);
-        if (!actor.hasRole(Role.ROLE_ADMIN) && actor.getStaffProfile() != null) {
-            UUID staffHubId = actor.getStaffProfile().getHubId();
-            if (!manifest.getOriginHub().getId().equals(staffHubId)
-                    && !manifest.getDestHub().getId().equals(staffHubId)) {
-                throw new ForbiddenException("HUB_ACCESS_DENIED", "You do not have access to this manifest");
-            }
+        Set<UUID> viewableHubIds = resolveReadableHubIds(actor, null);
+        if (viewableHubIds != null
+                && !viewableHubIds.contains(manifest.getOriginHub().getId())
+                && !viewableHubIds.contains(manifest.getDestHub().getId())) {
+            throw new ForbiddenException("HUB_ACCESS_DENIED", "You do not have access to this manifest");
         }
-        return ManifestResponse.from(manifest, manifestItemRepository.findByManifestId(manifest.getId()));
+        return ManifestResponse.from(
+                manifest,
+                manifestItemRepository.findByManifestId(manifest.getId()),
+                computeAllowedActions(actor, manifest)
+        );
     }
 
     private Manifest getManifestOrThrow(UUID manifestId) {
@@ -421,9 +569,46 @@ public class ManifestService {
         }
     }
 
-    private Hub resolveActorHub(User actor, UUID requestedHubId) {
+    private List<String> computeAllowedActions(User actor, Manifest manifest) {
+        if (hubScopeService != null) {
+            return hubScopeService.computeManifestAllowedActions(actor, manifest);
+        }
+        if (actor == null || manifest == null) {
+            return List.of();
+        }
+        boolean isAdmin = actor.hasRole(Role.ROLE_ADMIN);
+        if (!isAdmin && !actor.hasRole(Role.ROLE_DISPATCHER)) {
+            return List.of();
+        }
         UUID staffHubId = actor.getStaffProfile() != null ? actor.getStaffProfile().getHubId() : null;
-        if (staffHubId != null && !actor.hasRole(Role.ROLE_ADMIN)) {
+        if (!isAdmin && staffHubId == null) {
+            return List.of();
+        }
+        boolean canOrigin = isAdmin || manifest.getOriginHub().getId().equals(staffHubId);
+        boolean canDest = isAdmin || manifest.getDestHub().getId().equals(staffHubId);
+        List<String> actions = new ArrayList<>();
+        if (manifest.getStatus() == ManifestStatus.OPEN && canOrigin) {
+            actions.add("ADD_ITEM");
+            actions.add("SEAL");
+        }
+        if (manifest.getStatus() == ManifestStatus.SEALED && manifest.getTrip() == null && canOrigin) {
+            actions.add("DISPATCH_TRIP");
+        }
+        if (manifest.getStatus() == ManifestStatus.IN_TRANSIT && canDest) {
+            actions.add("RECEIVE_MANIFEST");
+        }
+        return List.copyOf(actions);
+    }
+
+    private Hub resolveActorHub(User actor, UUID requestedHubId) {
+        if (hubScopeService != null) {
+            return hubScopeService.resolveOperableHub(actor, requestedHubId);
+        }
+        UUID staffHubId = actor.getStaffProfile() != null ? actor.getStaffProfile().getHubId() : null;
+        if (!actor.hasRole(Role.ROLE_ADMIN)) {
+            if (staffHubId == null) {
+                throw new ForbiddenException("HUB_NOT_ASSIGNED", "Tài khoản điều phối chưa được gán Hub.");
+            }
             if (requestedHubId != null && !requestedHubId.equals(staffHubId)) {
                 throw new ForbiddenException("HUB_ACCESS_DENIED", "Staff can only operate at their assigned hub");
             }
@@ -437,12 +622,18 @@ public class ManifestService {
     }
 
     private void assertHubAccess(User actor, Hub requiredHub) {
-        if (actor.hasRole(Role.ROLE_ADMIN) || requiredHub == null) {
+        if (hubScopeService != null) {
+            hubScopeService.assertCanOperateHub(actor, requiredHub);
             return;
         }
-        // ponytail: [NEEDS_CONFIRMATION] strict staffHubId == requiredHub.id; extend here if REGIONAL_HUB staff may act on child LOCAL_POST_OFFICE
-        if (actor.getStaffProfile() == null || !requiredHub.getId().equals(actor.getStaffProfile().getHubId())) {
-            throw new ForbiddenException("HUB_ACCESS_DENIED", "You do not have access to hub " + requiredHub.getCode());
+        if (actor.hasRole(Role.ROLE_ADMIN)) {
+            return;
+        }
+        if (actor.getStaffProfile() == null || actor.getStaffProfile().getHubId() == null) {
+            throw new ForbiddenException("HUB_NOT_ASSIGNED", "Tài khoản điều phối chưa được gán Hub.");
+        }
+        if (requiredHub == null || !requiredHub.getId().equals(actor.getStaffProfile().getHubId())) {
+            throw new ForbiddenException("HUB_ACCESS_DENIED", "You do not have access to hub " + (requiredHub != null ? requiredHub.getCode() : "UNKNOWN"));
         }
     }
 

@@ -1,5 +1,6 @@
 package com.ryan.logisticexpress.shipment;
 
+import com.ryan.logisticexpress.dispatch.service.DispatchService;
 import com.ryan.logisticexpress.security.CustomUserDetails;
 import com.ryan.logisticexpress.shipment.dto.*;
 import com.ryan.logisticexpress.shipment.dto.PickupIntakeDtos.*;
@@ -9,6 +10,8 @@ import com.ryan.logisticexpress.shipment.service.ShipmentRescueService;
 import com.ryan.logisticexpress.shipment.service.ShipmentService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -30,6 +33,9 @@ public class ShipmentController {
 
     private final ShipmentService shipmentService;
     private final ShipmentRescueService shipmentRescueService;
+    @Autowired(required = false)
+    @Lazy
+    private DispatchService dispatchService;
 
     @PostMapping("/api/shop/shipments")
     @PreAuthorize("hasRole('SHOP')")
@@ -55,6 +61,20 @@ public class ShipmentController {
         return ResponseEntity.ok(page);
     }
 
+    @GetMapping("/api/shop/shipments/incoming")
+    @PreAuthorize("hasRole('SHOP')")
+    public ResponseEntity<Page<ShipmentResponse>> getIncomingShipments(
+            @RequestParam(required = false) ShipmentStatus status,
+            @RequestParam(required = false) String trackingCode,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        Page<ShipmentResponse> page = shipmentService.searchIncomingShipments(user.getId(), status, trackingCode, fromDate, toDate, pageable);
+        return ResponseEntity.ok(page);
+    }
+
     @GetMapping("/api/shop/shipments/{id}")
     @PreAuthorize("hasRole('SHOP')")
     public ResponseEntity<ShipmentResponse> getShipmentById(
@@ -70,7 +90,20 @@ public class ShipmentController {
             @PathVariable String trackingCode,
             @AuthenticationPrincipal CustomUserDetails user
     ) {
-        return ResponseEntity.ok(shipmentService.getShipmentDetail(trackingCode, user.getId(), false));
+        ShipmentDetailResponse detail = shipmentService.getShipmentDetail(trackingCode, user.getId(), false);
+        String podUrl = (dispatchService != null && detail.shipment().currentStatus() == ShipmentStatus.DELIVERED)
+                ? dispatchService.findDeliveredPodImageUrl(detail.shipment().id())
+                : null;
+        if (podUrl == null) {
+            return ResponseEntity.ok(detail);
+        }
+        return ResponseEntity.ok(new ShipmentDetailResponse(
+                detail.shipment(),
+                detail.events(),
+                detail.barcodeBase64(),
+                detail.qrCodeBase64(),
+                podUrl
+        ));
     }
 
     @PutMapping("/api/shop/shipments/{id}")
@@ -114,17 +147,32 @@ public class ShipmentController {
         return ResponseEntity.ok(shipmentRescueService.rescueShipment(id, request, user.getId(), false));
     }
 
+    @PostMapping("/api/shop/shipments/{id}/reschedule")
+    @PreAuthorize("hasRole('SHOP')")
+    public ResponseEntity<ShipmentResponse> rescheduleDelivery(
+            @PathVariable UUID id,
+            @Valid @RequestBody RescheduleDeliveryRequest request,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(shipmentService.rescheduleDelivery(id, request, user.getId()));
+    }
+
     @GetMapping("/api/ops/shipments")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'HUB_STAFF', 'MANAGER', 'CSKH')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'ACCOUNTANT')")
     public ResponseEntity<Page<ShipmentResponse>> searchOpsShipments(
+            @RequestParam(required = false) UUID hubId,
             @RequestParam(required = false) UUID shopId,
             @RequestParam(required = false) ShipmentStatus status,
             @RequestParam(required = false) String trackingCode,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
-            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable,
+            @AuthenticationPrincipal CustomUserDetails user
     ) {
-        Page<ShipmentResponse> page = shipmentService.searchShipments(shopId, status, trackingCode, fromDate, toDate, pageable);
+        UUID actorId = user != null ? user.getId() : null;
+        Page<ShipmentResponse> page = shipmentService.searchOpsShipments(
+                actorId, hubId, shopId, status, trackingCode, fromDate, toDate, pageable
+        );
         return ResponseEntity.ok(page);
     }
 
@@ -149,7 +197,7 @@ public class ShipmentController {
     }
 
     @PostMapping("/api/ops/shipments/intake")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HUB_STAFF')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<ShipmentResponse> intakeAtOriginHub(
             @Valid @RequestBody IntakeShipmentRequest request,
             @AuthenticationPrincipal CustomUserDetails user
@@ -158,7 +206,7 @@ public class ShipmentController {
     }
 
     @PostMapping("/api/ops/shipments/{id}/reweigh")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HUB_STAFF')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<ReweighShipmentResponse> reweighAtHub(
             @PathVariable UUID id,
             @Valid @RequestBody ReweighShipmentRequest request,

@@ -1,6 +1,7 @@
 package com.ryan.logisticexpress.shipment.service;
 
 import com.ryan.logisticexpress.address.enums.NormalizationStatus;
+import com.ryan.logisticexpress.analytics.service.OpsDashboardRealtimePublisher;
 import com.ryan.logisticexpress.common.outbox.OutboxPublisherService;
 import com.ryan.logisticexpress.hub.entity.Hub;
 import com.ryan.logisticexpress.shipment.entity.Shipment;
@@ -87,20 +88,31 @@ public class ShipmentStateMachine {
     private final ShipmentRepository shipmentRepository;
     private final TrackingEventRepository trackingEventRepository;
     private final OutboxPublisherService outboxPublisherService;
+    private final OpsDashboardRealtimePublisher realtimePublisher;
 
     public ShipmentStateMachine(ShipmentRepository shipmentRepository, TrackingEventRepository trackingEventRepository) {
-        this(shipmentRepository, trackingEventRepository, null);
+        this(shipmentRepository, trackingEventRepository, null, null);
+    }
+
+    public ShipmentStateMachine(
+            ShipmentRepository shipmentRepository,
+            TrackingEventRepository trackingEventRepository,
+            OutboxPublisherService outboxPublisherService
+    ) {
+        this(shipmentRepository, trackingEventRepository, outboxPublisherService, null);
     }
 
     @Autowired
     public ShipmentStateMachine(
             ShipmentRepository shipmentRepository,
             TrackingEventRepository trackingEventRepository,
-            @Autowired(required = false) OutboxPublisherService outboxPublisherService
+            @Autowired(required = false) OutboxPublisherService outboxPublisherService,
+            @Autowired(required = false) OpsDashboardRealtimePublisher realtimePublisher
     ) {
         this.shipmentRepository = shipmentRepository;
         this.trackingEventRepository = trackingEventRepository;
         this.outboxPublisherService = outboxPublisherService;
+        this.realtimePublisher = realtimePublisher;
     }
 
     @Transactional
@@ -224,6 +236,19 @@ public class ShipmentStateMachine {
                     reasonCode,
                     hub != null ? hub.getId() : null,
                     occurredAt
+            );
+        }
+        if (realtimePublisher != null) {
+            String actorRole = actor != null && actor.getRoles() != null && !actor.getRoles().isEmpty()
+                    ? actor.getRoles().iterator().next().name()
+                    : "SYSTEM";
+            realtimePublisher.publishShipmentStatusChanged(
+                    shipment.getTrackingCode(),
+                    status.name(),
+                    null,
+                    hub != null ? hub.getId() : null,
+                    actorRole,
+                    "Cập nhật vận đơn " + shipment.getTrackingCode() + " → " + status.name()
             );
         }
     }

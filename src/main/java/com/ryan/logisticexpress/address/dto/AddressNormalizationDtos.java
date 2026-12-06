@@ -216,4 +216,48 @@ public final class AddressNormalizationDtos {
             UUID assignedHubId
     ) {
     }
+
+    public record UpdateProvinceRequest(
+            @NotBlank(message = "Province name is required")
+            @Size(max = 100)
+            String name,
+
+            @NotNull(message = "Region is required")
+            Region region
+    ) {
+    }
+
+    public record UpdateWardRequest(
+            @NotBlank(message = "Province code is required")
+            @Size(max = 20)
+            String provinceCode,
+
+            @NotBlank(message = "Ward name is required")
+            @Size(max = 120)
+            String name,
+
+            @DecimalMin(value = "-90.0")
+            @DecimalMax(value = "90.0")
+            BigDecimal centerLat,
+
+            @DecimalMin(value = "-180.0")
+            @DecimalMax(value = "180.0")
+            BigDecimal centerLng,
+
+            UUID assignedHubId
+    ) {
+    }
+
+    public record UpdateAddressCoordinatesRequest(
+            @NotNull(message = "Latitude is required")
+            @DecimalMin(value = "-90.0", message = "Latitude must be >= -90")
+            @DecimalMax(value = "90.0", message = "Latitude must be <= 90")
+            BigDecimal lat,
+
+            @NotNull(message = "Longitude is required")
+            @DecimalMin(value = "-180.0", message = "Longitude must be >= -180")
+            @DecimalMax(value = "180.0", message = "Longitude must be <= 180")
+            BigDecimal lng
+    ) {
+    }
 }

@@ -8,6 +8,7 @@ import com.ryan.logisticexpress.shipment.enums.ShipmentStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 public record ShipmentResponse(
@@ -50,9 +51,14 @@ public record ShipmentResponse(
         Integer attemptCount,
         Integer rescueCount,
         Instant createdAt,
-        Instant deliveredAt
+        Instant deliveredAt,
+        List<String> allowedActions
 ) {
     public static ShipmentResponse from(Shipment s) {
+        return from(s, List.of());
+    }
+
+    public static ShipmentResponse from(Shipment s, List<String> allowedActions) {
         return new ShipmentResponse(
                 s.getId(),
                 s.getTrackingCode(),
@@ -93,7 +99,8 @@ public record ShipmentResponse(
                 s.getAttemptCount(),
                 s.getRescueCount(),
                 s.getCreatedAt(),
-                s.getDeliveredAt()
+                s.getDeliveredAt(),
+                allowedActions != null ? allowedActions : List.of()
         );
     }
 }

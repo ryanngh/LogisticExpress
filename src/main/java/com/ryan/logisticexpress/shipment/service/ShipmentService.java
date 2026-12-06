@@ -4,11 +4,14 @@ import com.ryan.logisticexpress.address.dto.CreateVerifiedAddressRequest;
 import com.ryan.logisticexpress.address.entity.Address;
 import com.ryan.logisticexpress.address.enums.NormalizationStatus;
 import com.ryan.logisticexpress.address.service.AddressService;
+import com.ryan.logisticexpress.analytics.service.OpsDashboardRealtimePublisher;
 import com.ryan.logisticexpress.common.exception.BadRequestException;
 import com.ryan.logisticexpress.common.exception.ForbiddenException;
 import com.ryan.logisticexpress.common.outbox.OutboxPublisherService;
 import com.ryan.logisticexpress.hub.entity.Hub;
+import com.ryan.logisticexpress.hub.enums.HubLevel;
 import com.ryan.logisticexpress.hub.service.HubOperationService;
+import com.ryan.logisticexpress.hub.service.HubScopeService;
 import com.ryan.logisticexpress.pricing.entity.RateCard;
 import com.ryan.logisticexpress.pricing.entity.ServiceType;
 import com.ryan.logisticexpress.pricing.enums.FeePayer;
@@ -31,6 +34,7 @@ import com.ryan.logisticexpress.user.entity.User;
 import com.ryan.logisticexpress.user.enums.Role;
 import com.ryan.logisticexpress.user.enums.Status;
 import com.ryan.logisticexpress.user.service.UserService;
+import jakarta.persistence.criteria.JoinType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -51,6 +55,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -71,11 +76,19 @@ public class ShipmentService {
             ShipmentStatus.AT_DEST_HUB
     );
     // ponytail: [NEEDS_CONFIRMATION] early shop return permitted from AT_DEST_HUB and DELIVERY_FAILED in addition to ON_HOLD_FOR_RETURN; tighten or expand when return policy is finalized
+    // ponytail: [NEEDS_CONFIRMATION] early shop return permitted from AT_DEST_HUB and DELIVERY_FAILED in addition to ON_HOLD_FOR_RETURN; tighten or expand when return policy is finalized
     private static final Set<ShipmentStatus> SHOP_RETURNABLE_STATUSES = EnumSet.of(
             ShipmentStatus.ON_HOLD_FOR_RETURN,
             ShipmentStatus.AT_DEST_HUB,
             ShipmentStatus.DELIVERY_FAILED
     );
+    private static final Set<ShipmentStatus> RESCHEDULABLE_STATUSES = EnumSet.of(
+            ShipmentStatus.AT_ORIGIN_HUB,
+            ShipmentStatus.IN_LINEHAUL,
+            ShipmentStatus.AT_DEST_HUB
+    );
+    private static final int SHIFT_START_HOUR = 8;
+    private static final int MAX_SHIFT_MINUTES = 600;
 
     private final ShipmentRepository shipmentRepository;
     private final TrackingEventRepository trackingEventRepository;
@@ -89,6 +102,10 @@ public class ShipmentService {
     private final PhoneMaskingService phoneMaskingService;
     private final PrivacyAuditService privacyAuditService;
     private final OutboxPublisherService outboxPublisherService;
+    private final OpsDashboardRealtimePublisher realtimePublisher;
+
+    @Autowired(required = false)
+    private HubScopeService hubScopeService;
 
     public ShipmentService(
             ShipmentRepository shipmentRepository,
@@ -113,6 +130,38 @@ public class ShipmentService {
                 transactionTemplate,
                 null,
                 null,
+                null,
+                null
+        );
+    }
+
+    public ShipmentService(
+            ShipmentRepository shipmentRepository,
+            TrackingEventRepository trackingEventRepository,
+            ShipmentStateMachine shipmentStateMachine,
+            BarcodeService barcodeService,
+            PricingEngineService pricingEngineService,
+            AddressService addressService,
+            HubOperationService hubOperationService,
+            UserService userService,
+            TransactionTemplate transactionTemplate,
+            PhoneMaskingService phoneMaskingService,
+            PrivacyAuditService privacyAuditService,
+            OutboxPublisherService outboxPublisherService
+    ) {
+        this(
+                shipmentRepository,
+                trackingEventRepository,
+                shipmentStateMachine,
+                barcodeService,
+                pricingEngineService,
+                addressService,
+                hubOperationService,
+                userService,
+                transactionTemplate,
+                phoneMaskingService,
+                privacyAuditService,
+                outboxPublisherService,
                 null
         );
     }
@@ -130,7 +179,8 @@ public class ShipmentService {
             TransactionTemplate transactionTemplate,
             @Autowired(required = false) PhoneMaskingService phoneMaskingService,
             @Autowired(required = false) PrivacyAuditService privacyAuditService,
-            @Autowired(required = false) OutboxPublisherService outboxPublisherService
+            @Autowired(required = false) OutboxPublisherService outboxPublisherService,
+            @Autowired(required = false) OpsDashboardRealtimePublisher realtimePublisher
     ) {
         this.shipmentRepository = shipmentRepository;
         this.trackingEventRepository = trackingEventRepository;
@@ -144,6 +194,7 @@ public class ShipmentService {
         this.phoneMaskingService = phoneMaskingService;
         this.privacyAuditService = privacyAuditService;
         this.outboxPublisherService = outboxPublisherService;
+        this.realtimePublisher = realtimePublisher;
     }
 
     public ShipmentResponse createShipment(CreateShipmentRequest request, UUID shopUserId) {
@@ -284,8 +335,70 @@ public class ShipmentService {
                     initialEvent.getOccurredAt()
             );
         }
+        if (realtimePublisher != null) {
+            realtimePublisher.publishShipmentCreated(
+                    saved.getTrackingCode(),
+                    originHub != null ? originHub.getId() : null,
+                    "ROLE_SHOP"
+            );
+        }
 
         return ShipmentResponse.from(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ShipmentResponse> searchOpsShipments(
+            UUID actorUserId,
+            UUID requestedHubId,
+            UUID shopId,
+            ShipmentStatus status,
+            String trackingCode,
+            LocalDate fromDate,
+            LocalDate toDate,
+            Pageable pageable
+    ) {
+        User actor = actorUserId != null ? userService.getUserEntityById(actorUserId) : null;
+        Set<UUID> viewableHubIds;
+        if (hubScopeService != null) {
+            if (actor == null) {
+                throw new ForbiddenException("UNAUTHORIZED", "User is unauthenticated");
+            }
+            viewableHubIds = hubScopeService.resolveViewableHubIds(actor, requestedHubId);
+        } else {
+            Set<UUID> scoped = userService.resolveViewableHubIdsForActor(actorUserId).orElse(null);
+            if (scoped != null) {
+                if (requestedHubId != null && !scoped.contains(requestedHubId)) {
+                    throw new ForbiddenException("HUB_ACCESS_DENIED", "You do not have access to this hub");
+                }
+                viewableHubIds = requestedHubId != null ? Set.of(requestedHubId) : scoped;
+            } else {
+                viewableHubIds = requestedHubId != null ? Set.of(requestedHubId) : null;
+            }
+        }
+
+        Specification<Shipment> spec = buildFilterSpecification(status, trackingCode, fromDate, toDate);
+        if (shopId != null) {
+            spec = spec.and((root, query, cb) -> cb.equal(root.get("shop").get("id"), shopId));
+        }
+        if (viewableHubIds != null) {
+            Set<UUID> hubIdsFilter = viewableHubIds;
+            spec = spec.and((root, query, cb) -> {
+                var originJoin = root.join("originHub", JoinType.LEFT);
+                var destJoin = root.join("destHub", JoinType.LEFT);
+                var currentJoin = root.join("currentHub", JoinType.LEFT);
+                return cb.or(
+                        originJoin.get("id").in(hubIdsFilter),
+                        destJoin.get("id").in(hubIdsFilter),
+                        currentJoin.get("id").in(hubIdsFilter)
+                );
+            });
+        }
+        return shipmentRepository.findAll(spec, pageable).map(s -> {
+            List<String> actions = (hubScopeService != null && actor != null)
+                    ? hubScopeService.computeShipmentAllowedActions(actor, s)
+                    : List.of();
+            return ShipmentResponse.from(s, actions);
+        });
     }
 
     @Transactional(readOnly = true)
@@ -297,11 +410,41 @@ public class ShipmentService {
             LocalDate toDate,
             Pageable pageable
     ) {
-        Specification<Shipment> spec = (root, query, cb) -> cb.conjunction();
-
+        Specification<Shipment> spec = buildFilterSpecification(status, trackingCode, fromDate, toDate);
         if (shopId != null) {
             spec = spec.and((root, query, cb) -> cb.equal(root.get("shop").get("id"), shopId));
         }
+        return shipmentRepository.findAll(spec, pageable).map(ShipmentResponse::from);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ShipmentResponse> searchIncomingShipments(
+            UUID receiverUserId,
+            ShipmentStatus status,
+            String trackingCode,
+            LocalDate fromDate,
+            LocalDate toDate,
+            Pageable pageable
+    ) {
+        User receiver = userService.getUserEntityById(receiverUserId);
+        String rawPhone = receiver.getProfile() != null ? receiver.getProfile().getPhone() : null;
+        String normalized = PhoneMaskingService.normalizePhone(rawPhone);
+        if (normalized == null) {
+            return Page.empty(pageable);
+        }
+        Set<String> phoneVariants = phoneVariants(normalized);
+        Specification<Shipment> spec = buildFilterSpecification(status, trackingCode, fromDate, toDate)
+                .and((root, query, cb) -> root.get("receiverPhone").in(phoneVariants));
+        return shipmentRepository.findAll(spec, pageable).map(this::maskSenderForReceiver);
+    }
+
+    private Specification<Shipment> buildFilterSpecification(
+            ShipmentStatus status,
+            String trackingCode,
+            LocalDate fromDate,
+            LocalDate toDate
+    ) {
+        Specification<Shipment> spec = (root, query, cb) -> cb.conjunction();
         if (status != null) {
             spec = spec.and((root, query, cb) -> cb.equal(root.get("currentStatus"), status));
         }
@@ -317,8 +460,7 @@ public class ShipmentService {
             Instant to = toDate.plusDays(1).atStartOfDay(VN_ZONE).toInstant();
             spec = spec.and((root, query, cb) -> cb.lessThan(root.get("createdAt"), to));
         }
-
-        return shipmentRepository.findAll(spec, pageable).map(ShipmentResponse::from);
+        return spec;
     }
 
     @Transactional(readOnly = true)
@@ -367,13 +509,26 @@ public class ShipmentService {
     @Transactional
     public ShipmentResponse getShipmentById(UUID shipmentId, UUID currentUserId, boolean isOps) {
         Shipment shipment = getShipmentOrThrow(shipmentId);
-        if (!isOps && (currentUserId == null || !shipment.getShop().getId().equals(currentUserId))) {
+        boolean isShopOwner = currentUserId != null && shipment.getShop().getId().equals(currentUserId);
+        boolean isReceiverOwner = !isOps && !isShopOwner && isReceiverOwner(shipment, currentUserId);
+        if (!isOps && !isShopOwner && !isReceiverOwner) {
             throw new ForbiddenException("ACCESS_DENIED", "You do not own this shipment");
+        }
+        User opsActor = null;
+        if (isOps) {
+            opsActor = currentUserId != null ? userService.getUserEntityById(currentUserId) : null;
+            assertCanViewShipmentForOps(opsActor, shipment);
         }
         if (isOps && currentUserId != null && privacyAuditService != null) {
             privacyAuditService.recordFullPiiReveal(currentUserId, shipment.getId(), true, true, "OPS_VIEW_SHIPMENT", null);
         }
-        return ShipmentResponse.from(shipment);
+        if (isReceiverOwner) {
+            return maskSenderForReceiver(shipment);
+        }
+        List<String> actions = (isOps && hubScopeService != null && opsActor != null)
+                ? hubScopeService.computeShipmentAllowedActions(opsActor, shipment)
+                : List.of();
+        return ShipmentResponse.from(shipment, actions);
     }
 
     @Transactional
@@ -482,9 +637,16 @@ public class ShipmentService {
     @Transactional
     public ShipmentDetailResponse getShipmentDetail(String trackingCode, UUID currentUserId, boolean isOps) {
         Shipment shipment = getShipmentByTrackingCodeOrThrow(trackingCode);
+        boolean isShopOwner = currentUserId != null && shipment.getShop().getId().equals(currentUserId);
+        boolean isReceiverOwner = !isOps && !isShopOwner && isReceiverOwner(shipment, currentUserId);
 
-        if (!isOps && (currentUserId == null || !shipment.getShop().getId().equals(currentUserId))) {
+        if (!isOps && !isShopOwner && !isReceiverOwner) {
             throw new ForbiddenException("ACCESS_DENIED", "You do not have permission to view this shipment");
+        }
+        User opsActor = null;
+        if (isOps) {
+            opsActor = currentUserId != null ? userService.getUserEntityById(currentUserId) : null;
+            assertCanViewShipmentForOps(opsActor, shipment);
         }
         if (isOps && currentUserId != null && privacyAuditService != null) {
             privacyAuditService.recordFullPiiReveal(currentUserId, shipment.getId(), true, true, "OPS_VIEW_SHIPMENT", null);
@@ -498,7 +660,21 @@ public class ShipmentService {
                 .map(TrackingEventResponse::from)
                 .toList();
 
-        return new ShipmentDetailResponse(ShipmentResponse.from(shipment), events, barcode, qr);
+        List<String> actions = (isOps && hubScopeService != null && opsActor != null)
+                ? hubScopeService.computeShipmentAllowedActions(opsActor, shipment)
+                : List.of();
+        ShipmentResponse dto = isReceiverOwner ? maskSenderForReceiver(shipment) : ShipmentResponse.from(shipment, actions);
+        return new ShipmentDetailResponse(dto, events, barcode, qr);
+    }
+
+    @Transactional(readOnly = true)
+    public ShipmentDetailResponse getPublicShipmentDetail(String trackingCode) {
+        Shipment shipment = getShipmentByTrackingCodeOrThrow(trackingCode);
+        List<TrackingEventResponse> events = trackingEventRepository
+                .findByShipmentIdOrderByOccurredAtAsc(shipment.getId()).stream()
+                .map(TrackingEventResponse::from)
+                .toList();
+        return new ShipmentDetailResponse(ShipmentResponse.from(shipment), events, null, null);
     }
 
     @Transactional
@@ -795,6 +971,141 @@ public class ShipmentService {
     }
 
     @Transactional
+    public ShipmentResponse rescheduleDelivery(
+            UUID shipmentId,
+            RescheduleDeliveryRequest request,
+            UUID receiverUserId
+    ) {
+        Shipment shipment = getShipmentForUpdateOrThrow(shipmentId);
+        if (!isReceiverOwner(shipment, receiverUserId)) {
+            throw new ForbiddenException(
+                    "NOT_RECEIVER",
+                    "Only the authenticated recipient matching the receiver phone can reschedule delivery"
+            );
+        }
+        if (!RESCHEDULABLE_STATUSES.contains(shipment.getCurrentStatus())) {
+            throw new InvalidShipmentStateTransitionException(
+                    "Delivery reschedule is only allowed when shipment is AT_ORIGIN_HUB, IN_LINEHAUL, or AT_DEST_HUB");
+        }
+        int start = request.deliveryTimeWindowStart();
+        int end = request.deliveryTimeWindowEnd();
+        if (start < 0 || end > MAX_SHIFT_MINUTES || start >= end) {
+            throw new BadRequestException(
+                    "INVALID_TIME_WINDOW",
+                    "Delivery time window must satisfy 0 <= start < end <= 600"
+            );
+        }
+
+        shipment.updateDeliverySchedule(start, end, request.scheduledDeliveryDate());
+        Shipment saved = shipmentRepository.save(shipment);
+
+        User actor = userService.getUserEntityById(receiverUserId);
+        String windowLabel = formatShiftMinute(start) + "-" + formatShiftMinute(end);
+        String note = hasText(request.note())
+                ? "Recipient rescheduled delivery window to " + windowLabel + " | " + request.note().trim()
+                : "Recipient rescheduled delivery window to " + windowLabel;
+        Instant now = Instant.now();
+        trackingEventRepository.save(TrackingEvent.builder()
+                .shipment(saved)
+                .status(saved.getCurrentStatus())
+                .actor(actor)
+                .hub(saved.getCurrentHub())
+                .reasonCode("DELIVERY_RESCHEDULED")
+                .note(note)
+                .occurredAt(now)
+                .build());
+        if (outboxPublisherService != null) {
+            outboxPublisherService.publishShipmentStatusEvent(
+                    saved,
+                    saved.getCurrentStatus(),
+                    "DELIVERY_RESCHEDULED",
+                    saved.getCurrentHub() != null ? saved.getCurrentHub().getId() : null,
+                    now
+            );
+        }
+        return maskSenderForReceiver(saved);
+    }
+
+    private boolean isReceiverOwner(Shipment shipment, UUID userId) {
+        if (shipment == null || userId == null) {
+            return false;
+        }
+        String receiverPhone = PhoneMaskingService.normalizePhone(shipment.getReceiverPhone());
+        if (receiverPhone == null) {
+            return false;
+        }
+        User user = userService.getUserEntityById(userId);
+        String actorPhone = user.getProfile() != null ? PhoneMaskingService.normalizePhone(user.getProfile().getPhone()) : null;
+        return receiverPhone.equals(actorPhone);
+    }
+
+    private Set<String> phoneVariants(String normalizedPhone) {
+        Set<String> variants = new java.util.LinkedHashSet<>();
+        variants.add(normalizedPhone);
+        if (normalizedPhone.startsWith("0") && normalizedPhone.length() > 1) {
+            String suffix = normalizedPhone.substring(1);
+            variants.add("+84" + suffix);
+            variants.add("84" + suffix);
+        }
+        return variants;
+    }
+
+    private ShipmentResponse maskSenderForReceiver(Shipment shipment) {
+        ShipmentResponse raw = ShipmentResponse.from(shipment);
+        if (phoneMaskingService == null) {
+            return raw;
+        }
+        return new ShipmentResponse(
+                raw.id(),
+                raw.trackingCode(),
+                raw.shopId(),
+                raw.serviceTypeCode(),
+                raw.serviceTypeName(),
+                raw.currentStatus(),
+                raw.originHubId(),
+                raw.originHubName(),
+                raw.destHubId(),
+                raw.destHubName(),
+                raw.currentHubId(),
+                raw.currentHubName(),
+                null,
+                phoneMaskingService.maskName(raw.senderName()),
+                phoneMaskingService.maskPhone(raw.senderPhone()),
+                phoneMaskingService.maskAddress(raw.pickupAddress()),
+                raw.receiverName(),
+                raw.receiverPhone(),
+                raw.deliveryAddress(),
+                raw.actualWeightGram(),
+                raw.lengthCm(),
+                raw.widthCm(),
+                raw.heightCm(),
+                raw.chargeableWeightGram(),
+                raw.declaredValue(),
+                raw.codAmount(),
+                raw.baseFee(),
+                raw.shippingFee(),
+                raw.insuranceFee(),
+                raw.returnFee(),
+                raw.feePayer(),
+                raw.amountToCollect(),
+                raw.deliveryTimeWindowStart(),
+                raw.deliveryTimeWindowEnd(),
+                raw.scheduledDeliveryDate(),
+                raw.pickupAttemptCount(),
+                raw.attemptCount(),
+                raw.rescueCount(),
+                raw.createdAt(),
+                raw.deliveredAt(),
+                raw.allowedActions()
+        );
+    }
+
+    private String formatShiftMinute(int offsetMinutes) {
+        int totalMinutes = SHIFT_START_HOUR * 60 + offsetMinutes;
+        return String.format("%02d:%02d", (totalMinutes / 60) % 24, totalMinutes % 60);
+    }
+
+    @Transactional
     public ShipmentResponse initiateReturn(UUID shipmentId, String reason, UUID actorUserId) {
         Shipment shipment = getShipmentOrThrow(shipmentId);
         if (shipment.getCurrentStatus() != ShipmentStatus.ON_HOLD_FOR_RETURN) {
@@ -914,22 +1225,65 @@ public class ShipmentService {
         return shipment.getCurrentHub() != null ? shipment.getCurrentHub() : shipment.getOriginHub();
     }
 
-    private void assertHubAccess(User actor, Hub requiredHub) {
-        if (actor.hasRole(Role.ROLE_ADMIN) || requiredHub == null) {
+    private void assertCanViewShipmentForOps(User actor, Shipment shipment) {
+        if (actor == null) {
+            throw new ForbiddenException("UNAUTHORIZED", "User is unauthenticated");
+        }
+        if (hubScopeService != null) {
+            hubScopeService.assertCanViewShipment(actor, shipment);
             return;
         }
-        if (actor.getStaffProfile() != null && !requiredHub.getId().equals(actor.getStaffProfile().getHubId())) {
+        if (actor.hasRole(Role.ROLE_ADMIN) || actor.hasRole(Role.ROLE_ACCOUNTANT)) {
+            return;
+        }
+        UUID staffHubId = actor.getStaffProfile() != null ? actor.getStaffProfile().getHubId() : null;
+        if (staffHubId == null) {
+            throw new ForbiddenException("HUB_NOT_ASSIGNED", "Tài khoản điều phối chưa được gán Hub.");
+        }
+        UUID originId = shipment.getOriginHub() != null ? shipment.getOriginHub().getId() : null;
+        UUID destId = shipment.getDestHub() != null ? shipment.getDestHub().getId() : null;
+        UUID currentId = shipment.getCurrentHub() != null ? shipment.getCurrentHub().getId() : null;
+        if (!staffHubId.equals(originId) && !staffHubId.equals(destId) && !staffHubId.equals(currentId)) {
+            throw new ForbiddenException("HUB_ACCESS_DENIED", "Đơn hàng không thuộc phạm vi Hub của bạn.");
+        }
+    }
+
+    private void assertHubAccess(User actor, Hub requiredHub) {
+        if (hubScopeService != null) {
+            hubScopeService.assertCanOperateLocalHub(actor, requiredHub);
+            return;
+        }
+        if (actor.hasRole(Role.ROLE_ADMIN)) {
+            return;
+        }
+        if (actor.getStaffProfile() == null || actor.getStaffProfile().getHubId() == null) {
+            throw new ForbiddenException("HUB_NOT_ASSIGNED", "Tài khoản điều phối chưa được gán Hub.");
+        }
+        if (requiredHub == null || !requiredHub.getId().equals(actor.getStaffProfile().getHubId())) {
             throw new ForbiddenException("HUB_ACCESS_DENIED", "You do not have access to this hub");
+        }
+        if (requiredHub.getLevel() != HubLevel.LOCAL_POST_OFFICE) {
+            throw new ForbiddenException("LOCAL_HUB_REQUIRED", "Chức năng giao nhận chặng đầu/cuối chỉ áp dụng cho Bưu cục địa phương.");
         }
     }
 
     private Hub resolveIntakeHub(User actor, UUID requestedHubId, Hub originHub) {
+        if (hubScopeService != null) {
+            return hubScopeService.resolveOperableLocalHub(actor, requestedHubId != null ? requestedHubId : (originHub != null ? originHub.getId() : null));
+        }
         UUID staffHubId = actor.getStaffProfile() != null ? actor.getStaffProfile().getHubId() : null;
-        if (staffHubId != null && !actor.hasRole(Role.ROLE_ADMIN)) {
+        if (!actor.hasRole(Role.ROLE_ADMIN)) {
+            if (staffHubId == null) {
+                throw new ForbiddenException("HUB_NOT_ASSIGNED", "Tài khoản điều phối chưa được gán Hub.");
+            }
             if (requestedHubId != null && !requestedHubId.equals(staffHubId)) {
                 throw new ForbiddenException("HUB_ACCESS_DENIED", "Hub staff can only receive shipments at their assigned hub");
             }
-            return hubOperationService.getHubOrThrow(staffHubId);
+            Hub assigned = hubOperationService.getHubOrThrow(staffHubId);
+            if (assigned.getLevel() != HubLevel.LOCAL_POST_OFFICE) {
+                throw new ForbiddenException("LOCAL_HUB_REQUIRED", "Chức năng tiếp nhận hàng từ khách chỉ áp dụng cho Bưu cục địa phương.");
+            }
+            return assigned;
         }
         UUID targetHubId = requestedHubId != null ? requestedHubId
                 : (staffHubId != null ? staffHubId : (originHub != null ? originHub.getId() : null));
@@ -980,6 +1334,18 @@ public class ShipmentService {
             return Optional.empty();
         }
         return shipmentRepository.findByTrackingCode(trackingCode.trim().toUpperCase());
+    }
+
+    @Transactional(readOnly = true)
+    public Map<UUID, String> findTrackingCodesByIds(Collection<UUID> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, String> result = new java.util.HashMap<>();
+        for (Shipment s : shipmentRepository.findAllById(ids)) {
+            result.put(s.getId(), s.getTrackingCode());
+        }
+        return result;
     }
 
     @Transactional(readOnly = true)

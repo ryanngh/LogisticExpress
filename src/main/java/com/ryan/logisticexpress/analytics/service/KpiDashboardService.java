@@ -17,6 +17,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +40,16 @@ public class KpiDashboardService {
             UUID hubId,
             String serviceTypeCode
     ) {
+        return getOverview(fromDate, toDate, hubId != null ? List.of(hubId) : null, serviceTypeCode);
+    }
+
+    @Transactional(readOnly = true)
+    public AnalyticsOverviewResponse getOverview(
+            LocalDate fromDate,
+            LocalDate toDate,
+            Collection<UUID> hubIds,
+            String serviceTypeCode
+    ) {
         LocalDate effectiveTo = toDate != null ? toDate : LocalDate.now(VN_ZONE);
         LocalDate effectiveFrom = fromDate != null ? fromDate : effectiveTo.minusDays(29);
         if (effectiveFrom.isAfter(effectiveTo)) {
@@ -54,10 +66,18 @@ public class KpiDashboardService {
         shipmentArgs.add(Timestamp.from(startInclusive));
         shipmentArgs.add(Timestamp.from(endExclusive));
 
-        if (hubId != null) {
-            shipmentWhere.append(" AND (s.origin_hub_id = ? OR s.dest_hub_id = ?) ");
-            shipmentArgs.add(hubId);
-            shipmentArgs.add(hubId);
+        if (hubIds != null) {
+            if (hubIds.isEmpty()) {
+                shipmentWhere.append(" AND 1 = 0 ");
+            } else {
+                String placeholders = String.join(", ", Collections.nCopies(hubIds.size(), "?"));
+                shipmentWhere.append(" AND (s.origin_hub_id IN (").append(placeholders)
+                        .append(") OR s.dest_hub_id IN (").append(placeholders)
+                        .append(") OR s.current_hub_id IN (").append(placeholders).append(")) ");
+                shipmentArgs.addAll(hubIds);
+                shipmentArgs.addAll(hubIds);
+                shipmentArgs.addAll(hubIds);
+            }
         }
         String cleanService = (serviceTypeCode != null && !serviceTypeCode.isBlank())
                 ? serviceTypeCode.trim().toUpperCase()
@@ -142,9 +162,14 @@ public class KpiDashboardService {
         List<Object> batchArgs = new ArrayList<>();
         batchArgs.add(Date.valueOf(effectiveFrom));
         batchArgs.add(Date.valueOf(effectiveTo));
-        if (hubId != null) {
-            batchWhere.append(" AND ob.hub_id = ? ");
-            batchArgs.add(hubId);
+        if (hubIds != null) {
+            if (hubIds.isEmpty()) {
+                batchWhere.append(" AND 1 = 0 ");
+            } else {
+                String placeholders = String.join(", ", Collections.nCopies(hubIds.size(), "?"));
+                batchWhere.append(" AND ob.hub_id IN (").append(placeholders).append(") ");
+                batchArgs.addAll(hubIds);
+            }
         }
 
         BatchAggregate batchAgg = jdbcTemplate.queryForObject(

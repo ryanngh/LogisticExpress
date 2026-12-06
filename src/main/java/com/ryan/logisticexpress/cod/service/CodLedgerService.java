@@ -1,5 +1,6 @@
 package com.ryan.logisticexpress.cod.service;
 
+import com.ryan.logisticexpress.analytics.service.OpsDashboardRealtimePublisher;
 import com.ryan.logisticexpress.cod.dto.CodDtos.*;
 import com.ryan.logisticexpress.cod.entity.CodTransaction;
 import com.ryan.logisticexpress.cod.entity.ShiftHandover;
@@ -22,6 +23,7 @@ import com.ryan.logisticexpress.user.enums.Role;
 import com.ryan.logisticexpress.user.service.UserService;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -40,7 +42,6 @@ import java.util.List;
 import java.util.UUID;
 
 @Service
-@RequiredArgsConstructor
 public class CodLedgerService {
 
     private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
@@ -51,6 +52,34 @@ public class CodLedgerService {
     private final UserService userService;
     private final HubOperationService hubOperationService;
     private final TransactionTemplate transactionTemplate;
+    private final OpsDashboardRealtimePublisher realtimePublisher;
+
+    public CodLedgerService(
+            CodTransactionRepository codTransactionRepository,
+            ShiftHandoverRepository shiftHandoverRepository,
+            UserService userService,
+            HubOperationService hubOperationService,
+            TransactionTemplate transactionTemplate
+    ) {
+        this(codTransactionRepository, shiftHandoverRepository, userService, hubOperationService, transactionTemplate, null);
+    }
+
+    @Autowired
+    public CodLedgerService(
+            CodTransactionRepository codTransactionRepository,
+            ShiftHandoverRepository shiftHandoverRepository,
+            UserService userService,
+            HubOperationService hubOperationService,
+            TransactionTemplate transactionTemplate,
+            @Autowired(required = false) OpsDashboardRealtimePublisher realtimePublisher
+    ) {
+        this.codTransactionRepository = codTransactionRepository;
+        this.shiftHandoverRepository = shiftHandoverRepository;
+        this.userService = userService;
+        this.hubOperationService = hubOperationService;
+        this.transactionTemplate = transactionTemplate;
+        this.realtimePublisher = realtimePublisher;
+    }
 
     @Transactional(readOnly = true)
     public void assertNoOpenShiftHandover(UUID shipperId) {
@@ -87,7 +116,18 @@ public class CodLedgerService {
                 .actor(shipper)
                 .build();
 
-        return codTransactionRepository.saveAndFlush(tx);
+        CodTransaction savedTx = codTransactionRepository.saveAndFlush(tx);
+        if (realtimePublisher != null) {
+            realtimePublisher.publishCodUpdated(
+                    "COD_COLLECTED",
+                    deliveredShipment.getTrackingCode(),
+                    deliveredShipment.getDestHub() != null ? deliveredShipment.getDestHub().getId() : null,
+                    amount,
+                    "ROLE_SHIPPER",
+                    "Shipper thu hộ COD đơn " + deliveredShipment.getTrackingCode()
+            );
+        }
+        return savedTx;
     }
 
     public ShiftHandoverResponse openShiftHandover(OpenShiftHandoverRequest request, UUID shipperUserId) {
@@ -242,6 +282,17 @@ public class CodLedgerService {
                             .build())
                     .toList();
             codTransactionRepository.saveAllAndFlush(remittedTxs);
+        }
+
+        if (realtimePublisher != null) {
+            realtimePublisher.publishCodUpdated(
+                    "COD_REMITTED",
+                    null,
+                    confirmed.getHub() != null ? confirmed.getHub().getId() : null,
+                    remitted,
+                    "ROLE_ACCOUNTANT",
+                    "Xác nhận nộp quỹ COD cuối ca (" + remitted + " đ)"
+            );
         }
 
         return ShiftHandoverResponse.from(confirmed);
@@ -417,16 +468,13 @@ public class CodLedgerService {
     }
 
     private void assertHandoverStaffAccess(User staff, Hub handoverHub) {
-        if (staff.hasRole(Role.ROLE_ADMIN) || staff.hasRole(Role.ROLE_ACCOUNTANT)) {
-            return;
-        }
-        if (staff.getStaffProfile() == null || !handoverHub.getId().equals(staff.getStaffProfile().getHubId())) {
-            throw new ForbiddenException("HUB_ACCESS_DENIED", "Staff can only confirm handovers at their assigned hub");
+        if (!staff.hasRole(Role.ROLE_ACCOUNTANT)) {
+            throw new ForbiddenException("SOD_ACCOUNTANT_REQUIRED", "Only ACCOUNTANT can confirm COD shift handovers");
         }
     }
 
     private void assertHandoverViewAccess(User actor, Hub targetHub) {
-        if (actor.hasRole(Role.ROLE_ADMIN) || actor.hasRole(Role.ROLE_ACCOUNTANT) || actor.hasRole(Role.ROLE_MANAGER)) {
+        if (actor.hasRole(Role.ROLE_ADMIN) || actor.hasRole(Role.ROLE_ACCOUNTANT)) {
             return;
         }
         if (actor.getStaffProfile() == null || !targetHub.getId().equals(actor.getStaffProfile().getHubId())) {
@@ -435,7 +483,7 @@ public class CodLedgerService {
     }
 
     private UUID resolveReadableHubFilter(User actor, UUID requestedHubId) {
-        if (actor.hasRole(Role.ROLE_ADMIN) || actor.hasRole(Role.ROLE_ACCOUNTANT) || actor.hasRole(Role.ROLE_MANAGER)) {
+        if (actor.hasRole(Role.ROLE_ADMIN) || actor.hasRole(Role.ROLE_ACCOUNTANT)) {
             return requestedHubId;
         }
         UUID staffHubId = actor.getStaffProfile() != null ? actor.getStaffProfile().getHubId() : null;

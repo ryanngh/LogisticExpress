@@ -31,8 +31,16 @@ public class PricingController {
         return ResponseEntity.ok(pricingEngineService.calculateQuote(request));
     }
 
+    @GetMapping("/api/public/rate-cards")
+    public ResponseEntity<List<RateCardResponse>> listPublicActiveRateCards(
+            @RequestParam(required = false) UUID serviceTypeId,
+            @RequestParam(required = false) ZoneType zoneType
+    ) {
+        return ResponseEntity.ok(pricingEngineService.listRateCards(serviceTypeId, zoneType, true));
+    }
+
     @GetMapping("/api/ops/rate-cards")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
     public ResponseEntity<List<RateCardResponse>> listRateCards(
             @RequestParam(required = false) UUID serviceTypeId,
             @RequestParam(required = false) ZoneType zoneType,
@@ -42,19 +50,19 @@ public class PricingController {
     }
 
     @PostMapping("/api/ops/rate-cards")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<RateCardResponse> createRateCard(@Valid @RequestBody CreateRateCardRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(pricingEngineService.createRateCard(request));
     }
 
     @PostMapping("/api/ops/rate-cards/{id}/activate")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<RateCardResponse> activateRateCard(@PathVariable UUID id) {
         return ResponseEntity.ok(pricingEngineService.activateRateCard(id));
     }
 
     @PostMapping("/api/ops/rate-cards/{id}/deactivate")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<RateCardResponse> deactivateRateCard(@PathVariable UUID id) {
         return ResponseEntity.ok(pricingEngineService.deactivateRateCard(id));
     }

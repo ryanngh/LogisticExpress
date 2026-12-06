@@ -14,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -26,12 +27,35 @@ public class HubOperationService {
 
     @Transactional(readOnly = true)
     public List<HubResponse> listHubs(HubLevel level) {
-        List<Hub> hubs = (level != null)
-                ? hubRepository.findByLevelOrderByCodeAsc(level)
-                : hubRepository.findAllByOrderByCodeAsc();
+        return listHubs(level, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<HubResponse> listHubs(HubLevel level, Collection<UUID> allowedHubIds) {
+        if (allowedHubIds != null && allowedHubIds.isEmpty()) {
+            return List.of();
+        }
+        List<Hub> hubs;
+        if (allowedHubIds != null) {
+            hubs = (level != null)
+                    ? hubRepository.findByIdInAndLevelOrderByCodeAsc(allowedHubIds, level)
+                    : hubRepository.findByIdInOrderByCodeAsc(allowedHubIds);
+        } else {
+            hubs = (level != null)
+                    ? hubRepository.findByLevelOrderByCodeAsc(level)
+                    : hubRepository.findAllByOrderByCodeAsc();
+        }
         return hubs.stream()
                 .map(h -> HubResponse.from(h, getAssignedWardCodes(h.getId())))
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<UUID> listChildHubIds(UUID parentHubId) {
+        if (parentHubId == null) {
+            return List.of();
+        }
+        return hubRepository.findIdsByParentHubId(parentHubId);
     }
 
     @Transactional(readOnly = true)

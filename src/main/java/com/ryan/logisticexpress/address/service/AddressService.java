@@ -2,6 +2,8 @@ package com.ryan.logisticexpress.address.service;
 
 import com.ryan.logisticexpress.address.dto.AddressNormalizationDtos.CreateProvinceRequest;
 import com.ryan.logisticexpress.address.dto.AddressNormalizationDtos.CreateWardRequest;
+import com.ryan.logisticexpress.address.dto.AddressNormalizationDtos.UpdateProvinceRequest;
+import com.ryan.logisticexpress.address.dto.AddressNormalizationDtos.UpdateWardRequest;
 import com.ryan.logisticexpress.address.dto.AddressResponse;
 import com.ryan.logisticexpress.address.dto.CreateVerifiedAddressRequest;
 import com.ryan.logisticexpress.address.dto.ProvinceResponse;
@@ -47,10 +49,11 @@ public class AddressService {
     private final WardRepository wardRepository;
     private final AddressRepository addressRepository;
 
-    @Cacheable(value = CACHE_PROVINCES, key = "'all'")
+    @Cacheable(value = CACHE_PROVINCES, key = "'active'")
     @Transactional(readOnly = true)
     public List<ProvinceResponse> listProvinces() {
         return provinceRepository.findAllByOrderByCodeAsc().stream()
+                .filter(p -> !Boolean.FALSE.equals(p.getIsActive()))
                 .map(ProvinceResponse::from)
                 .toList();
     }
@@ -160,6 +163,14 @@ public class AddressService {
                 .orElse(null);
     }
 
+    @Transactional
+    public AddressResponse updateAddressCoordinates(UUID addressId, BigDecimal lat, BigDecimal lng) {
+        Address address = getAddressOrThrow(addressId);
+        address.setLat(lat);
+        address.setLng(lng);
+        return AddressResponse.from(addressRepository.save(address));
+    }
+
     @CacheEvict(value = CACHE_PROVINCES, allEntries = true)
     @Transactional
     public ProvinceResponse createProvince(CreateProvinceRequest request) {
@@ -194,6 +205,37 @@ public class AddressService {
                 .assignedHubId(request.assignedHubId())
                 .build());
         return WardResponse.from(saved);
+    }
+
+    @CacheEvict(value = CACHE_PROVINCES, allEntries = true)
+    @Transactional
+    public ProvinceResponse updateProvince(String code, UpdateProvinceRequest request) {
+        String normalizedCode = code != null ? code.trim().toUpperCase(Locale.ROOT) : "";
+        Province province = provinceRepository.findById(normalizedCode)
+                .orElseThrow(() -> new ResourceNotFoundException("PROVINCE_NOT_FOUND", "Province not found: " + code));
+        province.setName(request.name().trim());
+        province.setRegion(request.region());
+        return ProvinceResponse.from(provinceRepository.save(province));
+    }
+
+    @CacheEvict(value = CACHE_WARDS_BY_PROVINCE, allEntries = true)
+    @Transactional
+    public WardResponse updateWard(String code, UpdateWardRequest request) {
+        if ((request.centerLat() == null) != (request.centerLng() == null)) {
+            throw new BadRequestException("INVALID_COORDINATES", "Both centerLat and centerLng must be provided together");
+        }
+        String normalizedCode = code != null ? code.trim().toUpperCase(Locale.ROOT) : "";
+        Ward ward = wardRepository.findById(normalizedCode)
+                .orElseThrow(() -> new ResourceNotFoundException("WARD_NOT_FOUND", "Ward not found: " + code));
+        String provinceCode = request.provinceCode().trim().toUpperCase(Locale.ROOT);
+        Province province = provinceRepository.findById(provinceCode)
+                .orElseThrow(() -> new ResourceNotFoundException("PROVINCE_NOT_FOUND", "Province not found: " + provinceCode));
+        ward.setProvince(province);
+        ward.setName(request.name().trim());
+        ward.setCenterLat(request.centerLat());
+        ward.setCenterLng(request.centerLng());
+        ward.setAssignedHubId(request.assignedHubId());
+        return WardResponse.from(wardRepository.save(ward));
     }
 
     @CacheEvict(value = {CACHE_PROVINCES, CACHE_WARDS_BY_PROVINCE}, allEntries = true)
@@ -234,6 +276,7 @@ public class AddressService {
                     if (!upsert) continue;
                     existing.setName(name);
                     existing.setRegion(region);
+                    existing.setIsActive(true);
                     provinceRepository.save(existing);
                 } else {
                     provinceRepository.save(Province.builder().code(code).name(name).region(region).build());
