@@ -1,7 +1,11 @@
 package com.ryan.logisticexpress.ops;
 
 import com.ryan.logisticexpress.address.dto.AddressResponse;
+import com.ryan.logisticexpress.common.exception.ForbiddenException;
 import com.ryan.logisticexpress.dispatch.service.DispatchService;
+import com.ryan.logisticexpress.hub.entity.Hub;
+import com.ryan.logisticexpress.hub.enums.HubLevel;
+import com.ryan.logisticexpress.hub.service.HubOperationService;
 import com.ryan.logisticexpress.pricing.enums.FeePayer;
 import com.ryan.logisticexpress.security.CustomUserDetails;
 import com.ryan.logisticexpress.shipment.dto.ShipmentDetailResponse;
@@ -10,7 +14,11 @@ import com.ryan.logisticexpress.shipment.dto.TrackingEventResponse;
 import com.ryan.logisticexpress.shipment.enums.ShipmentStatus;
 import com.ryan.logisticexpress.shipment.exceptions.ShipmentNotFoundException;
 import com.ryan.logisticexpress.shipment.service.ShipmentService;
+import com.ryan.logisticexpress.user.service.UserService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -54,18 +62,23 @@ public class OpsPageController {
 
     private final ShipmentService shipmentService;
     private final DispatchService dispatchService;
+    private final UserService userService;
+    private final HubOperationService hubOperationService;
 
     @GetMapping({"", "/", "/dashboard"})
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'ACCOUNTANT')")
     public String dashboard(Authentication auth, Model model) {
-        return renderOpsPage("dashboard", "ops/dashboard", auth, model);
+        return renderOpsPage("dashboard", "ops/dashboard", auth, model, true);
     }
 
     @GetMapping("/shipments")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'ACCOUNTANT')")
     public String shipments(Authentication auth, Model model) {
-        return renderOpsPage("shipments", "ops/shipments", auth, model);
+        return renderOpsPage("shipments", "ops/shipments", auth, model, true);
     }
 
     @GetMapping("/shipments/{trackingCode}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'ACCOUNTANT')")
     public String shipmentDetail(@PathVariable String trackingCode, Authentication auth, Model model) {
         String cleanCode = trackingCode != null ? trackingCode.trim().toUpperCase() : "";
         model.addAttribute("trackingCode", cleanCode);
@@ -87,10 +100,8 @@ public class OpsPageController {
                 eventTimes.put(ev.id(), formatVnTime(ev.occurredAt()));
             }
 
-            boolean canReweigh = shipment.currentStatus() == ShipmentStatus.AT_ORIGIN_HUB
-                    || (shipment.currentStatus() == ShipmentStatus.AT_DEST_HUB
-                    && shipment.originHubId() != null
-                    && shipment.originHubId().equals(shipment.currentHubId()));
+            List<String> allowedActions = shipment.allowedActions() != null ? shipment.allowedActions() : List.of();
+            boolean canReweigh = allowedActions.contains("REWEIGH");
 
             BigDecimal cod = safeAmount(shipment.codAmount());
             BigDecimal shippingFee = safeAmount(shipment.shippingFee());
@@ -100,6 +111,9 @@ public class OpsPageController {
 
             model.addAttribute("notFound", false);
             model.addAttribute("shipment", shipment);
+            model.addAttribute("allowedActions", allowedActions);
+            model.addAttribute("canAssignPickupAction", allowedActions.contains("ASSIGN_PICKUP"));
+            model.addAttribute("canIntakeAction", allowedActions.contains("RECEIVE_AT_ORIGIN"));
             model.addAttribute("events", eventsDesc);
             model.addAttribute("eventTimes", eventTimes);
             model.addAttribute("barcodeBase64", detail.barcodeBase64());
@@ -127,6 +141,9 @@ public class OpsPageController {
         } catch (ShipmentNotFoundException ex) {
             model.addAttribute("notFound", true);
             model.addAttribute("shipment", null);
+            model.addAttribute("allowedActions", List.of());
+            model.addAttribute("canAssignPickupAction", false);
+            model.addAttribute("canIntakeAction", false);
             model.addAttribute("events", List.of());
             model.addAttribute("eventTimes", Map.of());
             model.addAttribute("canReweigh", false);
@@ -134,67 +151,163 @@ public class OpsPageController {
             model.addAttribute("podImageUrl", null);
         }
 
-        return renderOpsPage("shipments", "ops/shipment-detail", auth, model);
+        return renderOpsPage("shipments", "ops/shipment-detail", auth, model, true);
     }
 
     @GetMapping("/hubs")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public String hubs(Authentication auth, Model model) {
-        return renderOpsPage("hubs", "ops/hubs", auth, model);
+        return renderOpsPage("hubs", "ops/hubs", auth, model, true);
     }
 
     @GetMapping("/users")
+    @PreAuthorize("hasRole('ADMIN')")
     public String users(Authentication auth, Model model) {
-        return renderOpsPage("users", "ops/users", auth, model);
+        return renderOpsPage("users", "ops/users", auth, model, false);
     }
 
     @GetMapping("/fleet")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public String fleet(Authentication auth, Model model) {
-        return renderOpsPage("fleet", "ops/fleet", auth, model);
+        String view = renderOpsPage("fleet", "ops/fleet", auth, model, true);
+        if (Boolean.TRUE.equals(model.getAttribute("isRegionalDispatcher"))) {
+            throw new ForbiddenException(
+                    "LOCAL_HUB_REQUIRED",
+                    "Điều phối Hub vùng chỉ vận hành Trung chuyển Linehaul và giám sát bưu cục con, không quản lý đội xe giao lẻ."
+            );
+        }
+        return view;
     }
 
     @GetMapping("/addresses")
+    @PreAuthorize("hasRole('ADMIN')")
     public String addresses(Authentication auth, Model model) {
-        return renderOpsPage("addresses", "ops/addresses", auth, model);
+        return renderOpsPage("addresses", "ops/addresses", auth, model, false);
     }
 
     @GetMapping("/finance")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
     public String finance(Authentication auth, Model model) {
-        return renderOpsPage("finance", "ops/finance", auth, model);
+        return renderOpsPage("finance", "ops/finance", auth, model, false);
     }
 
     @GetMapping("/reports")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
     public String reports(Authentication auth, Model model) {
-        return renderOpsPage("reports", "ops/reports", auth, model);
+        return renderOpsPage("reports", "ops/reports", auth, model, false);
     }
 
     @GetMapping("/settings")
+    @PreAuthorize("hasRole('ADMIN')")
     public String settings(Authentication auth, Model model) {
-        return renderOpsPage("settings", "ops/settings", auth, model);
+        return renderOpsPage("settings", "ops/settings", auth, model, false);
     }
 
-    private String renderPlaceholder(
-            String activeNav,
-            String sectionTitle,
-            String sectionDescription,
-            Authentication auth,
-            Model model
-    ) {
-        model.addAttribute("sectionTitle", sectionTitle);
-        model.addAttribute("sectionDescription", sectionDescription);
-        return renderOpsPage(activeNav, "ops/placeholder", auth, model);
+    @RequestMapping("/403")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'ACCOUNTANT')")
+    public String error403(Authentication auth, Model model, HttpServletRequest request, HttpServletResponse response) {
+        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+        Object msg = request.getAttribute("ops403Message");
+        model.addAttribute("ops403Message", msg != null ? msg.toString() : "Bạn không có quyền truy cập trang hoặc dữ liệu này.");
+        return renderOpsPage("", "ops/403", auth, model, false);
     }
 
-    private String renderOpsPage(String activeNav, String viewName, Authentication auth, Model model) {
+    private String renderOpsPage(String activeNav, String viewName, Authentication auth, Model model, boolean enforceDispatcherHub) {
         model.addAttribute("activeNav", activeNav);
         model.addAttribute("isAuthenticated", true);
+        List<String> roles = List.of();
+        UUID staffHubId = null;
         if (auth != null && auth.getPrincipal() instanceof CustomUserDetails user) {
             model.addAttribute("currentUsername", user.getUsername());
             model.addAttribute("currentEmail", user.getEmail());
-            List<String> roles = auth.getAuthorities().stream()
+            roles = auth.getAuthorities().stream()
                     .map(a -> a.getAuthority().replace("ROLE_", ""))
                     .toList();
-            model.addAttribute("currentRoles", roles);
+            staffHubId = userService.findStaffHubId(user.getId()).orElse(null);
         }
+        boolean isAdmin = roles.contains("ADMIN");
+        boolean isDispatcher = roles.contains("DISPATCHER");
+        boolean isAccountant = roles.contains("ACCOUNTANT");
+
+        if (enforceDispatcherHub && isDispatcher && !isAdmin && staffHubId == null) {
+            throw new ForbiddenException("HUB_NOT_ASSIGNED", "Tài khoản điều phối chưa được gán Hub.");
+        }
+
+        String staffHubCode = "";
+        String staffHubName = "";
+        String staffHubLabel = "";
+        String staffHubLevel = "";
+        if (staffHubId != null) {
+            try {
+                Hub staffHub = hubOperationService.getHubOrThrow(staffHubId);
+                staffHubCode = staffHub.getCode() != null ? staffHub.getCode() : "";
+                staffHubName = staffHub.getName() != null ? staffHub.getName() : "";
+                staffHubLevel = staffHub.getLevel() != null ? staffHub.getLevel().name() : "";
+                staffHubLabel = (!staffHubName.isBlank() && !staffHubCode.isBlank())
+                        ? staffHubName + " (" + staffHubCode + ")"
+                        : (!staffHubName.isBlank() ? staffHubName : staffHubCode);
+            } catch (RuntimeException ex) {
+                if (enforceDispatcherHub && isDispatcher && !isAdmin) {
+                    throw new ForbiddenException("HUB_NOT_FOUND", "Không tìm thấy Hub được gán cho tài khoản.");
+                }
+            }
+        }
+
+        boolean isHubScopedDispatcher = isDispatcher && !isAdmin && staffHubId != null;
+        boolean isRegionalDispatcher = isHubScopedDispatcher && HubLevel.REGIONAL_HUB.name().equals(staffHubLevel);
+        boolean isLocalDispatcher = isHubScopedDispatcher && HubLevel.LOCAL_POST_OFFICE.name().equals(staffHubLevel);
+        boolean hasAssignedOpsScope = !isDispatcher || isAdmin || staffHubId != null;
+
+        String opsLandingUrl;
+        if (isAdmin) {
+            opsLandingUrl = "/ops/dashboard";
+        } else if (isAccountant) {
+            opsLandingUrl = "/ops/finance";
+        } else if (isRegionalDispatcher) {
+            opsLandingUrl = "/ops/hubs";
+        } else if (isLocalDispatcher) {
+            opsLandingUrl = "/ops/fleet";
+        } else {
+            opsLandingUrl = "/ops/dashboard";
+        }
+
+        String dashboardHeading;
+        String dashboardSubtitle;
+        if (isAdmin) {
+            dashboardHeading = "Trung tâm điều hành Quản trị";
+            dashboardSubtitle = "Giám sát vận hành toàn trình, hiệu suất khu vực, dòng tiền COD và các vấn đề cần xử lý tức thời.";
+        } else if (isAccountant) {
+            dashboardHeading = "Trung tâm tổng quan Tài chính & COD";
+            dashboardSubtitle = "Theo dõi dòng tiền COD, doanh thu cước dịch vụ, hiệu quả giao hàng và trạng thái đối soát toàn trình.";
+        } else if (isRegionalDispatcher) {
+            dashboardHeading = "Trung tâm điều phối Hub vùng";
+            dashboardSubtitle = "Giám sát luân chuyển liên vùng, nhận/đóng bao Linehaul và theo dõi bưu cục trực thuộc.";
+        } else if (isDispatcher) {
+            dashboardHeading = "Trung tâm điều phối bưu cục";
+            dashboardSubtitle = "Theo dõi sản lượng vận đơn tại bưu cục, điều phối lấy/giao VRPTW và trung chuyển Linehaul.";
+        } else {
+            dashboardHeading = "Trung tâm điều hành";
+            dashboardSubtitle = "Tổng quan vận hành và theo dõi chỉ số hệ thống Logistic Express.";
+        }
+
+        model.addAttribute("currentRoles", roles);
+        model.addAttribute("isAdminRole", isAdmin);
+        model.addAttribute("isDispatcherRole", isDispatcher);
+        model.addAttribute("isAccountantRole", isAccountant);
+        model.addAttribute("isHubScopedDispatcher", isHubScopedDispatcher);
+        model.addAttribute("isRegionalDispatcher", isRegionalDispatcher);
+        model.addAttribute("isLocalDispatcher", isLocalDispatcher);
+        model.addAttribute("hasAssignedOpsScope", hasAssignedOpsScope);
+        model.addAttribute("hasStaffHub", staffHubId != null);
+        model.addAttribute("staffHubId", staffHubId != null ? staffHubId.toString() : "");
+        model.addAttribute("staffHubCode", staffHubCode);
+        model.addAttribute("staffHubName", staffHubName);
+        model.addAttribute("staffHubLabel", staffHubLabel);
+        model.addAttribute("staffHubLevel", staffHubLevel);
+        model.addAttribute("opsLandingUrl", opsLandingUrl);
+        model.addAttribute("dashboardHeading", dashboardHeading);
+        model.addAttribute("dashboardPageTitle", "UTE EXPRESS — " + dashboardHeading);
+        model.addAttribute("dashboardSubtitle", dashboardSubtitle);
         return viewName;
     }
 

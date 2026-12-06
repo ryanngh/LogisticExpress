@@ -12,6 +12,9 @@ import com.ryan.logisticexpress.auth.repository.VerificationTokenRepository;
 import com.ryan.logisticexpress.common.exception.BadRequestException;
 import com.ryan.logisticexpress.common.exception.ForbiddenException;
 import com.ryan.logisticexpress.common.exception.ResourceNotFoundException;
+import com.ryan.logisticexpress.hub.entity.Hub;
+import com.ryan.logisticexpress.hub.enums.HubLevel;
+import com.ryan.logisticexpress.hub.service.HubOperationService;
 import com.ryan.logisticexpress.security.CustomUserDetails;
 import com.ryan.logisticexpress.security.CustomUserDetailsService;
 import com.ryan.logisticexpress.security.JwtService;
@@ -61,6 +64,9 @@ public class AuthService {
     private final long loginRateLimitWindowSeconds;
     @Setter
     private boolean cookieSecure;
+
+    @Autowired(required = false)
+    private HubOperationService hubOperationService;
 
     @Autowired
     public AuthService(
@@ -540,14 +546,42 @@ public class AuthService {
                 rawRefreshToken,
                 jwtService.getExpirationMs() / 1000,
                 roles,
-                determineRedirectUrl(user.getRoles())
+                determineRedirectUrl(user)
         );
+    }
+
+    public String determineRedirectUrl(User user) {
+        if (user == null) return "/";
+        Set<Role> roles = user.getRoles();
+        if (roles == null || roles.isEmpty()) return "/";
+        if (roles.contains(Role.ROLE_SHOP)) return "/shop/dashboard";
+        if (roles.contains(Role.ROLE_SHIPPER)) return "/shipper/tasks";
+        if (roles.contains(Role.ROLE_ADMIN)) return "/ops/dashboard";
+        if (roles.contains(Role.ROLE_ACCOUNTANT)) return "/ops/finance";
+        if (roles.contains(Role.ROLE_DISPATCHER)) {
+            UUID hubId = user.getStaffProfile() != null ? user.getStaffProfile().getHubId() : null;
+            if (hubId != null && hubOperationService != null) {
+                try {
+                    Hub hub = hubOperationService.getHubOrThrow(hubId);
+                    if (hub.getLevel() == HubLevel.REGIONAL_HUB) {
+                        return "/ops/hubs";
+                    }
+                } catch (RuntimeException ignored) {
+                    // Fallback to fleet if hub lookup fails
+                }
+            }
+            return "/ops/fleet";
+        }
+        return "/ops/dashboard";
     }
 
     public String determineRedirectUrl(Set<Role> roles) {
         if (roles == null || roles.isEmpty()) return "/";
         if (roles.contains(Role.ROLE_SHOP)) return "/shop/dashboard";
         if (roles.contains(Role.ROLE_SHIPPER)) return "/shipper/tasks";
+        if (roles.contains(Role.ROLE_ADMIN)) return "/ops/dashboard";
+        if (roles.contains(Role.ROLE_ACCOUNTANT)) return "/ops/finance";
+        if (roles.contains(Role.ROLE_DISPATCHER)) return "/ops/fleet";
         return "/ops/dashboard";
     }
 

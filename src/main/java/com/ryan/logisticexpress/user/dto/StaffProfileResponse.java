@@ -13,6 +13,10 @@ public record StaffProfileResponse(
         Integer maxOrdersPerShift
 ) {
     public static StaffProfileResponse from(StaffProfile entity) {
+        return from(entity, true);
+    }
+
+    public static StaffProfileResponse from(StaffProfile entity, boolean includeVehicleSpecs) {
         if (entity == null) {
             return null;
         }
@@ -20,9 +24,9 @@ public record StaffProfileResponse(
                 entity.getUserId(),
                 entity.getHubId(),
                 entity.getEmployeeCode(),
-                entity.getVehiclePlate(),
-                entity.getMaxCapacityGram(),
-                entity.getMaxOrdersPerShift()
+                includeVehicleSpecs ? entity.getVehiclePlate() : null,
+                includeVehicleSpecs ? entity.getMaxCapacityGram() : null,
+                includeVehicleSpecs ? entity.getMaxOrdersPerShift() : null
         );
     }
 }

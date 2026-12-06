@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -52,4 +53,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     @Query("SELECT DISTINCT u FROM User u JOIN u.roles r JOIN u.staffProfile sp WHERE sp.hubId = :hubId AND (:role IS NULL OR r = :role)")
     List<User> findStaffByHubAndRole(@Param("hubId") UUID hubId, @Param("role") Role role);
+
+    @Query("SELECT DISTINCT u FROM User u JOIN u.roles r JOIN u.staffProfile sp WHERE sp.hubId IN :hubIds AND (:role IS NULL OR r = :role)")
+    List<User> findStaffByHubIdsAndRole(@Param("hubIds") Collection<UUID> hubIds, @Param("role") Role role);
 }
