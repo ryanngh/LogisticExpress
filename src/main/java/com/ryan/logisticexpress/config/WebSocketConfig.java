@@ -28,6 +28,7 @@ import org.springframework.web.socket.server.HandshakeInterceptor;
 import java.security.Principal;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.Set;
 
 @Configuration
 @EnableWebSocketMessageBroker
@@ -35,6 +36,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private static final String TRACKING_TOPIC_PREFIX = "/topic/tracking/";
     private static final String GPS_TOPIC_SUFFIX = "/gps";
+    public static final String OPS_DASHBOARD_TOPIC = "/topic/ops/dashboard";
+    private static final Set<String> OPS_DASHBOARD_ROLES = Set.of("ROLE_ADMIN", "ROLE_DISPATCHER", "ROLE_ACCOUNTANT");
 
     private final String[] allowedOrigins;
     private final ObjectProvider<RouteSimulatorService> routeSimulatorProvider;
@@ -133,6 +136,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 throw new AccessDeniedException("Subscription destination is required");
             }
 
+            if (OPS_DASHBOARD_TOPIC.equals(destination)) {
+                if (!hasOpsDashboardRole(accessor.getUser())) {
+                    throw new AccessDeniedException("Unauthorized ops dashboard subscription");
+                }
+                return message;
+            }
+
             if (destination.startsWith(TRACKING_TOPIC_PREFIX) && destination.endsWith(GPS_TOPIC_SUFFIX)) {
                 String code = destination.substring(
                         TRACKING_TOPIC_PREFIX.length(),
@@ -161,6 +171,14 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 return details;
             }
             return null;
+        }
+
+        private boolean hasOpsDashboardRole(Principal principal) {
+            if (!(principal instanceof Authentication auth) || !(auth.getPrincipal() instanceof CustomUserDetails)) {
+                return false;
+            }
+            return auth.getAuthorities().stream()
+                    .anyMatch(a -> OPS_DASHBOARD_ROLES.contains(a.getAuthority()));
         }
     }
 }

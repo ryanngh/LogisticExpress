@@ -2,6 +2,7 @@ package com.ryan.logisticexpress.dispatch;
 
 import com.ryan.logisticexpress.dispatch.dto.DispatchDtos.*;
 import com.ryan.logisticexpress.dispatch.dto.VrptwDtos.*;
+import com.ryan.logisticexpress.dispatch.enums.RouteStatus;
 import com.ryan.logisticexpress.dispatch.service.DispatchService;
 import com.ryan.logisticexpress.dispatch.service.RouteSimulatorService;
 import com.ryan.logisticexpress.dispatch.service.RouteSimulatorService.SimulationStatusResponse;
@@ -45,8 +46,19 @@ public class DispatchController {
                 .body(dispatchService.assignManualRoute(request, user.getId()));
     }
 
+    @GetMapping("/routes")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public ResponseEntity<List<DispatchRouteResponse>> listRoutes(
+            @RequestParam(required = false) UUID hubId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate routeDate,
+            @RequestParam(required = false) RouteStatus status,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(dispatchService.listRoutesForOps(hubId, routeDate, status, user.getId()));
+    }
+
     @GetMapping("/routes/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'HUB_STAFF')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<DispatchRouteResponse> getRoute(
             @PathVariable UUID id,
             @AuthenticationPrincipal CustomUserDetails user
@@ -82,12 +94,21 @@ public class DispatchController {
     }
 
     @GetMapping("/clusters")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'HUB_STAFF')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<List<WardClusterDto>> getWardClusters(
             @RequestParam(required = false) UUID hubId,
             @AuthenticationPrincipal CustomUserDetails user
     ) {
         return ResponseEntity.ok(vrptwSolverService.clusterPendingShipmentsByWard(hubId, user.getId()));
+    }
+
+    @GetMapping("/vrptw-preview")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public ResponseEntity<VrptwPreviewResponse> getVrptwPreview(
+            @RequestParam(required = false) UUID hubId,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(vrptwSolverService.getPreview(hubId, user.getId()));
     }
 
     @PostMapping("/optimize")
@@ -101,7 +122,7 @@ public class DispatchController {
     }
 
     @GetMapping("/batches")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'HUB_STAFF')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<List<OptimizationBatchResponse>> listBatches(
             @RequestParam(required = false) UUID hubId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate routeDate,
@@ -111,7 +132,7 @@ public class DispatchController {
     }
 
     @GetMapping("/batches/{batchId}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'HUB_STAFF')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<OptimizationBatchResponse> getBatch(
             @PathVariable UUID batchId,
             @AuthenticationPrincipal CustomUserDetails user
@@ -120,7 +141,7 @@ public class DispatchController {
     }
 
     @PostMapping("/shift-close")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'HUB_STAFF')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<ShiftCloseResponse> closeShift(
             @Valid @RequestBody CloseShiftRequest request,
             @AuthenticationPrincipal CustomUserDetails user
@@ -129,7 +150,7 @@ public class DispatchController {
     }
 
     @PostMapping("/shipments/{id}/return/initiate")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'HUB_STAFF', 'CSKH')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<ShipmentResponse> initiateReturn(
             @PathVariable UUID id,
             @RequestBody(required = false) ReturnInitiateRequest request,
@@ -140,7 +161,7 @@ public class DispatchController {
     }
 
     @PostMapping("/shipments/{id}/rescue")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'HUB_STAFF', 'CSKH')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<ShipmentResponse> rescueShipmentByOps(
             @PathVariable UUID id,
             @Valid @RequestBody RescueShipmentRequest request,
@@ -150,7 +171,7 @@ public class DispatchController {
     }
 
     @PostMapping("/shipments/{id}/return/transit")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'HUB_STAFF')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<ShipmentResponse> advanceReturnTransit(
             @PathVariable UUID id,
             @RequestBody(required = false) ReturnTransitRequest request,
@@ -160,7 +181,7 @@ public class DispatchController {
     }
 
     @PostMapping("/shipments/{id}/return/complete")
-    @PreAuthorize("hasAnyRole('ADMIN', 'HUB_STAFF')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<ShipmentResponse> completeReturnAtHub(
             @PathVariable UUID id,
             @RequestBody(required = false) CompleteReturnRequest request,

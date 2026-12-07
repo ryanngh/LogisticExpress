@@ -6,6 +6,7 @@ import com.google.ortools.Loader;
 import com.google.ortools.constraintsolver.*;
 import com.google.protobuf.Duration;
 import com.ryan.logisticexpress.address.entity.Address;
+import com.ryan.logisticexpress.analytics.service.OpsDashboardRealtimePublisher;
 import com.ryan.logisticexpress.common.exception.BadRequestException;
 import com.ryan.logisticexpress.common.exception.ForbiddenException;
 import com.ryan.logisticexpress.common.exception.ResourceNotFoundException;
@@ -19,7 +20,9 @@ import com.ryan.logisticexpress.dispatch.repository.DeliveryStopRepository;
 import com.ryan.logisticexpress.dispatch.repository.DispatchRouteRepository;
 import com.ryan.logisticexpress.dispatch.repository.OptimizationBatchRepository;
 import com.ryan.logisticexpress.hub.entity.Hub;
+import com.ryan.logisticexpress.hub.enums.HubLevel;
 import com.ryan.logisticexpress.hub.service.HubOperationService;
+import com.ryan.logisticexpress.hub.service.HubScopeService;
 import com.ryan.logisticexpress.shipment.entity.Shipment;
 import com.ryan.logisticexpress.shipment.enums.ShipmentStatus;
 import com.ryan.logisticexpress.shipment.repository.ShipmentRepository;
@@ -85,6 +88,35 @@ public class VrptwSolverService {
     private final UserRepository userRepository;
     private final StringRedisTemplate redisTemplate;
     private final String osrmBaseUrl;
+    private final OpsDashboardRealtimePublisher realtimePublisher;
+
+    @Autowired(required = false)
+    private HubScopeService hubScopeService;
+
+    public VrptwSolverService(
+            ShipmentRepository shipmentRepository,
+            OptimizationBatchRepository optimizationBatchRepository,
+            DispatchRouteRepository dispatchRouteRepository,
+            DeliveryStopRepository deliveryStopRepository,
+            HubOperationService hubOperationService,
+            UserService userService,
+            UserRepository userRepository,
+            StringRedisTemplate redisTemplate,
+            String osrmBaseUrl
+    ) {
+        this(
+                shipmentRepository,
+                optimizationBatchRepository,
+                dispatchRouteRepository,
+                deliveryStopRepository,
+                hubOperationService,
+                userService,
+                userRepository,
+                redisTemplate,
+                osrmBaseUrl,
+                null
+        );
+    }
 
     @Autowired
     public VrptwSolverService(
@@ -96,7 +128,8 @@ public class VrptwSolverService {
             UserService userService,
             UserRepository userRepository,
             @Autowired(required = false) StringRedisTemplate redisTemplate,
-            @Value("${app.routing.osrm-url}") String osrmBaseUrl
+            @Value("${app.routing.osrm-url}") String osrmBaseUrl,
+            @Autowired(required = false) OpsDashboardRealtimePublisher realtimePublisher
     ) {
         this.shipmentRepository = shipmentRepository;
         this.optimizationBatchRepository = optimizationBatchRepository;
@@ -107,6 +140,53 @@ public class VrptwSolverService {
         this.userRepository = userRepository;
         this.redisTemplate = redisTemplate;
         this.osrmBaseUrl = osrmBaseUrl != null ? osrmBaseUrl.trim() : "";
+        this.realtimePublisher = realtimePublisher;
+    }
+
+    @Transactional(readOnly = true)
+    public VrptwPreviewResponse getPreview(UUID hubId, UUID actorUserId) {
+        User actor = userService.getUserEntityById(actorUserId);
+        Hub hub = resolveTargetHub(actor, hubId);
+        List<Shipment> candidates = loadOptimizableShipments(hub.getId());
+        List<User> shippers = resolveAvailableShippers(hub.getId(), null);
+
+        int missingCoords = 0;
+        for (Shipment s : candidates) {
+            if (resolveShipmentCoordsStrict(s) == null) {
+                missingCoords++;
+            }
+        }
+        int totalWeightCap = shippers.stream().mapToInt(this::resolveMaxWeightGram).sum();
+        int totalOrderCap = shippers.stream().mapToInt(this::resolveMaxOrders).sum();
+        List<ShipperCapacitySummaryDto> shipperDtos = shippers.stream()
+                .map(u -> {
+                    String fullName = u.getProfile() != null ? u.getProfile().getFullName() : u.getUsername();
+                    String plate = u.getStaffProfile() != null ? u.getStaffProfile().getVehiclePlate() : null;
+                    return new ShipperCapacitySummaryDto(
+                            u.getId(),
+                            u.getUsername(),
+                            fullName,
+                            plate,
+                            resolveMaxWeightGram(u),
+                            resolveMaxOrders(u)
+                    );
+                })
+                .toList();
+
+        return new VrptwPreviewResponse(
+                hub.getId(),
+                hub.getCode(),
+                hub.getName(),
+                hub.getLat(),
+                hub.getLng(),
+                candidates.size(),
+                missingCoords,
+                shippers.size(),
+                totalWeightCap,
+                totalOrderCap,
+                buildWardClusters(candidates),
+                shipperDtos
+        );
     }
 
     @Transactional(readOnly = true)
@@ -121,6 +201,10 @@ public class VrptwSolverService {
     public OptimizationBatchResponse optimizeRoutes(OptimizeDispatchRequest request, UUID actorUserId) {
         User actor = userService.getUserEntityById(actorUserId);
         Hub hub = resolveTargetHub(actor, request != null ? request.hubId() : null);
+        if (hub.getLat() == null || hub.getLng() == null) {
+            throw new BadRequestException("HUB_MISSING_COORDINATES",
+                    "Hub " + hub.getCode() + " chưa có tọa độ GPS, vui lòng cập nhật trước khi tối ưu");
+        }
         LocalDate routeDate = (request != null && request.routeDate() != null)
                 ? request.routeDate() : LocalDate.now(VN_ZONE);
         LocalTime shiftStart = (request != null && request.shiftStartTime() != null)
@@ -138,30 +222,66 @@ public class VrptwSolverService {
 
         List<WardClusterDto> clusters = buildWardClusters(candidates);
         int shiftStartMin = shiftStart.getHour() * 60 + shiftStart.getMinute();
+        int maxFleetWeightGram = shippers.stream().mapToInt(this::resolveMaxWeightGram).max().orElse(DEFAULT_MAX_WEIGHT_GRAM);
 
-        // Consolidate shipments sharing the same delivery_address_id into one solver stop node
-        List<StopNode> stopNodes = consolidateByDeliveryAddress(candidates, shiftStartMin);
+        PreparationResult prep = prepareStopNodes(candidates, shiftStart, shiftStartMin, maxFleetWeightGram);
+        List<StopNode> stopNodes = prep.stopNodes;
         double[] hubCoords = resolveHubCoords(hub);
 
-        List<double[]> allCoords = new ArrayList<>(stopNodes.size() + 1);
-        allCoords.add(hubCoords);
-        for (StopNode node : stopNodes) {
-            allCoords.add(new double[]{node.lat, node.lng});
+        SolverOutput solverOutput;
+        BigDecimal baselineDistanceKm;
+        DistanceDurationMatrix matrix = null;
+        if (stopNodes.isEmpty()) {
+            List<UUID> allPreIds = prep.preUnassigned.stream().map(UnassignedShipmentDto::shipmentId).toList();
+            baselineDistanceKm = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            solverOutput = new SolverOutput(
+                    "INFEASIBLE",
+                    BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
+                    0,
+                    allPreIds.size(),
+                    0,
+                    0,
+                    0,
+                    List.of(),
+                    allPreIds
+            );
+        } else {
+            List<double[]> allCoords = new ArrayList<>(stopNodes.size() + 1);
+            allCoords.add(hubCoords);
+            for (StopNode node : stopNodes) {
+                allCoords.add(new double[]{node.lat, node.lng});
+            }
+            matrix = computeOrLoadMatrix(allCoords);
+            baselineDistanceKm = computeBaselineDistanceKm(stopNodes, shippers, matrix);
+            solverOutput = solveWithBoundedExecutor(stopNodes, shippers, matrix, prep.preUnassigned.size());
         }
 
-        DistanceDurationMatrix matrix = computeOrLoadMatrix(allCoords);
-        BigDecimal baselineDistanceKm = computeBaselineDistanceKm(stopNodes, shippers, matrix);
+        List<UnassignedShipmentDto> allUnassigned = new ArrayList<>(prep.preUnassigned);
+        for (UUID droppedId : solverOutput.unassignedShipmentIds) {
+            if (prep.preUnassignedIds.contains(droppedId)) {
+                continue;
+            }
+            StopNode droppedNode = prep.nodeByShipmentId.get(droppedId);
+            Shipment sh = prep.shipmentById.get(droppedId);
+            if (sh != null) {
+                UnassignedReason reason = classifySolverDroppedReason(droppedNode, matrix);
+                allUnassigned.add(toUnassignedDto(sh, shiftStart, reason.code(), reason.message()));
+            }
+        }
 
-        SolverOutput solverOutput = solveWithBoundedExecutor(stopNodes, shippers, matrix);
+        int totalUnassigned = allUnassigned.size();
+        String finalStatus = determineBatchSolverStatus(solverOutput.solverStatus, solverOutput.assignedOrders, totalUnassigned);
+        List<UUID> allUnassignedIds = allUnassigned.stream().map(UnassignedShipmentDto::shipmentId).toList();
+        List<String> warnings = buildConstraintWarnings(allUnassigned, solverOutput.timeWindowViolations, candidates.size(), solverOutput.assignedOrders);
 
         OptimizationBatch batch = optimizationBatchRepository.save(OptimizationBatch.builder()
                 .hub(hub)
                 .routeDate(routeDate)
-                .solverStatus(solverOutput.solverStatus)
+                .solverStatus(finalStatus)
                 .baselineDistanceKm(baselineDistanceKm)
                 .optimizedDistanceKm(solverOutput.optimizedDistanceKm)
                 .assignedOrders(solverOutput.assignedOrders)
-                .unassignedOrders(solverOutput.unassignedOrders)
+                .unassignedOrders(totalUnassigned)
                 .vehiclesUsed(solverOutput.vehiclesUsed)
                 .totalDurationMinutes(solverOutput.totalDurationMinutes)
                 .timeWindowViolations(solverOutput.timeWindowViolations)
@@ -204,7 +324,16 @@ public class VrptwSolverService {
                 }
             }
 
-            routeDtos.add(toPlannedRouteDto(route, shipper, solvedRoute.durationMinutes, stopDtos));
+            routeDtos.add(toPlannedRouteDto(route, shipper, hub, solvedRoute.durationMinutes, shiftStart, stopDtos));
+        }
+
+        if (realtimePublisher != null) {
+            realtimePublisher.publishDispatchUpdated(
+                    "VRPTW_OPTIMIZED",
+                    hub.getId(),
+                    actor.getRoles().stream().findFirst().map(Role::name).orElse("ROLE_DISPATCHER"),
+                    "Tối ưu VRPTW tại " + hub.getCode() + ": " + solverOutput.assignedOrders + "/" + candidates.size() + " đơn (" + finalStatus + ")"
+            );
         }
 
         return OptimizationBatchResponse.fromSummary(
@@ -213,7 +342,10 @@ public class VrptwSolverService {
                 BigDecimal.valueOf(hubCoords[1]).setScale(6, RoundingMode.HALF_UP),
                 clusters,
                 routeDtos,
-                solverOutput.unassignedShipmentIds
+                allUnassignedIds,
+                shiftStart.toString(),
+                allUnassigned,
+                warnings
         );
     }
 
@@ -254,6 +386,7 @@ public class VrptwSolverService {
 
         LocalTime defaultShiftStart = LocalTime.of(8, 0);
         List<PlannedRouteDto> routeDtos = new ArrayList<>();
+        List<Shipment> batchShipments = new ArrayList<>();
         for (DispatchRoute route : routes) {
             List<DeliveryStop> stops = stopsByRoute.getOrDefault(route.getId(), List.of());
             int maxEta = stops.stream()
@@ -261,12 +394,23 @@ public class VrptwSolverService {
                     .filter(Objects::nonNull)
                     .max(Integer::compareTo)
                     .orElse(0);
+            int estimatedReturnLegMin = 0;
+            if (!stops.isEmpty()) {
+                double[] lastCoords = resolveShipmentCoords(stops.get(stops.size() - 1).getShipment(), hubCoords);
+                double returnKm = haversineKm(lastCoords[0], lastCoords[1], hubCoords[0], hubCoords[1]) * HAVERSINE_DETOUR_FACTOR;
+                estimatedReturnLegMin = Math.max(1, (int) Math.round((returnKm / AVG_SPEED_KMH) * 60.0));
+            }
+            int roundTripDuration = maxEta > 0 ? (maxEta + STOP_SERVICE_MINUTES + estimatedReturnLegMin) : 0;
+
             List<PlannedStopDto> stopDtos = stops.stream()
                     .map(stop -> {
                         Shipment sh = stop.getShipment();
+                        batchShipments.add(sh);
                         double[] coords = resolveShipmentCoords(sh, hubCoords);
                         String wardCode = sh.getDeliveryAddress() != null && sh.getDeliveryAddress().getWard() != null
                                 ? sh.getDeliveryAddress().getWard().getCode() : null;
+                        String wardName = sh.getDeliveryAddress() != null && sh.getDeliveryAddress().getWard() != null
+                                ? sh.getDeliveryAddress().getWard().getName() : null;
                         String addrSummary = sh.getDeliveryAddress() != null
                                 ? sh.getDeliveryAddress().getStreetDetail() : "";
                         return new PlannedStopDto(
@@ -283,34 +427,50 @@ public class VrptwSolverService {
                                 BigDecimal.valueOf(coords[0]).setScale(6, RoundingMode.HALF_UP),
                                 BigDecimal.valueOf(coords[1]).setScale(6, RoundingMode.HALF_UP),
                                 addrSummary,
-                                sh.getChargeableWeightGram()
+                                sh.getChargeableWeightGram(),
+                                sh.getReceiverName(),
+                                wardName,
+                                formatWindowLabel(defaultShiftStart, stop.getTimeWindowStartMin(), stop.getTimeWindowEndMin()),
+                                stop.getStopStatus().name()
                         );
                     })
                     .toList();
-            routeDtos.add(toPlannedRouteDto(route, route.getShipper(), maxEta, stopDtos));
+            routeDtos.add(toPlannedRouteDto(route, route.getShipper(), batch.getHub(), roundTripDuration, defaultShiftStart, stopDtos));
+        }
+
+        List<String> warnings = new ArrayList<>();
+        if (batch.getUnassignedOrders() != null && batch.getUnassignedOrders() > 0) {
+            warnings.add("Có " + batch.getUnassignedOrders() + " đơn chưa được phân bổ trong lô tối ưu này.");
+        }
+        if (batch.getTimeWindowViolations() != null && batch.getTimeWindowViolations() > 0) {
+            warnings.add("Phát hiện " + batch.getTimeWindowViolations() + " vi phạm khung giờ giao hàng.");
         }
 
         return OptimizationBatchResponse.fromSummary(
                 batch,
                 BigDecimal.valueOf(hubCoords[0]).setScale(6, RoundingMode.HALF_UP),
                 BigDecimal.valueOf(hubCoords[1]).setScale(6, RoundingMode.HALF_UP),
-                List.of(),
+                buildWardClusters(batchShipments),
                 routeDtos,
-                List.of()
+                List.of(),
+                defaultShiftStart.toString(),
+                List.of(),
+                warnings
         );
     }
 
     private SolverOutput solveWithBoundedExecutor(
             List<StopNode> stopNodes,
             List<User> shippers,
-            DistanceDurationMatrix matrix
+            DistanceDurationMatrix matrix,
+            int preUnassignedCount
     ) {
         try {
             if (!solverSemaphore.tryAcquire(5, TimeUnit.SECONDS)) {
                 throw new BadRequestException("SOLVER_BUSY", "Route optimizer is busy; please retry shortly");
             }
             try {
-                return runOrToolsVrptw(stopNodes, shippers, matrix);
+                return runOrToolsVrptw(stopNodes, shippers, matrix, preUnassignedCount);
             } finally {
                 solverSemaphore.release();
             }
@@ -323,7 +483,8 @@ public class VrptwSolverService {
     private SolverOutput runOrToolsVrptw(
             List<StopNode> stopNodes,
             List<User> shippers,
-            DistanceDurationMatrix matrix
+            DistanceDurationMatrix matrix,
+            int preUnassignedCount
     ) {
         ensureNativeLoaded();
         int nodeCount = stopNodes.size() + 1;
@@ -445,7 +606,11 @@ public class VrptwSolverService {
         }
 
         BigDecimal optimizedKm = BigDecimal.valueOf(totalMeters / 1000.0).setScale(2, RoundingMode.HALF_UP);
-        String statusStr = routing.status() == 1 ? "OPTIMAL" : "FEASIBLE";
+        String statusStr = determineBatchSolverStatus(
+                routing.status() == 1 ? "OPTIMAL" : "FEASIBLE",
+                assignedOrders,
+                unassignedIds.size() + preUnassignedCount
+        );
         return new SolverOutput(
                 statusStr,
                 optimizedKm,
@@ -464,7 +629,7 @@ public class VrptwSolverService {
             List<User> shippers,
             DistanceDurationMatrix matrix
     ) {
-        // Group by ward_code, sort sequentially by first shipment's tracking_code, cut by capacity/order limit
+        // Group by ward_code, sort sequentially by first shipment's tracking_code, rotate vehicle on capacity cut
         List<StopNode> ordered = new ArrayList<>(stopNodes);
         ordered.sort(Comparator
                 .comparing((StopNode n) -> n.wardCode != null ? n.wardCode : "ZZZZ")
@@ -477,10 +642,7 @@ public class VrptwSolverService {
         int prevNode = 0;
 
         for (StopNode node : ordered) {
-            if (shipperIdx >= shippers.size()) {
-                break;
-            }
-            User shipper = shippers.get(shipperIdx);
+            User shipper = shippers.get(shipperIdx % shippers.size());
             int maxW = resolveMaxWeightGram(shipper);
             int maxO = resolveMaxOrders(shipper);
 
@@ -492,9 +654,6 @@ public class VrptwSolverService {
                 currentWeight = 0;
                 currentOrders = 0;
                 shipperIdx++;
-                if (shipperIdx >= shippers.size()) {
-                    break;
-                }
             }
 
             totalMeters += matrix.distanceMeters[prevNode][node.matrixIndex];
@@ -629,50 +788,195 @@ public class VrptwSolverService {
         return hubShippers.stream().filter(u -> requested.contains(u.getId())).toList();
     }
 
-    private List<StopNode> consolidateByDeliveryAddress(List<Shipment> shipments, int shiftStartMin) {
-        Map<UUID, List<Shipment>> byAddress = new LinkedHashMap<>();
+    private PreparationResult prepareStopNodes(
+            List<Shipment> shipments,
+            LocalTime shiftStart,
+            int shiftStartMin,
+            int maxFleetWeightGram
+    ) {
+        List<UnassignedShipmentDto> preUnassigned = new ArrayList<>();
+        Set<UUID> preUnassignedIds = new HashSet<>();
+        Map<UUID, Shipment> shipmentById = new LinkedHashMap<>();
+        List<ValidatedOrder> validOrders = new ArrayList<>();
+
         for (Shipment s : shipments) {
-            UUID addrId = s.getDeliveryAddress() != null ? s.getDeliveryAddress().getId() : s.getId();
-            byAddress.computeIfAbsent(addrId, k -> new ArrayList<>()).add(s);
+            shipmentById.put(s.getId(), s);
+            double[] coords = resolveShipmentCoordsStrict(s);
+            if (coords == null) {
+                preUnassigned.add(toUnassignedDto(s, shiftStart, "MISSING_COORDINATES",
+                        "Địa chỉ giao hàng chưa có tọa độ GPS (Vĩ độ/Kinh độ) và Phường/Xã chưa có tọa độ tâm."));
+                preUnassignedIds.add(s.getId());
+                continue;
+            }
+            if (s.getChargeableWeightGram() > maxFleetWeightGram) {
+                preUnassigned.add(toUnassignedDto(s, shiftStart, "EXCEEDS_VEHICLE_CAPACITY",
+                        "Khối lượng " + s.getChargeableWeightGram() + "g vượt quá tải trọng tối đa của phương tiện (" + maxFleetWeightGram + "g)."));
+                preUnassignedIds.add(s.getId());
+                continue;
+            }
+            int winStart = 0;
+            int winEnd = MAX_SHIFT_MINUTES;
+            if (s.getDeliveryTimeWindowStart() != null) {
+                winStart = Math.max(0, s.getDeliveryTimeWindowStart() - shiftStartMin);
+            }
+            if (s.getDeliveryTimeWindowEnd() != null) {
+                winEnd = s.getDeliveryTimeWindowEnd() - shiftStartMin;
+            }
+            if (winEnd < 0 || winStart > MAX_SHIFT_MINUTES || winStart > winEnd) {
+                preUnassigned.add(toUnassignedDto(s, shiftStart, "TIME_WINDOW_OUTSIDE_SHIFT",
+                        "Khung giờ hẹn giao nằm ngoài ca làm việc (" + shiftStart + " – " + shiftStart.plusMinutes(MAX_SHIFT_MINUTES) + ")."));
+                preUnassignedIds.add(s.getId());
+                continue;
+            }
+            winEnd = Math.min(MAX_SHIFT_MINUTES, winEnd);
+            validOrders.add(new ValidatedOrder(s, coords, winStart, winEnd));
+        }
+
+        // Consolidate shipments sharing deliveryAddress AND overlapping time windows
+        Map<UUID, List<ValidatedOrder>> byAddress = new LinkedHashMap<>();
+        for (ValidatedOrder vo : validOrders) {
+            UUID addrId = vo.shipment.getDeliveryAddress() != null
+                    ? vo.shipment.getDeliveryAddress().getId()
+                    : vo.shipment.getId();
+            byAddress.computeIfAbsent(addrId, k -> new ArrayList<>()).add(vo);
         }
 
         List<StopNode> nodes = new ArrayList<>();
+        Map<UUID, StopNode> nodeByShipmentId = new LinkedHashMap<>();
         int matrixIdx = 1;
-        for (List<Shipment> group : byAddress.values()) {
-            Shipment first = group.get(0);
-            double[] coords = resolveShipmentCoords(first, new double[]{DEFAULT_LAT, DEFAULT_LNG});
-            int weightGram = group.stream().mapToInt(Shipment::getChargeableWeightGram).sum();
-            boolean hasExpress = group.stream().anyMatch(
-                    s -> s.getServiceType() != null && "EXPRESS".equalsIgnoreCase(s.getServiceType().getCode()));
-            long penalty = hasExpress ? PENALTY_EXPRESS : PENALTY_STANDARD;
 
-            int winStart = 0;
-            int winEnd = MAX_SHIFT_MINUTES;
-            for (Shipment s : group) {
-                if (s.getDeliveryTimeWindowStart() != null) {
-                    int rel = s.getDeliveryTimeWindowStart() >= shiftStartMin
-                            ? s.getDeliveryTimeWindowStart() - shiftStartMin
-                            : s.getDeliveryTimeWindowStart();
-                    winStart = Math.max(winStart, Math.min(MAX_SHIFT_MINUTES, rel));
+        for (List<ValidatedOrder> addrGroup : byAddress.values()) {
+            List<List<ValidatedOrder>> buckets = new ArrayList<>();
+            for (ValidatedOrder vo : addrGroup) {
+                boolean placed = false;
+                for (List<ValidatedOrder> bucket : buckets) {
+                    int bStart = bucket.stream().mapToInt(x -> x.winStart).max().orElse(0);
+                    int bEnd = bucket.stream().mapToInt(x -> x.winEnd).min().orElse(MAX_SHIFT_MINUTES);
+                    int nextStart = Math.max(bStart, vo.winStart);
+                    int nextEnd = Math.min(bEnd, vo.winEnd);
+                    int bucketWeight = bucket.stream().mapToInt(x -> x.shipment.getChargeableWeightGram()).sum();
+                    if (nextStart <= nextEnd && bucketWeight + vo.shipment.getChargeableWeightGram() <= maxFleetWeightGram) {
+                        bucket.add(vo);
+                        placed = true;
+                        break;
+                    }
                 }
-                if (s.getDeliveryTimeWindowEnd() != null) {
-                    int rel = s.getDeliveryTimeWindowEnd() >= shiftStartMin
-                            ? s.getDeliveryTimeWindowEnd() - shiftStartMin
-                            : s.getDeliveryTimeWindowEnd();
-                    winEnd = Math.min(winEnd, Math.max(0, rel));
+                if (!placed) {
+                    List<ValidatedOrder> nb = new ArrayList<>();
+                    nb.add(vo);
+                    buckets.add(nb);
                 }
             }
-            if (winStart > winEnd) {
-                winStart = 0;
-                winEnd = MAX_SHIFT_MINUTES;
-            }
-            String wardCode = first.getDeliveryAddress() != null && first.getDeliveryAddress().getWard() != null
-                    ? first.getDeliveryAddress().getWard().getCode() : "UNKNOWN";
 
-            nodes.add(new StopNode(matrixIdx++, group, weightGram, penalty, winStart, winEnd,
-                    coords[0], coords[1], wardCode));
+            for (List<ValidatedOrder> bucket : buckets) {
+                List<Shipment> group = bucket.stream().map(x -> x.shipment).toList();
+                Shipment first = group.get(0);
+                double[] coords = bucket.get(0).coords;
+                int weightGram = group.stream().mapToInt(Shipment::getChargeableWeightGram).sum();
+                boolean hasExpress = group.stream().anyMatch(
+                        s -> s.getServiceType() != null && "EXPRESS".equalsIgnoreCase(s.getServiceType().getCode()));
+                long penalty = hasExpress ? PENALTY_EXPRESS : PENALTY_STANDARD;
+                int winStart = bucket.stream().mapToInt(x -> x.winStart).max().orElse(0);
+                int winEnd = bucket.stream().mapToInt(x -> x.winEnd).min().orElse(MAX_SHIFT_MINUTES);
+                String wardCode = first.getDeliveryAddress() != null && first.getDeliveryAddress().getWard() != null
+                        ? first.getDeliveryAddress().getWard().getCode() : "UNKNOWN";
+
+                StopNode node = new StopNode(matrixIdx++, group, weightGram, penalty, winStart, winEnd,
+                        coords[0], coords[1], wardCode);
+                nodes.add(node);
+                for (Shipment sh : group) {
+                    nodeByShipmentId.put(sh.getId(), node);
+                }
+            }
         }
-        return nodes;
+
+        return new PreparationResult(nodes, preUnassigned, preUnassignedIds, nodeByShipmentId, shipmentById);
+    }
+
+    private double[] resolveShipmentCoordsStrict(Shipment s) {
+        Address addr = s.getDeliveryAddress();
+        if (addr != null) {
+            if (addr.getLat() != null && addr.getLng() != null) {
+                return new double[]{addr.getLat().doubleValue(), addr.getLng().doubleValue()};
+            }
+            if (addr.getWard() != null && addr.getWard().getCenterLat() != null && addr.getWard().getCenterLng() != null) {
+                return new double[]{addr.getWard().getCenterLat().doubleValue(), addr.getWard().getCenterLng().doubleValue()};
+            }
+        }
+        return null;
+    }
+
+    private String determineBatchSolverStatus(String rawStatus, int assignedOrders, int totalUnassigned) {
+        if (assignedOrders == 0) {
+            return "INFEASIBLE";
+        }
+        if (totalUnassigned > 0) {
+            return "PARTIAL";
+        }
+        return "OPTIMAL".equals(rawStatus) ? "OPTIMAL" : "FEASIBLE";
+    }
+
+    private UnassignedReason classifySolverDroppedReason(StopNode node, DistanceDurationMatrix matrix) {
+        if (node != null && matrix != null && node.matrixIndex < matrix.durationMinutes.length) {
+            int travelFromDepot = matrix.durationMinutes[0][node.matrixIndex];
+            if (travelFromDepot > node.windowEnd) {
+                return new UnassignedReason("TIME_WINDOW_CONFLICT",
+                        "Thời gian di chuyển từ Hub (" + travelFromDepot + " phút) vượt quá hạn cuối khung giờ giao (" + node.windowEnd + " phút).");
+            }
+            if (node.windowStart > 0 || node.windowEnd < MAX_SHIFT_MINUTES) {
+                return new UnassignedReason("TIME_WINDOW_CONFLICT",
+                        "Không đủ quỹ thời gian đáp ứng khung giờ hẹn giao cùng các điểm dừng khác trong ca.");
+            }
+        }
+        return new UnassignedReason("CAPACITY_OR_SHIFT_LIMIT",
+                "Vượt quá tổng tải trọng, số đơn tối đa/ca hoặc thời lượng ca (600 phút) của đội xe hiện có.");
+    }
+
+    private List<String> buildConstraintWarnings(
+            List<UnassignedShipmentDto> unassigned,
+            int timeWindowViolations,
+            int totalCandidates,
+            int assignedOrders
+    ) {
+        List<String> warnings = new ArrayList<>();
+        long missingCoordCount = unassigned.stream().filter(u -> "MISSING_COORDINATES".equals(u.reasonCode())).count();
+        long twCount = unassigned.stream().filter(u -> "TIME_WINDOW_OUTSIDE_SHIFT".equals(u.reasonCode()) || "TIME_WINDOW_CONFLICT".equals(u.reasonCode())).count();
+        long capCount = unassigned.stream().filter(u -> "EXCEEDS_VEHICLE_CAPACITY".equals(u.reasonCode()) || "CAPACITY_OR_SHIFT_LIMIT".equals(u.reasonCode())).count();
+
+        if (missingCoordCount > 0) {
+            warnings.add(missingCoordCount + " đơn chưa có tọa độ GPS nên không thể đưa vào tuyến.");
+        }
+        if (twCount > 0) {
+            warnings.add(twCount + " đơn không thỏa mãn ràng buộc khung giờ giao hàng trong ca.");
+        }
+        if (capCount > 0) {
+            warnings.add(capCount + " đơn bị loại do vượt tải trọng hoặc định mức đơn/ca của đội xe.");
+        }
+        if (timeWindowViolations > 0) {
+            warnings.add("Phát hiện " + timeWindowViolations + " điểm dừng vi phạm khung giờ giao.");
+        }
+        if (assignedOrders == 0 && totalCandidates > 0 && warnings.isEmpty()) {
+            warnings.add("Không tìm được phương án phân tuyến khả thi với cấu hình đội xe hiện tại.");
+        }
+        return warnings;
+    }
+
+    private UnassignedShipmentDto toUnassignedDto(Shipment s, LocalTime shiftStart, String code, String msg) {
+        String wardName = s.getDeliveryAddress() != null && s.getDeliveryAddress().getWard() != null
+                ? s.getDeliveryAddress().getWard().getName() : "Chưa xác định";
+        String addrSummary = s.getDeliveryAddress() != null ? s.getDeliveryAddress().getStreetDetail() : "";
+        String twLabel = formatRawWindowLabel(s.getDeliveryTimeWindowStart(), s.getDeliveryTimeWindowEnd());
+        return new UnassignedShipmentDto(
+                s.getId(),
+                s.getTrackingCode(),
+                s.getChargeableWeightGram(),
+                s.getServiceType() != null ? s.getServiceType().getCode() : "STANDARD",
+                wardName,
+                addrSummary,
+                twLabel,
+                code,
+                msg
+        );
     }
 
     private List<WardClusterDto> buildWardClusters(List<Shipment> shipments) {
@@ -701,12 +1005,22 @@ public class VrptwSolverService {
     }
 
     private Hub resolveTargetHub(User actor, UUID requestedHubId) {
+        if (hubScopeService != null) {
+            return hubScopeService.resolveOperableLocalHub(actor, requestedHubId);
+        }
         UUID staffHubId = actor.getStaffProfile() != null ? actor.getStaffProfile().getHubId() : null;
-        if (staffHubId != null && !actor.hasRole(Role.ROLE_ADMIN)) {
+        if (!actor.hasRole(Role.ROLE_ADMIN)) {
+            if (staffHubId == null) {
+                throw new ForbiddenException("HUB_NOT_ASSIGNED", "Tài khoản điều phối chưa được gán Hub.");
+            }
             if (requestedHubId != null && !requestedHubId.equals(staffHubId)) {
                 throw new ForbiddenException("HUB_ACCESS_DENIED", "You do not have access to this hub");
             }
-            return hubOperationService.getHubOrThrow(staffHubId);
+            Hub assigned = hubOperationService.getHubOrThrow(staffHubId);
+            if (assigned.getLevel() != HubLevel.LOCAL_POST_OFFICE) {
+                throw new ForbiddenException("LOCAL_HUB_REQUIRED", "VRPTW chỉ áp dụng cho Bưu cục địa phương.");
+            }
+            return assigned;
         }
         UUID targetHubId = requestedHubId != null ? requestedHubId : staffHubId;
         if (targetHubId == null) {
@@ -716,12 +1030,22 @@ public class VrptwSolverService {
     }
 
     private void assertHubAccess(User actor, Hub hub) {
+        if (hubScopeService != null) {
+            hubScopeService.assertCanOperateLocalHub(actor, hub);
+            return;
+        }
         if (actor.hasRole(Role.ROLE_ADMIN)) {
             return;
         }
         UUID staffHubId = actor.getStaffProfile() != null ? actor.getStaffProfile().getHubId() : null;
-        if (staffHubId != null && hub != null && !staffHubId.equals(hub.getId())) {
+        if (staffHubId == null) {
+            throw new ForbiddenException("HUB_NOT_ASSIGNED", "Tài khoản điều phối chưa được gán Hub.");
+        }
+        if (hub == null || !staffHubId.equals(hub.getId())) {
             throw new ForbiddenException("HUB_ACCESS_DENIED", "You do not have access to this hub");
+        }
+        if (hub.getLevel() != HubLevel.LOCAL_POST_OFFICE) {
+            throw new ForbiddenException("LOCAL_HUB_REQUIRED", "VRPTW chỉ áp dụng cho Bưu cục địa phương.");
         }
     }
 
@@ -759,6 +1083,8 @@ public class VrptwSolverService {
 
     private PlannedStopDto toPlannedStopDto(DeliveryStop stop, StopNode node, LocalTime shiftStart) {
         Shipment s = stop.getShipment();
+        String wardName = s.getDeliveryAddress() != null && s.getDeliveryAddress().getWard() != null
+                ? s.getDeliveryAddress().getWard().getName() : null;
         return new PlannedStopDto(
                 stop.getId(),
                 s.getId(),
@@ -773,11 +1099,22 @@ public class VrptwSolverService {
                 BigDecimal.valueOf(node.lat).setScale(6, RoundingMode.HALF_UP),
                 BigDecimal.valueOf(node.lng).setScale(6, RoundingMode.HALF_UP),
                 s.getDeliveryAddress() != null ? s.getDeliveryAddress().getStreetDetail() : "",
-                s.getChargeableWeightGram()
+                s.getChargeableWeightGram(),
+                s.getReceiverName(),
+                wardName,
+                formatWindowLabel(shiftStart, stop.getTimeWindowStartMin(), stop.getTimeWindowEndMin()),
+                stop.getStopStatus().name()
         );
     }
 
-    private PlannedRouteDto toPlannedRouteDto(DispatchRoute route, User shipper, int durationMin, List<PlannedStopDto> stops) {
+    private PlannedRouteDto toPlannedRouteDto(
+            DispatchRoute route,
+            User shipper,
+            Hub hub,
+            int durationMin,
+            LocalTime shiftStart,
+            List<PlannedStopDto> stops
+    ) {
         String fullName = shipper.getProfile() != null ? shipper.getProfile().getFullName() : shipper.getUsername();
         String plate = shipper.getStaffProfile() != null ? shipper.getStaffProfile().getVehiclePlate() : null;
         return new PlannedRouteDto(
@@ -791,8 +1128,34 @@ public class VrptwSolverService {
                 route.getTotalParcels(),
                 route.getTotalWeightGram(),
                 durationMin,
-                stops
+                stops,
+                resolveMaxWeightGram(shipper),
+                resolveMaxOrders(shipper),
+                hub != null ? hub.getCode() : "",
+                hub != null ? hub.getName() : "",
+                formatEtaLabel(shiftStart, durationMin > 0 ? durationMin : null)
         );
+    }
+
+    private String formatWindowLabel(LocalTime shiftStart, Integer relStart, Integer relEnd) {
+        if (relStart == null && relEnd == null) {
+            return "Cả ca";
+        }
+        int s = relStart != null ? relStart : 0;
+        int e = relEnd != null ? relEnd : MAX_SHIFT_MINUTES;
+        if (s <= 0 && e >= MAX_SHIFT_MINUTES) {
+            return "Cả ca";
+        }
+        return shiftStart.plusMinutes(s) + "–" + shiftStart.plusMinutes(e);
+    }
+
+    private String formatRawWindowLabel(Integer rawStart, Integer rawEnd) {
+        if (rawStart == null && rawEnd == null) {
+            return "Cả ca";
+        }
+        int s = rawStart != null ? rawStart : 480;
+        int e = rawEnd != null ? rawEnd : 1080;
+        return String.format(Locale.ROOT, "%02d:%02d–%02d:%02d", s / 60, s % 60, e / 60, e % 60);
     }
 
     private String formatEtaLabel(LocalTime shiftStart, Integer etaMin) {
@@ -859,6 +1222,21 @@ public class VrptwSolverService {
             int timeWindowViolations,
             List<SolvedVehicleRoute> routes,
             List<UUID> unassignedShipmentIds
+    ) {
+    }
+
+    private record ValidatedOrder(Shipment shipment, double[] coords, int winStart, int winEnd) {
+    }
+
+    private record UnassignedReason(String code, String message) {
+    }
+
+    private record PreparationResult(
+            List<StopNode> stopNodes,
+            List<UnassignedShipmentDto> preUnassigned,
+            Set<UUID> preUnassignedIds,
+            Map<UUID, StopNode> nodeByShipmentId,
+            Map<UUID, Shipment> shipmentById
     ) {
     }
 

@@ -13,7 +13,9 @@ import com.ryan.logisticexpress.dispatch.enums.StopStatus;
 import com.ryan.logisticexpress.dispatch.repository.DeliveryStopRepository;
 import com.ryan.logisticexpress.dispatch.repository.DispatchRouteRepository;
 import com.ryan.logisticexpress.hub.entity.Hub;
+import com.ryan.logisticexpress.hub.enums.HubLevel;
 import com.ryan.logisticexpress.hub.service.HubOperationService;
+import com.ryan.logisticexpress.hub.service.HubScopeService;
 import com.ryan.logisticexpress.privacy.service.PhoneMaskingService;
 import com.ryan.logisticexpress.shipment.dto.ShipmentResponse;
 import com.ryan.logisticexpress.shipment.entity.Shipment;
@@ -72,6 +74,9 @@ public class DispatchService {
     private final TransactionTemplate transactionTemplate;
     // shortcut: local filesystem storage for e-POD images; replace with S3/MinIO client when scaling beyond single node
     private final Path podStorageDir;
+
+    @Autowired(required = false)
+    private HubScopeService hubScopeService;
 
     public DispatchService(
             DispatchRouteRepository dispatchRouteRepository,
@@ -224,6 +229,42 @@ public class DispatchService {
     }
 
     @Transactional(readOnly = true)
+    public List<DispatchRouteResponse> listRoutesForOps(
+            UUID requestedHubId,
+            LocalDate routeDate,
+            RouteStatus status,
+            UUID actorUserId
+    ) {
+        User actor = userService.getUserEntityById(actorUserId);
+        Hub effectiveHub = resolveActorHub(actor, requestedHubId);
+        UUID effectiveHubId = effectiveHub != null ? effectiveHub.getId() : null;
+        LocalDate targetDate = routeDate != null ? routeDate : LocalDate.now(VN_ZONE);
+        List<DispatchRoute> routes = effectiveHubId != null
+                ? dispatchRouteRepository.findByHubIdAndRouteDateOrderByIdAsc(effectiveHubId, targetDate)
+                : dispatchRouteRepository.findByRouteDateOrderByIdAsc(targetDate);
+
+        List<DispatchRoute> filtered = routes.stream()
+                .filter(r -> status == null || r.getStatus() == status)
+                .toList();
+        if (filtered.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> routeIds = filtered.stream().map(DispatchRoute::getId).toList();
+        Map<UUID, List<DeliveryStop>> stopsByRoute = new HashMap<>();
+        for (DeliveryStop stop : deliveryStopRepository.findByRouteIdInOrderByStopSequenceAsc(routeIds)) {
+            stopsByRoute.computeIfAbsent(stop.getRoute().getId(), k -> new ArrayList<>()).add(stop);
+        }
+        return filtered.stream()
+                .map(route -> DispatchRouteResponse.from(
+                        route,
+                        stopsByRoute.getOrDefault(route.getId(), List.of()).stream()
+                                .map(s -> DeliveryStopResponse.from(s, ShipmentResponse.from(s.getShipment())))
+                                .toList()
+                ))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public DispatchRouteResponse getRouteForOps(UUID routeId, UUID actorUserId) {
         DispatchRoute route = getRouteOrThrow(routeId);
         User actor = userService.getUserEntityById(actorUserId);
@@ -249,15 +290,19 @@ public class DispatchService {
         }
 
         List<DeliveryStop> stops = deliveryStopRepository.findByRouteIdOrderByStopSequenceAsc(routeId);
+        List<DeliveryStop> activeStops = stops.stream()
+                .filter(s -> s.getStopStatus().isActive())
+                .toList();
+        if (activeStops.isEmpty()) {
+            throw new BadRequestException("NO_ACTIVE_STOPS", "Tuyến chưa có kiện hàng hợp lệ để xuất tuyến");
+        }
         String note = "Dispatched planned route to shipper " + route.getShipper().getUsername();
-        for (DeliveryStop stop : stops) {
-            if (!stop.getStopStatus().isActive()) {
-                continue;
-            }
+        Map<UUID, Shipment> refreshedShipments = new HashMap<>();
+        for (DeliveryStop stop : activeStops) {
             Shipment shipment = shipmentService.getShipmentForUpdateOrThrow(stop.getShipment().getId());
             if (shipment.getCurrentStatus() == ShipmentStatus.AT_DEST_HUB) {
                 shipment.assignDeliveryShipper(route.getShipper());
-                shipmentStateMachine.validateAndTransition(
+                shipment = shipmentStateMachine.validateAndTransition(
                         shipment,
                         ShipmentStatus.OUT_FOR_DELIVERY,
                         actor,
@@ -268,11 +313,15 @@ public class DispatchService {
                         null
                 );
             }
+            refreshedShipments.put(shipment.getId(), shipment);
         }
         route.markInProgress();
         DispatchRoute saved = dispatchRouteRepository.saveAndFlush(route);
         List<DeliveryStopResponse> stopDtos = stops.stream()
-                .map(s -> DeliveryStopResponse.from(s, ShipmentResponse.from(s.getShipment())))
+                .map(s -> DeliveryStopResponse.from(
+                        s,
+                        ShipmentResponse.from(refreshedShipments.getOrDefault(s.getShipment().getId(), s.getShipment()))
+                ))
                 .toList();
         return DispatchRouteResponse.from(saved, stopDtos);
     }
@@ -717,26 +766,50 @@ public class DispatchService {
     }
 
     private Hub resolveActorHub(User actor, UUID requestedHubId) {
+        if (hubScopeService != null) {
+            if (actor.hasRole(Role.ROLE_ADMIN) && requestedHubId == null
+                    && (actor.getStaffProfile() == null || actor.getStaffProfile().getHubId() == null)) {
+                return null;
+            }
+            return hubScopeService.resolveOperableLocalHub(actor, requestedHubId);
+        }
         UUID staffHubId = actor.getStaffProfile() != null ? actor.getStaffProfile().getHubId() : null;
-        if (staffHubId != null && !actor.hasRole(Role.ROLE_ADMIN)) {
+        if (!actor.hasRole(Role.ROLE_ADMIN)) {
+            if (staffHubId == null) {
+                throw new ForbiddenException("HUB_NOT_ASSIGNED", "Tài khoản điều phối chưa được gán Hub.");
+            }
             if (requestedHubId != null && !requestedHubId.equals(staffHubId)) {
                 throw new ForbiddenException("HUB_ACCESS_DENIED", "Staff can only operate at their assigned hub");
             }
-            return hubOperationService.getHubOrThrow(staffHubId);
+            Hub assigned = hubOperationService.getHubOrThrow(staffHubId);
+            if (assigned.getLevel() != HubLevel.LOCAL_POST_OFFICE) {
+                throw new ForbiddenException("LOCAL_HUB_REQUIRED", "Chức năng điều phối giao nhận chỉ áp dụng cho Bưu cục địa phương.");
+            }
+            return assigned;
         }
         UUID targetHubId = requestedHubId != null ? requestedHubId : staffHubId;
         if (targetHubId == null) {
-            throw new BadRequestException("MISSING_HUB", "Hub ID is required");
+            return null;
         }
         return hubOperationService.getHubOrThrow(targetHubId);
     }
 
     private void assertHubAccess(User actor, Hub requiredHub) {
-        if (actor.hasRole(Role.ROLE_ADMIN) || requiredHub == null) {
+        if (hubScopeService != null) {
+            hubScopeService.assertCanOperateLocalHub(actor, requiredHub);
             return;
         }
-        if (actor.getStaffProfile() == null || !requiredHub.getId().equals(actor.getStaffProfile().getHubId())) {
-            throw new ForbiddenException("HUB_ACCESS_DENIED", "You do not have access to hub " + requiredHub.getCode());
+        if (actor.hasRole(Role.ROLE_ADMIN)) {
+            return;
+        }
+        if (actor.getStaffProfile() == null || actor.getStaffProfile().getHubId() == null) {
+            throw new ForbiddenException("HUB_NOT_ASSIGNED", "Tài khoản điều phối chưa được gán Hub.");
+        }
+        if (requiredHub == null || !requiredHub.getId().equals(actor.getStaffProfile().getHubId())) {
+            throw new ForbiddenException("HUB_ACCESS_DENIED", "You do not have access to hub " + (requiredHub != null ? requiredHub.getCode() : "UNKNOWN"));
+        }
+        if (requiredHub.getLevel() != HubLevel.LOCAL_POST_OFFICE) {
+            throw new ForbiddenException("LOCAL_HUB_REQUIRED", "Chức năng điều phối giao nhận chỉ áp dụng cho Bưu cục địa phương.");
         }
     }
 
@@ -768,24 +841,13 @@ public class DispatchService {
         if (shipment == null || actorUserId == null || shipment.getCurrentStatus() != ShipmentStatus.DELIVERED) {
             return false;
         }
-        String receiverPhone = normalizePhone(shipment.getReceiverPhone());
+        String receiverPhone = PhoneMaskingService.normalizePhone(shipment.getReceiverPhone());
         if (receiverPhone == null) {
             return false;
         }
         User actor = userService.getUserEntityById(actorUserId);
-        String actorPhone = actor.getProfile() != null ? normalizePhone(actor.getProfile().getPhone()) : null;
+        String actorPhone = actor.getProfile() != null ? PhoneMaskingService.normalizePhone(actor.getProfile().getPhone()) : null;
         return receiverPhone.equals(actorPhone);
-    }
-
-    private String normalizePhone(String phone) {
-        if (!hasText(phone)) {
-            return null;
-        }
-        String compact = phone.replaceAll("\\s+", "");
-        if (compact.startsWith("+84")) {
-            return "0" + compact.substring(3);
-        }
-        return compact;
     }
 
     private boolean hasText(String value) {
