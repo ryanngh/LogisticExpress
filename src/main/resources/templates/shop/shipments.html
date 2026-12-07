@@ -34,6 +34,12 @@
                     </a>
                 </header>
 
+                <!-- 1B. Outgoing vs Incoming Scope Switcher (B9) -->
+                <div id="shop-scope-tabs" class="d-inline-flex align-items-center gap-2 p-1 rounded-3 border bg-white align-self-start" style="border-color:var(--le-outline) !important;" role="tablist" aria-label="Phạm vi vận đơn">
+                    <button type="button" role="tab" data-scope="outgoing" class="le-shop-btn le-shop-btn-primary" style="min-height:32px;padding:4px 12px;" aria-selected="true">Đơn tôi gửi</button>
+                    <button type="button" role="tab" data-scope="incoming" class="le-shop-btn le-shop-btn-outline border-0" style="min-height:32px;padding:4px 12px;" aria-selected="false">Đơn gửi đến tôi</button>
+                </div>
+
                 <!-- 2. Horizontal Status Tab Strip -->
                 <div class="le-shop-tabs" role="tablist" aria-label="Lọc nhanh theo nhóm trạng thái">
                     <button type="button" role="tab" data-tab="all" class="le-shop-tab is-active" aria-selected="true">
@@ -67,7 +73,7 @@
                     <p class="mb-0">
                         Mỗi đơn chờ hoàn có <strong class="fw-semibold">1 lượt cứu duy nhất trong 24 giờ</strong>
                         tính từ thời điểm bắt đầu trạng thái chờ hoàn trước khi hệ thống chuyển hoàn về Shop.
-                        <em>(Lưu ý: Lựa chọn giao lại / đổi COD khi đang chờ hoàn thuộc Phase 6A H4 đang chờ Backend API; Shop có thể xác nhận hoàn ngay.)</em>
+                        Shop có thể yêu cầu giao lại lần cuối, giảm COD rồi giao lại hoặc xác nhận hoàn ngay.
                     </p>
                 </div>
 
@@ -85,7 +91,7 @@
                         <label for="filter-status" class="visually-hidden">Lọc theo trạng thái chi tiết</label>
                         <select id="filter-status" class="le-shop-select">
                             <option value="">Tất cả 15 trạng thái</option>
-                            <option value="CREATED">Mới tạo (CREATED)</option>
+                            <option value="CREATED">Mới tạo</option>
                             <option value="PICKUP_ASSIGNED">Đã phân công lấy</option>
                             <option value="PICKED_UP">Đã lấy hàng</option>
                             <option value="AT_ORIGIN_HUB">Tại bưu cục gốc</option>
@@ -124,7 +130,7 @@
                             <thead>
                                 <tr>
                                     <th scope="col">Mã vận đơn</th>
-                                    <th scope="col">Người nhận &amp; Khu vực</th>
+                                    <th scope="col" id="col-counterparty-header">Người nhận &amp; Khu vực</th>
                                     <th scope="col">Trạng thái</th>
                                     <th scope="col">COD &amp; Cước</th>
                                     <th scope="col">Tiến độ</th>
@@ -156,11 +162,11 @@
                          style="width:44px;height:44px;background:var(--le-surface-subtle);color:var(--le-muted);display:grid;place-items:center;">
                         <i data-lucide="search-x" style="width:20px;height:20px;" aria-hidden="true"></i>
                     </div>
-                    <h2 class="fw-bold mb-1" style="font-size:17px;color:var(--le-on-surface);">Không tìm thấy vận đơn phù hợp</h2>
+                    <h2 id="shipments-empty-title" class="fw-bold mb-1" style="font-size:17px;color:var(--le-on-surface);">Không tìm thấy vận đơn phù hợp</h2>
                     <p id="shipments-empty-desc" class="mb-0" style="font-size:13px;color:var(--le-ink-nav);">
                         Không có vận đơn nào khớp với bộ lọc hiện tại.
                     </p>
-                    <div class="mt-4 d-flex flex-wrap justify-content-center gap-2">
+                    <div id="shipments-empty-actions" class="mt-4 d-flex flex-wrap justify-content-center gap-2">
                         <button type="button" id="btn-empty-clear-filters" class="le-shop-btn le-shop-btn-outline">Xóa bộ lọc</button>
                         <a th:href="@{/shop/shipments/new}" class="le-shop-btn le-shop-btn-primary">Tạo vận đơn mới</a>
                     </div>

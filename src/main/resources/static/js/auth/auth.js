@@ -394,7 +394,7 @@
         if (isAuthenticated || loggedOut === '1' || errorParam === 'session_expired' || errorParam === 'forbidden') {
             return;
         }
-        if (!nextUrl && !(global.authState && global.authState.hasHint())) {
+        if (!(global.authState && global.authState.hasHint())) {
             return;
         }
 

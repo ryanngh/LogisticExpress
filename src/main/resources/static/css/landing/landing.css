@@ -10,18 +10,19 @@
 
 .le-header-inner {
   min-height: 76px;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px 20px;
-  padding: 12px 0;
+  padding-block: 12px;
 }
 
 @media (min-width: 992px) {
   .le-header-inner {
     flex-wrap: nowrap;
-    padding: 0;
+    padding-block: 0;
   }
 }
 
@@ -56,9 +57,10 @@
   order: 3;
   width: 100%;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 20px;
-  overflow-x: auto;
+  gap: 8px 16px;
+  overflow-x: visible;
   padding: 4px 0;
 }
 
@@ -66,6 +68,8 @@
   .le-nav {
     order: 0;
     width: auto;
+    flex-wrap: nowrap;
+    gap: 20px;
     padding: 0;
   }
 }
@@ -98,6 +102,7 @@
 /* Sections */
 .le-section {
   padding: 56px 0;
+  overflow-x: clip;
 }
 
 .le-section-alt {
@@ -116,11 +121,9 @@
 .le-eyebrow {
   display: block;
   margin-bottom: 12px;
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 14px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
   color: var(--le-primary);
 }
 
@@ -299,6 +302,16 @@
 .le-float-top-right { top: 4px; right: -4px; }
 .le-float-bottom-left { bottom: 4px; left: -8px; }
 .le-float-bottom-right { bottom: 52px; right: -8px; }
+
+@media (max-width: 575.98px) {
+  .le-hero-backdrop {
+    inset: 8px 4px 36px 12px;
+    transform: rotate(2deg);
+  }
+  .le-float-top-right { right: 4px; }
+  .le-float-bottom-left { left: 4px; }
+  .le-float-bottom-right { right: 4px; }
+}
 
 /* Wine Metrics Strip */
 .le-metrics-strip {

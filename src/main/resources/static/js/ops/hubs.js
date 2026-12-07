@@ -35,9 +35,12 @@
     let tooltipInstances = [];
 
     let networkMap = null;
-    let networkLayerGroup = null;
+    let activeMapClusterId = null;
+    let lastMapBounds = [];
+    let networkMapResizeObserver = null;
+    let networkMapFitTimer = null;
+    let drawerPinMapCtrl = null;
     let hubsLoadFailed = false;
-    let toastTimer = null;
 
     function refreshIcons() {
         if (global.lucide && typeof global.lucide.createIcons === 'function') {
@@ -51,7 +54,7 @@
         });
         tooltipInstances = [];
         if (!global.bootstrap || !global.bootstrap.Tooltip) return;
-        document.querySelectorAll('[data-hub-tooltip]').forEach(function (el) {
+        document.querySelectorAll('[data-hub-tooltip]:not([data-bs-toggle])').forEach(function (el) {
             tooltipInstances.push(new global.bootstrap.Tooltip(el, {
                 trigger: 'hover focus',
                 placement: 'top'
@@ -60,18 +63,11 @@
     }
 
     function showPageAlert(type, message) {
-        const el = document.getElementById('hubs-alert');
-        if (!el) return;
-        el.className = 'alert alert-' + type + ' alert-dismissible fade show mb-4';
-        el.innerHTML = global.opsCommon.escapeHtml(message) +
-            '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>';
+        global.opsCommon.showToast(message, type);
     }
 
     function hidePageAlert() {
-        const el = document.getElementById('hubs-alert');
-        if (!el) return;
-        el.className = 'alert d-none mb-4';
-        el.innerHTML = '';
+        // Handled automatically by floating toast dismissal
     }
 
     function setBoxError(id, msg) {
@@ -133,24 +129,7 @@
     }
 
     function showToast(message, variant) {
-        const toast = document.getElementById('hubs-toast');
-        const textEl = document.getElementById('hubs-toast-text');
-        const iconWrap = document.getElementById('hubs-toast-icon-wrap');
-        if (!toast || !textEl) return;
-
-        textEl.textContent = message;
-        if (iconWrap) {
-            const isErr = variant === 'error';
-            const iconName = isErr ? 'alert-circle' : 'check-circle-2';
-            const iconColor = isErr ? '#FECACA' : '#BBF7D0';
-            iconWrap.innerHTML = '<i data-lucide="' + iconName + '" style="width:16px;height:16px;color:' + iconColor + ';" aria-hidden="true"></i>';
-            refreshIcons();
-        }
-        toast.hidden = false;
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(function () {
-            toast.hidden = true;
-        }, 2800);
+        global.opsCommon.showToast(message, variant);
     }
 
     async function copyHubCode(code, btnEl) {
@@ -209,6 +188,7 @@
         } else if (targetId === 'panel-map') {
             renderNetworkMap();
         }
+        document.dispatchEvent(new CustomEvent('hubs:tab-changed', { detail: targetId }));
     }
 
     function syncKpiCardActiveState() {
@@ -551,7 +531,7 @@
                             : '') +
                         '<div class="dropdown">' +
                             '<button type="button" class="le-btn-icon" data-bs-toggle="dropdown" aria-expanded="false" ' +
-                                    'data-hub-tooltip="1" title="Thao tác khác" aria-label="Thao tác khác">' +
+                                    'title="Thao tác khác" aria-label="Thao tác khác">' +
                                 '<i data-lucide="more-vertical" style="width:15px;height:15px;" aria-hidden="true"></i>' +
                             '</button>' +
                             '<ul class="dropdown-menu dropdown-menu-end le-dropdown-menu-compact">' +
@@ -723,28 +703,227 @@
         refreshIcons();
     }
 
-    function renderNetworkMap() {
+    function updateMapZoomBadge(zoom) {
+        const badge = document.getElementById('map-zoom-badge');
+        if (!badge) return;
+        const val = zoom != null ? Number(zoom) : (networkMap && typeof networkMap.getZoom === 'function' ? networkMap.getZoom() : null);
+        if (val == null || isNaN(val)) {
+            badge.textContent = 'Thu phóng —';
+            return;
+        }
+        badge.textContent = 'Thu phóng ' + val.toFixed(1).replace(/\.0$/, '') + 'x';
+    }
+
+    function fitNetworkBounds(points, maxZoom) {
+        if (!networkMap) return;
+        networkMap.resize();
+        if (points && points.length > 0) {
+            networkMap.fitBounds(points, [48, 48], {
+                maxZoom: maxZoom != null ? maxZoom : 12,
+                singleZoom: 11
+            });
+        }
+        if (typeof networkMap.getZoom === 'function') {
+            updateMapZoomBadge(networkMap.getZoom());
+        }
+    }
+
+    function syncMapRailSelection() {
+        const rail = document.getElementById('hub-map-rail-list');
+        if (rail) {
+            rail.querySelectorAll('[data-map-cluster]').forEach(function (btn) {
+                const isActive = btn.getAttribute('data-map-cluster') === activeMapClusterId;
+                btn.classList.toggle('is-active', isActive);
+                btn.setAttribute('aria-pressed', String(isActive));
+            });
+        }
+        const resetBtn = document.getElementById('btn-map-show-all');
+        if (resetBtn) {
+            resetBtn.classList.toggle('d-none', !activeMapClusterId);
+        }
+    }
+
+    function selectMapCluster(regionalHubId, shouldFit) {
+        activeMapClusterId = regionalHubId ? String(regionalHubId) : null;
+        syncMapRailSelection();
+        if (!networkMap) return;
+
+        networkMap.highlightGroup(activeMapClusterId ? 'cluster-' + activeMapClusterId : null);
+
+        if (!shouldFit) return;
+        if (!activeMapClusterId) {
+            fitNetworkBounds(lastMapBounds, 12);
+            return;
+        }
+
+        const clusterPts = [];
+        const root = hubById.get(activeMapClusterId);
+        if (root && root.lat != null && root.lng != null) {
+            clusterPts.push([Number(root.lat), Number(root.lng)]);
+        }
+        allHubs.forEach(function (h) {
+            if (h.parentHubId === activeMapClusterId && h.lat != null && h.lng != null) {
+                clusterPts.push([Number(h.lat), Number(h.lng)]);
+            }
+        });
+        if (clusterPts.length === 1) {
+            networkMap.resize();
+            networkMap.focusMarker(activeMapClusterId, 11);
+            updateMapZoomBadge(typeof networkMap.getZoom === 'function' ? networkMap.getZoom() : 11);
+        } else if (clusterPts.length > 1) {
+            fitNetworkBounds(clusterPts, 12);
+        }
+    }
+
+    function renderMapFlowRail(visibleHubs, levelFilter) {
+        const railList = document.getElementById('hub-map-rail-list');
+        const summaryEl = document.getElementById('map-rail-summary');
+        if (!railList) return;
+
+        const esc = global.opsCommon.escapeHtml;
+        const visibleSet = new Set(visibleHubs.map(function (h) { return h.id; }));
+
+        const regionalHubs = allHubs.filter(function (h) {
+            if (h.lat == null || h.lng == null) return false;
+            if (h.level !== 'REGIONAL_HUB') return false;
+            if (!levelFilter || levelFilter === 'REGIONAL_HUB') return visibleSet.has(h.id);
+            return allHubs.some(function (c) { return c.parentHubId === h.id && visibleSet.has(c.id); });
+        }).sort(function (a, b) {
+            return Number(b.lat) - Number(a.lat);
+        });
+
+        const childrenByParent = new Map();
+        const orphans = [];
+        visibleHubs.forEach(function (h) {
+            if (h.level !== 'LOCAL_POST_OFFICE') return;
+            if (h.parentHubId && hubById.has(h.parentHubId)) {
+                if (!childrenByParent.has(h.parentHubId)) childrenByParent.set(h.parentHubId, []);
+                childrenByParent.get(h.parentHubId).push(h);
+            } else {
+                orphans.push(h);
+            }
+        });
+
+        const regionalCount = visibleHubs.filter(function (h) { return h.level === 'REGIONAL_HUB'; }).length;
+        const localCount = visibleHubs.filter(function (h) { return h.level === 'LOCAL_POST_OFFICE'; }).length;
+        if (summaryEl) {
+            summaryEl.textContent = regionalCount + ' vùng · ' + localCount + ' bưu cục';
+        }
+
+        if (regionalHubs.length === 0 && orphans.length === 0) {
+            railList.innerHTML = '<div class="p-3 small text-muted">Không có điểm Hub có tọa độ khớp bộ lọc hiện tại.</div>';
+            return;
+        }
+
+        let html = regionalHubs.map(function (reg) {
+            const kids = (childrenByParent.get(reg.id) || []).slice().sort(function (a, b) {
+                return Number(b.lat) - Number(a.lat);
+            });
+            const isSelected = activeMapClusterId === reg.id;
+            const regClickable = !levelFilter || levelFilter === 'REGIONAL_HUB';
+
+            const kidsHtml = kids.length > 0
+                ? '<div class="le-hub-map-child-list">' + kids.map(function (kid) {
+                    const dist = haversineKm(reg.lat, reg.lng, kid.lat, kid.lng);
+                    const distLabel = dist != null ? '~' + Math.round(dist) + ' km' : '—';
+                    return '<div class="le-hub-map-child-row">' +
+                        '<button type="button" class="le-hub-map-child-btn" data-map-focus-hub="' + esc(kid.id) + '" ' +
+                                'data-parent-cluster="' + esc(reg.id) + '" title="Phóng tới ' + esc(kid.name) + '">' +
+                            '<span class="le-hub-map-child-dot" aria-hidden="true"></span>' +
+                            '<span class="min-w-0 flex-grow-1 text-start">' +
+                                '<span class="d-block fw-semibold text-truncate">' + esc(kid.name) + '</span>' +
+                                '<span class="d-block font-monospace text-muted" style="font-size:11px;">' + esc(kid.code) + '</span>' +
+                            '</span>' +
+                            '<span class="le-hub-map-dist le-tabular">' + esc(distLabel) + '</span>' +
+                        '</button>' +
+                    '</div>';
+                }).join('') + '</div>'
+                : (levelFilter === 'REGIONAL_HUB'
+                    ? ''
+                    : '<div class="le-hub-map-child-empty">Chưa có bưu cục con có tọa độ</div>');
+
+            return '<div class="le-hub-map-cluster">' +
+                '<div class="le-hub-map-cluster-row">' +
+                    '<button type="button" class="le-hub-map-cluster-btn' + (isSelected ? ' is-active' : '') + '" ' +
+                            'data-map-cluster="' + esc(reg.id) + '" aria-pressed="' + String(isSelected) + '"' +
+                            (regClickable ? '' : ' disabled') + '>' +
+                        '<span class="le-hub-map-cluster-dot" aria-hidden="true"></span>' +
+                        '<span class="min-w-0 flex-grow-1 text-start">' +
+                            '<span class="d-flex align-items-center gap-1">' +
+                                '<span class="font-monospace fw-bold" style="font-size:11px;color:var(--le-primary-hover);">' + esc(reg.code) + '</span>' +
+                            '</span>' +
+                            '<span class="d-block fw-semibold text-truncate" style="font-size:13px;">' + esc(reg.name) + '</span>' +
+                        '</span>' +
+                        '<span class="le-hub-map-count le-tabular">' + kids.length + '</span>' +
+                    '</button>' +
+                    '<button type="button" class="le-btn-icon le-hub-map-detail-btn" data-action="detail" data-id="' + esc(reg.id) + '" ' +
+                            'title="Mở chi tiết ' + esc(reg.code) + '" aria-label="Mở chi tiết ' + esc(reg.name) + '">' +
+                        '<i data-lucide="panel-right-open" style="width:14px;height:14px;" aria-hidden="true"></i>' +
+                    '</button>' +
+                '</div>' +
+                kidsHtml +
+            '</div>';
+        }).join('');
+
+        if (orphans.length > 0) {
+            html += '<div class="le-hub-map-cluster is-orphan">' +
+                '<div class="le-hub-map-orphan-head">Chưa gắn Hub vùng (' + orphans.length + ')</div>' +
+                '<div class="le-hub-map-child-list">' +
+                orphans.map(function (o) {
+                    return '<div class="le-hub-map-child-row">' +
+                        '<button type="button" class="le-hub-map-child-btn" data-map-focus-hub="' + esc(o.id) + '">' +
+                            '<span class="le-hub-map-child-dot" aria-hidden="true"></span>' +
+                            '<span class="min-w-0 flex-grow-1 text-start">' +
+                                '<span class="d-block fw-semibold text-truncate">' + esc(o.name) + '</span>' +
+                                '<span class="d-block font-monospace text-muted" style="font-size:11px;">' + esc(o.code) + '</span>' +
+                            '</span>' +
+                        '</button>' +
+                    '</div>';
+                }).join('') +
+                '</div></div>';
+        }
+
+        railList.innerHTML = html;
+        syncMapRailSelection();
+        refreshIcons();
+    }
+
+    async function renderNetworkMap() {
         const container = document.getElementById('hubs-network-map');
         if (!container) return;
 
-        if (typeof global.L === 'undefined') {
+        if (!global.leMap) {
             container.innerHTML = '<div class="p-5 text-center">' +
-                renderEmptyBox('map-off', 'Không thể tải bản đồ OpenStreetMap', 'Thư viện bản đồ chưa sẵn sàng hoặc đang ngoại tuyến. Bạn vẫn có thể xem tọa độ từng Hub trong danh sách.', '') +
+                renderEmptyBox('map-off', 'Không thể tải bản đồ mạng lưới', 'Module bản đồ chưa sẵn sàng. Bạn vẫn có thể xem tọa độ từng Hub trong danh sách.', '') +
             '</div>';
             refreshIcons();
             return;
         }
 
         if (!networkMap) {
-            networkMap = global.L.map('hubs-network-map', { zoomControl: true }).setView([15.9, 106.2], 6);
-            global.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                maxZoom: 19,
-                attribution: '&copy; OpenStreetMap'
-            }).addTo(networkMap);
-            networkLayerGroup = global.L.layerGroup().addTo(networkMap);
+            networkMap = await global.leMap.createMap(container, {
+                center: [16.0, 106.5],
+                zoom: 5.5,
+                minZoom: 4,
+                maxZoom: 18,
+                zoomSnap: 0.25,
+                zoomDelta: 0.5
+            });
+            if (networkMap && typeof networkMap.onZoom === 'function') {
+                networkMap.onZoom(updateMapZoomBadge);
+            }
+            if (networkMap && typeof global.ResizeObserver === 'function' && !networkMapResizeObserver) {
+                networkMapResizeObserver = new global.ResizeObserver(function () {
+                    if (networkMap) {
+                        networkMap.resize();
+                    }
+                });
+                networkMapResizeObserver.observe(container);
+            }
         }
+        if (!networkMap) return;
 
-        networkLayerGroup.clearLayers();
+        networkMap.clearAll();
         const esc = global.opsCommon.escapeHtml;
         const levelFilter = document.getElementById('map-level-filter')?.value || '';
 
@@ -758,22 +937,62 @@
             return true;
         });
 
-        // Draw parent-child dashed lines first
+        const childCountByRegional = new Map();
+        allHubs.forEach(function (h) {
+            if (h.parentHubId) {
+                childCountByRegional.set(h.parentHubId, (childCountByRegional.get(h.parentHubId) || 0) + 1);
+            }
+        });
+
+        // 1. Inter-regional Linehaul backbone (North -> South chain)
+        if (!levelFilter || levelFilter === 'REGIONAL_HUB') {
+            const regionalsSorted = visibleHubs
+                .filter(function (h) { return h.level === 'REGIONAL_HUB'; })
+                .sort(function (a, b) { return Number(b.lat) - Number(a.lat); });
+
+            for (let i = 0; i < regionalsSorted.length - 1; i++) {
+                const a = regionalsSorted[i];
+                const b = regionalsSorted[i + 1];
+                const dist = haversineKm(a.lat, a.lng, b.lat, b.lng);
+                const distText = dist != null ? ' (~' + Math.round(dist) + ' km)' : '';
+                networkMap.addPolyline({
+                    groupId: 'backbone',
+                    points: [[Number(a.lat), Number(a.lng)], [Number(b.lat), Number(b.lng)]],
+                    color: '#DC2626',
+                    weight: 2.5,
+                    opacity: 0.55,
+                    tooltip: esc('Tuyến liên vùng: ' + a.code + ' ↔ ' + b.code + distText)
+                });
+            }
+        }
+
+        // 2. Parent-child spoke dashed links
         if (!levelFilter || levelFilter === 'LOCAL_POST_OFFICE') {
-            allHubs.forEach(function (h) {
-                if (h.lat == null || h.lng == null || !h.parentHubId) return;
+            visibleHubs.forEach(function (h) {
+                if (h.level !== 'LOCAL_POST_OFFICE' || !h.parentHubId) return;
                 const parent = hubById.get(h.parentHubId);
                 if (!parent || parent.lat == null || parent.lng == null) return;
-                if (levelFilter === 'LOCAL_POST_OFFICE' || visibleHubs.some(function (x) { return x.id === h.id; })) {
-                    global.L.polyline(
-                        [[Number(parent.lat), Number(parent.lng)], [Number(h.lat), Number(h.lng)]],
-                        { color: '#94A3B8', weight: 2, dashArray: '5, 6', opacity: 0.75 }
-                    ).addTo(networkLayerGroup);
-                }
+                const dist = haversineKm(parent.lat, parent.lng, h.lat, h.lng);
+                const distText = dist != null ? ' (~' + Math.round(dist) + ' km)' : '';
+                networkMap.addPolyline({
+                    groupId: 'cluster-' + parent.id,
+                    points: [[Number(parent.lat), Number(parent.lng)], [Number(h.lat), Number(h.lng)]],
+                    color: '#64748B',
+                    weight: 2,
+                    dashArray: '5 6',
+                    opacity: 0.78,
+                    tooltip: esc(h.code + ' → ' + parent.code + distText)
+                });
             });
         }
 
-        visibleHubs.forEach(function (h) {
+        // 3. Draw Local Post Offices first, then Regional Hubs on top
+        const orderedMarkers = visibleHubs.slice().sort(function (a, b) {
+            if (a.level === b.level) return 0;
+            return a.level === 'LOCAL_POST_OFFICE' ? -1 : 1;
+        });
+
+        orderedMarkers.forEach(function (h) {
             const isRegional = h.level === 'REGIONAL_HUB';
             if (isRegional) regionalCount++;
             else localCount++;
@@ -782,26 +1001,49 @@
             bounds.push(pt);
 
             const bg = isRegional ? '#DC2626' : '#0D9488';
-            const size = isRegional ? 16 : 12;
-            const markerIcon = global.L.divIcon({
-                className: 'le-hub-map-pin',
-                iconSize: [size, size],
-                iconAnchor: [size / 2, size / 2],
-                html: '<div style="width:' + size + 'px;height:' + size + 'px;border-radius:9999px;background:' + bg + ';border:2px solid #fff;box-shadow:0 1px 4px rgba(15,23,42,0.35);"></div>'
-            });
-
             const wardCount = Array.isArray(h.assignedWardCodes) ? h.assignedWardCodes.length : 0;
+            const childCount = childCountByRegional.get(h.id) || 0;
             const parent = h.parentHubId ? hubById.get(h.parentHubId) : null;
-            const popupHtml = '<div style="min-width:190px;">' +
-                '<div class="fw-bold font-monospace" style="color:#B91C1C;font-size:12px;">' + esc(h.code) + '</div>' +
+            const gmapsUrl = global.leMap.buildGoogleMapsPinUrl(h.lat, h.lng, h.name);
+            const clusterGroup = isRegional
+                ? 'cluster-' + h.id
+                : (h.parentHubId ? 'cluster-' + h.parentHubId : 'cluster-orphan');
+
+            const popupHtml = '<div style="min-width:210px;font-family:Inter,sans-serif;">' +
+                '<div class="fw-bold font-monospace" style="color:' + (isRegional ? '#B91C1C' : '#0F766E') + ';font-size:12px;">' + esc(h.code) + '</div>' +
                 '<div class="fw-semibold mb-1" style="font-size:13px;">' + esc(h.name) + '</div>' +
                 '<div class="text-muted mb-1" style="font-size:11px;">' + (isRegional ? 'Hub vùng' : 'Bưu cục địa phương') +
                 (parent ? ' · Thuộc ' + esc(parent.code) : '') + '</div>' +
-                '<div class="mb-2" style="font-size:11px;">Phụ trách: <strong>' + wardCount + '</strong> Phường/Xã</div>' +
-                '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 w-100" data-action="detail" data-id="' + esc(h.id) + '">Xem chi tiết Hub</button>' +
-            '</div>';
+                '<div class="mb-2" style="font-size:11px;">' +
+                (isRegional ? ('Trực thuộc: <strong>' + childCount + '</strong> bưu cục · ') : '') +
+                'Phụ trách: <strong>' + wardCount + '</strong> Phường/Xã</div>' +
+                '<div class="d-flex gap-1">' +
+                '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 flex-fill" data-action="detail" data-id="' + esc(h.id) + '">Chi tiết Hub</button>' +
+                '<a href="' + esc(gmapsUrl) + '" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary py-0 px-2">Google Maps</a>' +
+                '</div></div>';
 
-            global.L.marker(pt, { icon: markerIcon }).bindPopup(popupHtml).addTo(networkLayerGroup);
+            networkMap.addMarker({
+                id: h.id,
+                groupId: clusterGroup,
+                lat: pt[0],
+                lng: pt[1],
+                shape: isRegional ? 'depot' : 'circle',
+                label: isRegional ? h.code : '',
+                title: h.code + ' — ' + h.name,
+                tooltip: isRegional
+                    ? esc(h.name + ' · ' + childCount + ' bưu cục trực thuộc')
+                    : esc(h.code + ' — ' + h.name),
+                color: bg,
+                size: isRegional ? 26 : 14,
+                popupHtml: popupHtml,
+                onClick: function () {
+                    if (isRegional) {
+                        selectMapCluster(h.id, false);
+                    } else if (h.parentHubId) {
+                        selectMapCluster(h.parentHubId, false);
+                    }
+                }
+            });
         });
 
         const regEl = document.getElementById('map-count-regional');
@@ -809,13 +1051,37 @@
         if (regEl) regEl.textContent = String(regionalCount);
         if (locEl) locEl.textContent = String(localCount);
 
+        lastMapBounds = bounds;
+        if (activeMapClusterId && !visibleHubs.some(function (h) {
+            return h.id === activeMapClusterId || h.parentHubId === activeMapClusterId;
+        })) {
+            activeMapClusterId = null;
+        }
+        renderMapFlowRail(visibleHubs, levelFilter);
+        if (activeMapClusterId) {
+            networkMap.highlightGroup('cluster-' + activeMapClusterId);
+        }
+
+        if (networkMapFitTimer) {
+            clearTimeout(networkMapFitTimer);
+            networkMapFitTimer = null;
+        }
         global.requestAnimationFrame(function () {
-            if (!networkMap) return;
-            networkMap.invalidateSize();
-            if (bounds.length > 0) {
-                networkMap.fitBounds(bounds, { padding: [36, 36], maxZoom: 13 });
+            if (activeMapClusterId) {
+                selectMapCluster(activeMapClusterId, true);
+            } else {
+                fitNetworkBounds(bounds, 12);
             }
         });
+        networkMapFitTimer = setTimeout(function () {
+            networkMapFitTimer = null;
+            if (!networkMap) return;
+            if (activeMapClusterId) {
+                selectMapCluster(activeMapClusterId, true);
+            } else {
+                fitNetworkBounds(bounds, 12);
+            }
+        }, 140);
     }
 
     function openDetailDrawer(hubId) {
@@ -843,7 +1109,9 @@
 
         const mapLink = document.getElementById('drawer-hub-map-link');
         if (mapLink && hub.lat != null && hub.lng != null) {
-            mapLink.href = 'https://www.google.com/maps?q=' + encodeURIComponent(hub.lat + ',' + hub.lng);
+            mapLink.href = global.leMap
+                ? global.leMap.buildGoogleMapsPinUrl(hub.lat, hub.lng, hub.name)
+                : ('https://www.google.com/maps?q=' + encodeURIComponent(hub.lat + ',' + hub.lng));
             mapLink.classList.remove('d-none');
         } else if (mapLink) {
             mapLink.classList.add('d-none');
@@ -851,6 +1119,8 @@
 
         document.getElementById('drawer-hub-timestamps').textContent =
             'Tạo: ' + global.opsCommon.formatDateTime(hub.createdAt) + ' · Cập nhật: ' + global.opsCommon.formatDateTime(hub.updatedAt);
+
+        renderDrawerPinMap(hub);
 
         const children = allHubs.filter(function (h) { return h.parentHubId === hub.id; });
         document.getElementById('drawer-children-count').textContent = String(children.length);
@@ -873,13 +1143,41 @@
         } else {
             wardsListEl.innerHTML = wards.map(function (code) {
                 const label = formatWardDisplay(code);
-                return '<span class="badge text-bg-light border" title="' + esc(code) + '">' + esc(label) + '</span>';
-            }).join('');
+                return '<span class="badge text-bg-light border me-1 mb-1" title="' + esc(code) + '">' + esc(label) + '</span>';
+            }).join(' ');
         }
 
         if (detailDrawerInstance) {
             detailDrawerInstance.show();
         }
+    }
+
+    async function renderDrawerPinMap(hub) {
+        const container = document.getElementById('drawer-hub-pin-map');
+        if (!container) return;
+        if (drawerPinMapCtrl && typeof drawerPinMapCtrl.destroy === 'function') {
+            drawerPinMapCtrl.destroy();
+            drawerPinMapCtrl = null;
+        }
+        if (hub.lat == null || hub.lng == null) {
+            const esc = global.opsCommon.escapeHtml;
+            container.innerHTML = '<div class="d-flex flex-column align-items-center justify-content-center h-100 p-3 text-center">' +
+                '<div class="fw-semibold small mb-1">Chưa định vị tọa độ Hub</div>' +
+                '<div class="small text-muted mb-2">Vui lòng cập nhật Vĩ độ/Kinh độ để hiển thị ghim bản đồ.</div>' +
+                (isAdmin ? '<button type="button" class="btn btn-sm btn-outline-danger" data-action="edit" data-id="' + esc(hub.id) + '">Bổ sung tọa độ</button>' : '') +
+                '</div>';
+            return;
+        }
+        if (!global.leMap) return;
+        drawerPinMapCtrl = await global.leMap.renderPinMap(container, {
+            lat: Number(hub.lat),
+            lng: Number(hub.lng),
+            title: hub.name,
+            subtitle: hub.code,
+            color: hub.level === 'REGIONAL_HUB' ? '#DC2626' : '#0D9488',
+            zoom: 15,
+            openPopup: false
+        });
     }
 
     async function prepareHubModalCoordLookup() {
@@ -1773,8 +2071,39 @@
         });
 
         // Map tab events
-        document.getElementById('map-level-filter')?.addEventListener('change', renderNetworkMap);
-        document.getElementById('btn-fit-hub-map')?.addEventListener('click', renderNetworkMap);
+        document.getElementById('map-level-filter')?.addEventListener('change', function () {
+            activeMapClusterId = null;
+            renderNetworkMap();
+        });
+        document.getElementById('btn-fit-hub-map')?.addEventListener('click', function () {
+            if (!networkMap) {
+                renderNetworkMap();
+                return;
+            }
+            selectMapCluster(null, true);
+        });
+        document.getElementById('btn-map-show-all')?.addEventListener('click', function () {
+            selectMapCluster(null, true);
+        });
+        document.getElementById('hub-map-rail-list')?.addEventListener('click', function (e) {
+            if (e.target.closest('[data-action]')) return;
+            const clusterBtn = e.target.closest('[data-map-cluster]');
+            if (clusterBtn && !clusterBtn.disabled) {
+                const cid = clusterBtn.getAttribute('data-map-cluster');
+                selectMapCluster(activeMapClusterId === cid ? null : cid, true);
+                return;
+            }
+            const focusBtn = e.target.closest('[data-map-focus-hub]');
+            if (focusBtn && networkMap) {
+                const hid = focusBtn.getAttribute('data-map-focus-hub');
+                const parentCluster = focusBtn.getAttribute('data-parent-cluster');
+                if (parentCluster) {
+                    selectMapCluster(parentCluster, false);
+                }
+                networkMap.focusMarker(hid, 12);
+                updateMapZoomBadge(typeof networkMap.getZoom === 'function' ? networkMap.getZoom() : 12);
+            }
+        });
 
         // Assign wards modal events
         document.getElementById('aw-province')?.addEventListener('change', async function (e) {
@@ -1914,11 +2243,21 @@
             if (m2) assignWardsModalInstance = new global.bootstrap.Modal(m2);
             if (m3) quickAssignWardModalInstance = new global.bootstrap.Modal(m3);
             if (m4) deleteHubModalInstance = new global.bootstrap.Modal(m4);
-            if (d1) detailDrawerInstance = new global.bootstrap.Offcanvas(d1);
+            if (d1) {
+                detailDrawerInstance = new global.bootstrap.Offcanvas(d1);
+                d1.addEventListener('shown.bs.offcanvas', function () {
+                    if (drawerPinMapCtrl && typeof drawerPinMapCtrl.resize === 'function') {
+                        drawerPinMapCtrl.resize();
+                    }
+                });
+            }
         }
 
         syncKpiCardActiveState();
         bindEvents();
         loadHubs();
+        if (!isAdmin) {
+            switchTab('panel-linehaul');
+        }
     });
 })(window);

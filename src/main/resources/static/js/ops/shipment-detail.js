@@ -9,7 +9,13 @@
     let intakeModalInstance = null;
     let reweighModalInstance = null;
     let podModalInstance = null;
-    let toastTimer = null;
+    let pinMapCtrl = null;
+    let currentPinMode = 'delivery';
+    const pinState = {
+        canEditCoords: false,
+        pickup: { addrId: '', lat: null, lng: null, wardLat: null, wardLng: null, text: '' },
+        delivery: { addrId: '', lat: null, lng: null, wardLat: null, wardLng: null, text: '' }
+    };
 
     function refreshIcons() {
         if (global.lucide && typeof global.lucide.createIcons === 'function') {
@@ -28,24 +34,7 @@
     }
 
     function showToast(message, variant) {
-        const toast = document.getElementById('detail-toast');
-        const textEl = document.getElementById('detail-toast-text');
-        const iconWrap = document.getElementById('detail-toast-icon-wrap');
-        if (!toast || !textEl) return;
-
-        textEl.textContent = message;
-        if (iconWrap) {
-            const isErr = variant === 'error';
-            const iconName = isErr ? 'alert-circle' : 'check-circle-2';
-            const iconColor = isErr ? '#FECACA' : '#BBF7D0';
-            iconWrap.innerHTML = '<i data-lucide="' + iconName + '" style="width:16px;height:16px;color:' + iconColor + ';" aria-hidden="true"></i>';
-            refreshIcons();
-        }
-        toast.hidden = false;
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(function () {
-            toast.hidden = true;
-        }, 2800);
+        global.opsCommon.showToast(message, variant);
     }
 
     async function copyTextWithToast(text, label, btnEl) {
@@ -457,5 +446,222 @@
         document.getElementById('detail-assign-form')?.addEventListener('submit', handleAssignSubmit);
         document.getElementById('detail-intake-form')?.addEventListener('submit', handleIntakeSubmit);
         document.getElementById('detail-reweigh-form')?.addEventListener('submit', handleReweighSubmit);
+
+        initShipmentPinMap(mainEl);
     });
+
+    function parseNumOrNull(val) {
+        if (val == null || String(val).trim() === '') return null;
+        const n = Number(val);
+        return isNaN(n) ? null : n;
+    }
+
+    function initShipmentPinMap(mainEl) {
+        if (!mainEl) return;
+        pinState.canEditCoords = mainEl.getAttribute('data-can-edit-coords') === 'true';
+        pinState.pickup = {
+            addrId: mainEl.getAttribute('data-pickup-addr-id') || '',
+            lat: parseNumOrNull(mainEl.getAttribute('data-pickup-lat')),
+            lng: parseNumOrNull(mainEl.getAttribute('data-pickup-lng')),
+            wardLat: parseNumOrNull(mainEl.getAttribute('data-pickup-ward-lat')),
+            wardLng: parseNumOrNull(mainEl.getAttribute('data-pickup-ward-lng')),
+            text: mainEl.getAttribute('data-pickup-addr-text') || ''
+        };
+        pinState.delivery = {
+            addrId: mainEl.getAttribute('data-delivery-addr-id') || '',
+            lat: parseNumOrNull(mainEl.getAttribute('data-delivery-lat')),
+            lng: parseNumOrNull(mainEl.getAttribute('data-delivery-lng')),
+            wardLat: parseNumOrNull(mainEl.getAttribute('data-delivery-ward-lat')),
+            wardLng: parseNumOrNull(mainEl.getAttribute('data-delivery-ward-lng')),
+            text: mainEl.getAttribute('data-delivery-addr-text') || ''
+        };
+
+        const pickupLink = document.getElementById('link-pickup-gmaps');
+        if (pickupLink && global.leMap) {
+            pickupLink.href = global.leMap.buildGoogleMapsPinUrl(pinState.pickup.lat, pinState.pickup.lng, pinState.pickup.text);
+        }
+        const deliveryLink = document.getElementById('link-delivery-gmaps');
+        if (deliveryLink && global.leMap) {
+            deliveryLink.href = global.leMap.buildGoogleMapsPinUrl(pinState.delivery.lat, pinState.delivery.lng, pinState.delivery.text);
+        }
+
+        document.querySelectorAll('[data-pin-mode]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                switchPinMode(btn.getAttribute('data-pin-mode'));
+            });
+        });
+        document.querySelectorAll('[data-pin-focus]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const mode = btn.getAttribute('data-pin-focus');
+                switchPinMode(mode);
+                document.getElementById('shipment-pin-map')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            });
+        });
+        document.getElementById('btn-smc-use-ward')?.addEventListener('click', function () {
+            const side = document.getElementById('smc-side')?.value || 'delivery';
+            const info = pinState[side];
+            if (info && info.wardLat != null && info.wardLng != null) {
+                document.getElementById('smc-lat').value = info.wardLat;
+                document.getElementById('smc-lng').value = info.wardLng;
+            }
+        });
+        document.getElementById('smc-coord-form')?.addEventListener('submit', handleSaveMissingCoords);
+
+        renderShipmentPinMap();
+    }
+
+    function switchPinMode(mode) {
+        currentPinMode = mode || 'delivery';
+        document.querySelectorAll('[data-pin-mode]').forEach(function (b) {
+            b.classList.toggle('is-active', b.getAttribute('data-pin-mode') === currentPinMode);
+        });
+        renderShipmentPinMap();
+    }
+
+    async function renderShipmentPinMap() {
+        const container = document.getElementById('shipment-pin-map');
+        const gmapsBtn = document.getElementById('btn-shipment-open-gmaps');
+        const missingBox = document.getElementById('shipment-missing-coord-box');
+        if (!container || !global.leMap) return;
+
+        if (pinMapCtrl && typeof pinMapCtrl.destroy === 'function') {
+            pinMapCtrl.destroy();
+            pinMapCtrl = null;
+        }
+
+        const p = pinState.pickup;
+        const d = pinState.delivery;
+        const targetSide = currentPinMode === 'pickup' ? 'pickup' : 'delivery';
+        const target = pinState[targetSide];
+
+        if (gmapsBtn) {
+            if (currentPinMode === 'both' && p.lat != null && p.lng != null && d.lat != null && d.lng != null) {
+                gmapsBtn.href = 'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent(p.lat + ',' + p.lng)
+                    + '&destination=' + encodeURIComponent(d.lat + ',' + d.lng);
+            } else {
+                gmapsBtn.href = global.leMap.buildGoogleMapsPinUrl(target.lat, target.lng, target.text);
+            }
+        }
+
+        if (currentPinMode === 'both') {
+            const points = [];
+            if (p.lat != null && p.lng != null) points.push([p.lat, p.lng]);
+            if (d.lat != null && d.lng != null) points.push([d.lat, d.lng]);
+            if (points.length === 0) {
+                await global.leMap.renderPinMap(container, { lat: null, lng: null });
+                updateMissingCoordBox('delivery', d);
+                return;
+            }
+            if (missingBox) missingBox.classList.add('d-none');
+            pinMapCtrl = await global.leMap.createMap(container, { center: points[0], zoom: 12 });
+            if (!pinMapCtrl) return;
+            const esc = global.opsCommon.escapeHtml;
+            if (p.lat != null && p.lng != null) {
+                pinMapCtrl.addMarker({
+                    id: 'pickup',
+                    groupId: 'pins',
+                    lat: p.lat,
+                    lng: p.lng,
+                    label: 'L',
+                    color: '#0D9488',
+                    popupHtml: '<strong>Điểm lấy hàng</strong><br><span style="font-size:12px;">' + esc(p.text) + '</span>'
+                });
+            }
+            if (d.lat != null && d.lng != null) {
+                pinMapCtrl.addMarker({
+                    id: 'delivery',
+                    groupId: 'pins',
+                    lat: d.lat,
+                    lng: d.lng,
+                    label: 'G',
+                    color: '#DC2626',
+                    popupHtml: '<strong>Điểm giao hàng</strong><br><span style="font-size:12px;">' + esc(d.text) + '</span>'
+                });
+            }
+            if (points.length === 2) {
+                pinMapCtrl.addPolyline({ groupId: 'pins', points: points, color: '#2563EB', weight: 3, dashed: true });
+            }
+            pinMapCtrl.fitBounds(points, 40);
+            return;
+        }
+
+        updateMissingCoordBox(targetSide, target);
+        const labelTitle = targetSide === 'pickup' ? 'Điểm lấy hàng' : 'Điểm giao hàng';
+        pinMapCtrl = await global.leMap.renderPinMap(container, {
+            lat: target.lat,
+            lng: target.lng,
+            title: labelTitle,
+            subtitle: target.text,
+            color: targetSide === 'pickup' ? '#0D9488' : '#DC2626',
+            label: targetSide === 'pickup' ? 'L' : 'G',
+            externalUrl: global.leMap.buildGoogleMapsPinUrl(target.lat, target.lng, target.text),
+            zoom: 15
+        });
+    }
+
+    function updateMissingCoordBox(side, info) {
+        const box = document.getElementById('shipment-missing-coord-box');
+        if (!box) return;
+        const missing = !info || info.lat == null || info.lng == null;
+        if (!missing || !pinState.canEditCoords || !info.addrId) {
+            box.classList.add('d-none');
+            return;
+        }
+        box.classList.remove('d-none');
+        document.getElementById('smc-title').textContent = (side === 'pickup' ? 'Địa chỉ lấy hàng' : 'Địa chỉ giao hàng') + ' chưa có tọa độ GPS';
+        document.getElementById('smc-address-id').value = info.addrId;
+        document.getElementById('smc-side').value = side;
+        document.getElementById('smc-lat').value = '';
+        document.getElementById('smc-lng').value = '';
+        document.getElementById('smc-error')?.classList.add('d-none');
+        const wardBtn = document.getElementById('btn-smc-use-ward');
+        if (wardBtn) {
+            wardBtn.classList.toggle('d-none', info.wardLat == null || info.wardLng == null);
+        }
+    }
+
+    async function handleSaveMissingCoords(e) {
+        e.preventDefault();
+        const errEl = document.getElementById('smc-error');
+        if (errEl) errEl.classList.add('d-none');
+        const addrId = document.getElementById('smc-address-id')?.value || '';
+        const side = document.getElementById('smc-side')?.value || 'delivery';
+        const lat = Number(document.getElementById('smc-lat')?.value);
+        const lng = Number(document.getElementById('smc-lng')?.value);
+        if (!addrId || isNaN(lat) || isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+            if (errEl) {
+                errEl.textContent = 'Vĩ độ (-90..90) hoặc Kinh độ (-180..180) không hợp lệ.';
+                errEl.classList.remove('d-none');
+            }
+            return;
+        }
+        const btn = document.getElementById('btn-smc-save');
+        if (btn) btn.disabled = true;
+        try {
+            const res = await global.apiFetch('/api/ops/addresses/' + encodeURIComponent(addrId) + '/coordinates', {
+                method: 'PATCH',
+                body: { lat: lat, lng: lng }
+            });
+            if (!res.ok) {
+                const msg = await extractErrorMessage(res, 'Không thể lưu tọa độ GPS.');
+                if (errEl) {
+                    errEl.textContent = msg;
+                    errEl.classList.remove('d-none');
+                }
+                return;
+            }
+            const updated = await res.json();
+            pinState[side].lat = Number(updated.lat);
+            pinState[side].lng = Number(updated.lng);
+            showToast('Đã cập nhật tọa độ GPS cho địa chỉ.');
+            renderShipmentPinMap();
+        } catch (_) {
+            if (errEl) {
+                errEl.textContent = 'Lỗi kết nối máy chủ khi lưu tọa độ.';
+                errEl.classList.remove('d-none');
+            }
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
 })(window);

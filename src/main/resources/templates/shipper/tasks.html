@@ -30,7 +30,7 @@
                     <i data-lucide="lock" style="width:17px;height:17px;flex-shrink:0;margin-top:1px;" aria-hidden="true"></i>
                     <div class="flex-grow-1">
                         <div class="fw-bold">Đang mở phiếu bàn giao COD cuối ca</div>
-                        <div>Hệ thống tạm khóa xác nhận giao đơn mới (F3) cho đến khi Thu ngân Bưu cục xác nhận thu tiền.</div>
+                        <div>Hệ thống tạm khóa xác nhận giao đơn mới cho đến khi Thu ngân Bưu cục xác nhận thu tiền.</div>
                         <a th:href="@{/shipper/cod}" class="fw-bold text-decoration-underline mt-1 d-inline-block" style="color:inherit;">
                             Mở Ví COD &amp; Phiếu bàn giao →
                         </a>
@@ -259,10 +259,10 @@
             <div class="le-ship-sheet-body d-flex flex-column gap-3">
                 <div class="le-ship-tabs" style="grid-template-columns:1fr 1fr;" role="tablist">
                     <button type="button" class="le-ship-tab is-active" data-exc-mode="fail">
-                        Giao thất bại (F5)
+                        Giao thất bại
                     </button>
                     <button type="button" class="le-ship-tab" data-exc-mode="refuse">
-                        Khách từ chối (F8)
+                        Khách từ chối
                     </button>
                 </div>
 
@@ -390,6 +390,7 @@
 </th:block>
 
 <th:block th:fragment="extraScripts">
+    <script th:src="@{/js/map-provider.js}"></script>
     <script th:src="@{/js/shipper/shipper-common.js}"></script>
     <script th:src="@{/js/shipper/tasks.js}"></script>
 </th:block>

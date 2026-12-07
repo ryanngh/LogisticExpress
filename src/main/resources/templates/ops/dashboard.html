@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="vi" xmlns:th="http://www.thymeleaf.org"
       th:replace="~{layout/base :: layout(
-          pageTitle='UTE EXPRESS — Trung tâm điều hành Admin',
+          pageTitle=${dashboardPageTitle ?: 'UTE EXPRESS — Trung tâm điều hành'},
           extraCss=~{::extraCss},
           content=~{::content},
           extraScripts=~{::extraScripts}
@@ -15,19 +15,34 @@
     <div class="le-ops-wrapper">
         <th:block th:replace="~{ops/fragments/sidebar :: sidebar(${activeNav}, ${currentUsername}, ${currentRoles})}"></th:block>
 
-        <main id="main-content" class="le-ops-main d-flex flex-column" style="gap:24px;">
+        <main id="main-content" class="le-ops-main d-flex flex-column" style="gap:24px;"
+              th:attr="data-can-view-cod=${(isAdminRole || isAccountantRole) ? 'true' : 'false'},
+                       data-is-dispatcher=${(isDispatcherRole && !isAdminRole) ? 'true' : 'false'},
+                       data-is-regional-dispatcher=${isRegionalDispatcher ? 'true' : 'false'},
+                       data-is-local-dispatcher=${isLocalDispatcher ? 'true' : 'false'}">
             <!-- Header & Controls -->
             <header class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
                 <div>
-                    <h1 class="le-ops-page-title">Trung tâm điều hành Admin</h1>
-                    <p class="le-ops-page-subtitle">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <h1 class="le-ops-page-title mb-0" th:text="${dashboardHeading ?: 'Trung tâm điều hành'}">Trung tâm điều hành</h1>
+                        <span class="le-badge le-badge-teal"
+                              th:if="${isHubScopedDispatcher != null && isHubScopedDispatcher && !#strings.isEmpty(staffHubLabel)}"
+                              th:text="'Phạm vi: ' + ${staffHubLabel}">
+                            Phạm vi: Bưu cục
+                        </span>
+                    </div>
+                    <p class="le-ops-page-subtitle" th:text="${dashboardSubtitle ?: 'Giám sát vận hành toàn trình, hiệu suất khu vực, dòng tiền COD và các vấn đề cần xử lý tức thời.'}">
                         Giám sát vận hành toàn trình, hiệu suất khu vực, dòng tiền COD và các vấn đề cần xử lý tức thời.
                     </p>
                 </div>
                 <div class="d-flex flex-wrap align-items-center gap-2">
                     <span class="le-pill le-pill-neutral le-tabular" id="dashboard-range-label">Đang tải...</span>
                     <div class="le-segment" role="group" aria-label="Bộ lọc thời gian">
-                        <button type="button" class="le-segment-btn is-active" data-range="today">Hôm nay</button>
+                        <button type="button" class="le-segment-btn is-active" data-range="realtime" id="btn-range-realtime">
+                            <span class="le-live-dot" id="realtime-btn-dot" aria-hidden="true"></span>
+                            <span>Realtime</span>
+                        </button>
+                        <button type="button" class="le-segment-btn" data-range="today">Hôm nay</button>
                         <button type="button" class="le-segment-btn" data-range="7d">7 ngày</button>
                         <button type="button" class="le-segment-btn" data-range="30d">30 ngày</button>
                     </div>
@@ -42,13 +57,17 @@
                 </div>
             </header>
 
-            <!-- Global Error Banner -->
-            <div id="dashboard-error-banner" class="alert alert-danger d-none align-items-center justify-content-between gap-3 mb-0" role="alert">
-                <div class="d-flex align-items-center gap-2">
-                    <i data-lucide="alert-circle" style="width:18px;height:18px;flex-shrink:0;" aria-hidden="true"></i>
-                    <span id="dashboard-error-message">Không thể tải dữ liệu từ máy chủ. Vui lòng thử lại.</span>
+            <!-- Realtime Status Strip -->
+            <div id="dashboard-realtime-bar" class="le-realtime-bar d-none" role="status" aria-live="polite">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="le-pill le-pill-neutral" id="realtime-conn-badge">
+                        <span class="le-live-dot me-1" id="realtime-bar-dot" aria-hidden="true"></span>
+                        <span id="realtime-conn-text">Đang kết nối...</span>
+                    </span>
+                    <span class="le-tabular text-muted" id="realtime-last-updated">Cập nhật: --:--:--</span>
+                    <span class="le-pill le-pill-neutral le-tabular" id="realtime-event-count">0 sự kiện mới</span>
                 </div>
-                <button type="button" id="btn-retry-dashboard" class="btn btn-sm btn-outline-danger fw-semibold flex-shrink-0">Thử lại</button>
+                <div class="text-truncate d-none text-muted" style="max-width: 480px;" id="realtime-last-event"></div>
             </div>
 
             <!-- Tier 1: KPI Overview (Vận hành + Tài chính + Hiệu quả vận hành) -->
@@ -140,8 +159,8 @@
                     </div>
                 </div>
 
-                <!-- Group 2: Tài chính -->
-                <div>
+                <!-- Group 2: Tài chính (Admin & Accountant only) -->
+                <div th:if="${isAdminRole || isAccountantRole}">
                     <div class="le-kpi-group-header">
                         <h2 class="le-kpi-group-title is-finance">Tài chính</h2>
                         <span class="small text-muted">Tách biệt doanh thu cước dịch vụ và tiền COD thu hộ</span>
@@ -196,19 +215,31 @@
                                 <div class="le-ops-perf-note" id="strip-avg-note">Cam kết chuẩn toàn trình &le; 48 giờ</div>
                             </div>
                         </div>
-                        <div class="col-6 col-lg-3 le-ops-perf-col">
+                        <div class="col-6 col-lg-3 le-ops-perf-col" th:if="${isAdminRole || isAccountantRole}">
                             <div class="le-ops-perf-item">
                                 <div class="le-ops-perf-label">Shop đang hoạt động</div>
                                 <div class="le-ops-perf-value le-tabular" id="strip-active-shops">--</div>
                                 <div class="le-ops-perf-note" id="strip-shops-note">Tài khoản Shop trạng thái hoạt động</div>
                             </div>
                         </div>
-                        <div class="col-6 col-lg-3 le-ops-perf-col">
+                        <div class="col-6 col-lg-3 le-ops-perf-col" th:if="${!isLocalDispatcher}">
                             <div class="le-ops-perf-item">
-                                <div class="le-ops-perf-label">Hub đang hoạt động</div>
+                                <div class="le-ops-perf-label" th:text="${isRegionalDispatcher ? 'Hub vùng &amp; Bưu cục con' : 'Hub đang hoạt động'}">Hub đang hoạt động</div>
                                 <div class="le-ops-perf-value le-tabular" id="strip-hub-count">--</div>
                                 <div class="le-ops-perf-note" id="strip-hub-note">Tổng số điểm trong mạng lưới Hub</div>
                             </div>
+                        </div>
+                    </div>
+                    <div id="ops-vrptw-strip" class="mt-3 pt-3 border-top d-flex flex-wrap align-items-center justify-content-between gap-2 small" style="border-color:var(--le-outline) !important;"
+                         th:if="${!isRegionalDispatcher}">
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="le-badge le-badge-info">Tối ưu VRPTW</span>
+                            <span id="vrptw-summary-text" class="text-muted">Đang tải hiệu quả tối ưu tuyến...</span>
+                        </div>
+                        <div class="d-flex flex-wrap align-items-center gap-3 le-tabular text-muted">
+                            <span>Số lô tối ưu: <strong id="vrptw-batch-count" style="color:var(--le-on-surface);">0</strong></span>
+                            <span>Tiết kiệm quãng đường: <strong id="vrptw-distance-saved" style="color:var(--le-on-surface);">—</strong></span>
+                            <span>Vi phạm khung giờ: <strong id="vrptw-tw-violations" style="color:var(--le-on-surface);">0</strong></span>
                         </div>
                     </div>
                 </div>
@@ -263,8 +294,8 @@
                         </div>
                     </div>
 
-                    <!-- Chart 3: Phân tích doanh thu -->
-                    <div class="col-12 col-lg-6">
+                    <!-- Chart 3: Phân tích doanh thu (Admin & Accountant only) -->
+                    <div class="col-12 col-lg-6" th:if="${isAdminRole || isAccountantRole}">
                         <div class="le-card p-4 h-100 d-flex flex-column">
                             <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
                                 <div>
@@ -279,8 +310,8 @@
                         </div>
                     </div>
 
-                    <!-- Chart 4: Hiệu suất giao hàng theo khu vực -->
-                    <div class="col-12 col-lg-6">
+                    <!-- Chart 4: Hiệu suất giao hàng theo khu vực (Admin & Accountant only) -->
+                    <div class="col-12 col-lg-6" th:if="${isAdminRole || isAccountantRole}">
                         <div class="le-card p-4 h-100 d-flex flex-column">
                             <div>
                                 <h3 class="le-section-title-md">Hiệu suất giao hàng theo khu vực</h3>
@@ -304,8 +335,8 @@
                 </div>
 
                 <div class="row g-4">
-                    <!-- Alert 1: Hub cần chú ý -->
-                    <div class="col-12 col-lg-4">
+                    <!-- Alert 1: Hub cần chú ý (Admin / Accountant / Regional Hub) -->
+                    <div class="col-12 col-lg-4" th:if="${!isLocalDispatcher}">
                         <div class="le-card p-4 h-100 d-flex flex-column">
                             <div class="d-flex align-items-center justify-content-between gap-2">
                                 <h3 class="le-section-title-md">Hub cần chú ý</h3>
@@ -365,7 +396,7 @@
                                 <a th:href="@{/ops/shipments(status='ON_HOLD_FOR_RETURN')}" class="le-ops-list-item le-ops-list-link" id="row-alert-hold">
                                     <div>
                                         <div style="font-size:12px;font-weight:600;color:var(--le-ink-label);">Đơn chờ cứu đơn / giữ hoàn</div>
-                                        <div style="font-size:11px;color:var(--le-muted);">Chưa có API phiếu khiếu nại riêng</div>
+                                        <div style="font-size:11px;color:var(--le-muted);">Theo dõi qua danh sách vận đơn sự cố</div>
                                     </div>
                                     <strong class="le-tabular" style="font-size:17px;font-weight:700;color:var(--le-on-surface);" id="alert-return-count">0</strong>
                                 </a>
@@ -403,14 +434,14 @@
                             <option value="HUB">Xử lý tại Hub / Trung chuyển</option>
                             <option value="DELIVERY">Giao hàng</option>
                             <option value="ISSUE">Thất bại / Hoàn hàng</option>
-                            <option value="COD">Giao dịch COD</option>
+                            <option value="COD" th:if="${isAdminRole || isAccountantRole}">Giao dịch COD</option>
                         </select>
                         <select id="filter-activity-actor" class="form-select form-select-sm" style="width:auto;min-width:150px;" aria-label="Lọc theo người thực hiện">
                             <option value="">Tất cả vai trò</option>
                             <option value="Shop">Shop</option>
                             <option value="Shipper">Shipper</option>
                             <option value="Hub">Nhân viên Hub</option>
-                            <option value="Kế toán">Kế toán</option>
+                            <option value="Kế toán" th:if="${isAdminRole || isAccountantRole}">Kế toán</option>
                         </select>
                         <a th:href="@{/ops/shipments}" class="le-btn le-btn-tertiary" style="min-height:31px;padding:4px 12px;font-size:12px;">
                             <span>Xem tất cả vận đơn</span>
@@ -442,6 +473,8 @@
 </th:block>
 
 <th:block th:fragment="extraScripts">
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7/bundles/stomp.umd.min.js"></script>
     <script th:src="@{/js/ops/ops-common.js}"></script>
     <script th:src="@{/js/ops/dashboard.js}"></script>
 </th:block>

@@ -6,12 +6,22 @@
     ]);
     const EDIT_CANCEL_STATUSES = new Set(['CREATED', 'PICKUP_ASSIGNED']);
     const SHOP_RETURNABLE_STATUSES = new Set(['ON_HOLD_FOR_RETURN', 'AT_DEST_HUB', 'DELIVERY_FAILED']);
+    const RESCHEDULE_STATUSES = new Set(['AT_ORIGIN_HUB', 'IN_LINEHAUL', 'AT_DEST_HUB']);
 
+    let activeScope = 'outgoing';
     let activeTab = 'all';
     let currentPage = 0;
     const PAGE_SIZE = 20;
     let currentDetail = null;
     let provincesCache = null;
+
+    function formatShiftMinute(min) {
+        if (min == null || isNaN(min)) return '—';
+        const total = 8 * 60 + Number(min);
+        const h = Math.floor(total / 60) % 24;
+        const m = total % 60;
+        return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+    }
 
     function buildFilterParams() {
         const trackingCode = (document.getElementById('filter-tracking-code').value || '').trim();
@@ -34,7 +44,8 @@
     }
 
     async function fetchPage(query) {
-        const res = await global.apiFetch('/api/shop/shipments?' + query);
+        const base = activeScope === 'incoming' ? '/api/shop/shipments/incoming?' : '/api/shop/shipments?';
+        const res = await global.apiFetch(base + query);
         if (!res.ok) throw new Error('HTTP ' + res.status);
         return res.json();
     }
@@ -79,29 +90,69 @@
     }
 
     function getProgressText(s) {
-        if (s.currentStatus === 'ON_HOLD_FOR_RETURN') {
-            return '<span class="fw-semibold" style="color:var(--le-primary-hover);">Cứu ' + (s.rescueCount || 0) + '/1</span>';
+        switch (s.currentStatus) {
+            case 'CANCELLED':
+                return '<span style="color:var(--le-muted);">Đã hủy</span>';
+            case 'DELIVERED':
+                return '<span style="color:var(--le-on-success-container);">Hoàn tất</span>';
+            case 'RETURNED':
+                return '<span style="color:var(--le-muted);">Đã hoàn Shop</span>';
+            case 'RETURN_INITIATED':
+            case 'IN_RETURN_TRANSIT':
+                return 'Đang hoàn hàng';
+            case 'ON_HOLD_FOR_RETURN':
+                return '<span class="fw-semibold" style="color:var(--le-primary-hover);">Cứu ' + (s.rescueCount || 0) + '/1</span>';
+            case 'CREATED':
+            case 'PICKUP_ASSIGNED':
+            case 'PICKED_UP':
+                return 'Lấy ' + (s.pickupAttemptCount || 0) + '/3';
+            case 'AT_ORIGIN_HUB':
+            case 'IN_LINEHAUL':
+            case 'AT_DEST_HUB':
+                return 'Đang luân chuyển';
+            default:
+                return 'Giao ' + (s.attemptCount || 0) + '/3';
         }
-        if (s.currentStatus === 'CREATED' || s.currentStatus === 'PICKUP_ASSIGNED' || s.currentStatus === 'PICKED_UP') {
-            return 'Lấy ' + (s.pickupAttemptCount || 0) + '/3';
+    }
+
+    function syncScopeHeaders() {
+        const hdr = document.getElementById('col-counterparty-header');
+        if (hdr) {
+            hdr.textContent = activeScope === 'incoming' ? 'Người gửi & Khu vực' : 'Người nhận & Khu vực';
         }
-        return 'Giao ' + (s.attemptCount || 0) + '/3';
     }
 
     function renderRows(shipments, isRescueTab) {
         const tbody = document.getElementById('shipments-tbody');
         const tableCard = document.getElementById('shipments-table-card');
         const emptyCard = document.getElementById('shipments-empty-card');
+        const emptyTitle = document.getElementById('shipments-empty-title');
         const emptyDesc = document.getElementById('shipments-empty-desc');
+        const clearBtn = document.getElementById('btn-empty-clear-filters');
 
         if (!shipments || !shipments.length) {
             tableCard.classList.add('d-none');
             emptyCard.classList.remove('d-none');
             const f = buildFilterParams();
-            if (f.trackingCode) {
-                emptyDesc.textContent = 'Không có vận đơn nào khớp với mã "' + f.trackingCode + '" theo bộ lọc hiện tại.';
+            const hasActiveFilter = Boolean(f.trackingCode || f.status || f.fromDate || f.toDate);
+            if (hasActiveFilter) {
+                if (emptyTitle) emptyTitle.textContent = 'Không tìm thấy vận đơn phù hợp';
+                emptyDesc.textContent = f.trackingCode
+                    ? ('Không có vận đơn nào khớp với mã "' + f.trackingCode + '" theo bộ lọc hiện tại.')
+                    : 'Không có vận đơn nào khớp với bộ lọc hiện tại.';
+                if (clearBtn) clearBtn.classList.remove('d-none');
+            } else if (activeTab === 'rescue') {
+                if (emptyTitle) emptyTitle.textContent = 'Hiện không có vận đơn nào cần cứu đơn';
+                emptyDesc.textContent = 'Tất cả vận đơn của bạn đang vận hành bình thường. Các đơn chờ hoàn cần quyết định trong 24 giờ sẽ xuất hiện tại đây.';
+                if (clearBtn) clearBtn.classList.add('d-none');
+            } else if (activeScope === 'incoming') {
+                if (emptyTitle) emptyTitle.textContent = 'Chưa có đơn hàng nào gửi đến bạn';
+                emptyDesc.textContent = 'Các vận đơn có số điện thoại người nhận khớp với tài khoản của bạn sẽ hiển thị tại đây.';
+                if (clearBtn) clearBtn.classList.add('d-none');
             } else {
-                emptyDesc.textContent = 'Không có vận đơn nào khớp với bộ lọc hiện tại.';
+                if (emptyTitle) emptyTitle.textContent = 'Chưa có vận đơn nào trong mục này';
+                emptyDesc.textContent = 'Bạn có thể tạo vận đơn mới hoặc chuyển sang tab trạng thái khác để theo dõi.';
+                if (clearBtn) clearBtn.classList.add('d-none');
             }
             global.shopCommon.renderLucide();
             return;
@@ -113,7 +164,8 @@
         tbody.innerHTML = shipments.map(function (s) {
             const area = global.shopCommon.formatProvinceWard(s.deliveryAddress);
             const payerText = s.feePayer === 'RECEIVER' ? 'Khách trả' : 'Shop trả';
-            const isHold = s.currentStatus === 'ON_HOLD_FOR_RETURN';
+            const isIncoming = activeScope === 'incoming';
+            const isHold = !isIncoming && s.currentStatus === 'ON_HOLD_FOR_RETURN';
             const rowCls = isRescueTab ? 'le-shop-row-rescue' : '';
             const extraStatus = s.currentStatus === 'DELIVERY_FAILED' && s.attemptCount ? '(' + s.attemptCount + '/3)' : '';
 
@@ -121,31 +173,40 @@
                 ? '<button type="button" data-open-detail="' + global.shopCommon.escapeHtml(s.trackingCode) + '" class="le-shop-btn le-shop-btn-primary" style="min-height:32px;padding:4px 10px;">Cứu đơn</button>'
                 : '<button type="button" data-open-detail="' + global.shopCommon.escapeHtml(s.trackingCode) + '" class="le-shop-btn le-shop-btn-outline" style="min-height:32px;padding:4px 10px;">Chi tiết</button>';
 
+            const counterpartyLine = isIncoming
+                ? '<p class="fw-medium mb-0" style="color:var(--le-on-surface);">Từ: ' + global.shopCommon.escapeHtml(s.senderName || '—')
+                    + ' <span class="fw-normal le-tabular" style="color:var(--le-ink-nav);"> · ' + global.shopCommon.escapeHtml(s.senderPhone || '—') + '</span></p>'
+                : '<p class="fw-medium mb-0" style="color:var(--le-on-surface);">' + global.shopCommon.escapeHtml(s.receiverName || '—')
+                    + ' <span class="fw-normal le-tabular" style="color:var(--le-ink-nav);"> · ' + global.shopCommon.escapeHtml(s.receiverPhone || '—') + '</span></p>';
+
+            const printBtnHtml = isIncoming
+                ? ''
+                : '    <button type="button" data-print-label="' + global.shopCommon.escapeHtml(s.trackingCode) + '" class="le-shop-icon-btn border" style="border-color:var(--le-outline-strong) !important;width:32px;height:32px;" aria-label="In nhãn vận đơn ' + global.shopCommon.escapeHtml(s.trackingCode) + '">'
+                    + '      <i data-lucide="printer" style="width:15px;height:15px;" aria-hidden="true"></i>'
+                    + '    </button>';
+
             return '<tr class="' + rowCls + '">'
                 + '<td class="text-nowrap">'
                 + '  <p class="fw-semibold mb-0 le-tabular" style="color:var(--le-on-surface);">' + global.shopCommon.escapeHtml(s.trackingCode) + '</p>'
-                + '  <div class="d-flex align-items-center gap-2 mt-1">'
+                + '  <div class="d-flex align-items-center gap-1 mt-1" style="font-size:11.5px;">'
                 + '    <span class="rounded px-1 py-0.5" style="background:var(--le-surface-subtle);font-size:11px;color:var(--le-ink-label);">' + global.shopCommon.escapeHtml(s.serviceTypeName || s.serviceTypeCode || '—') + '</span>'
-                + '    <span class="le-tabular" style="font-size:12px;color:var(--le-muted);">' + global.shopCommon.escapeHtml(global.shopCommon.formatShortDateTime(s.createdAt)) + '</span>'
+                + '    <span class="le-tabular" style="color:var(--le-muted);">' + global.shopCommon.escapeHtml(global.shopCommon.formatShortDateTime(s.createdAt)) + '</span>'
                 + '  </div>'
                 + '</td>'
-                + '<td>'
-                + '  <p class="fw-medium mb-0" style="color:var(--le-on-surface);">' + global.shopCommon.escapeHtml(s.receiverName || '—')
-                + '    <span class="fw-normal le-tabular" style="color:var(--le-ink-nav);"> · ' + global.shopCommon.escapeHtml(s.receiverPhone || '—') + '</span></p>'
-                + '  <p class="mb-0 mt-0.5" style="color:var(--le-ink-nav);">' + global.shopCommon.escapeHtml(area) + '</p>'
+                + '<td style="min-width:170px;max-width:250px;">'
+                +      counterpartyLine
+                + '  <p class="mb-0 mt-0.5" style="font-size:12px;color:var(--le-ink-nav);">' + global.shopCommon.escapeHtml(area) + '</p>'
                 + '</td>'
                 + '<td class="text-nowrap">' + global.shopCommon.renderStatusBadge(s.currentStatus, extraStatus) + '</td>'
                 + '<td class="text-nowrap le-tabular">'
                 + '  <p class="fw-semibold mb-0" style="color:var(--le-on-surface);">COD: ' + global.shopCommon.formatVnd(s.codAmount || 0) + '</p>'
-                + '  <p class="mb-0 mt-0.5" style="color:var(--le-ink-nav);">Cước: ' + global.shopCommon.formatVnd(s.shippingFee || 0) + ' (' + payerText + ')</p>'
+                + '  <p class="mb-0 mt-0.5" style="font-size:12px;color:var(--le-ink-nav);">Cước ' + global.shopCommon.formatVnd(s.shippingFee || 0) + ' · ' + payerText + '</p>'
                 + '</td>'
-                + '<td class="text-nowrap le-tabular" style="color:var(--le-ink-label);">' + getProgressText(s) + '</td>'
+                + '<td class="text-nowrap le-tabular" style="font-size:12.5px;color:var(--le-ink-label);">' + getProgressText(s) + '</td>'
                 + '<td class="text-end text-nowrap">'
                 + '  <div class="d-inline-flex align-items-center gap-1">'
                 +      actionBtn
-                + '    <button type="button" data-print-label="' + global.shopCommon.escapeHtml(s.trackingCode) + '" class="le-shop-icon-btn border" style="border-color:var(--le-outline-strong) !important;width:32px;height:32px;" aria-label="In nhãn vận đơn ' + global.shopCommon.escapeHtml(s.trackingCode) + '">'
-                + '      <i data-lucide="printer" style="width:15px;height:15px;" aria-hidden="true"></i>'
-                + '    </button>'
+                +      printBtnHtml
                 + '  </div>'
                 + '</td>'
                 + '</tr>';
@@ -217,8 +278,9 @@
 
         const rescueBanner = document.getElementById('rescue-rule-banner');
         if (rescueBanner) {
-            rescueBanner.classList.toggle('d-none', activeTab !== 'rescue');
-            rescueBanner.classList.toggle('d-flex', activeTab === 'rescue');
+            const showRescue = activeScope === 'outgoing' && activeTab === 'rescue';
+            rescueBanner.classList.toggle('d-none', !showRescue);
+            rescueBanner.classList.toggle('d-flex', showRescue);
         }
 
         const filters = buildFilterParams();
@@ -329,16 +391,33 @@
     function buildDrawerHtml(detail) {
         const s = detail.shipment;
         const events = (detail.events || []).slice().reverse();
-        const canEditCancel = EDIT_CANCEL_STATUSES.has(s.currentStatus);
-        const canAdjustCod = COD_ADJUSTABLE_STATUSES.has(s.currentStatus);
-        const canRedeliver = (s.currentStatus === 'DELIVERY_FAILED'
+        const isIncoming = activeScope === 'incoming';
+        const canEditCancel = !isIncoming && EDIT_CANCEL_STATUSES.has(s.currentStatus);
+        const canAdjustCod = !isIncoming && COD_ADJUSTABLE_STATUSES.has(s.currentStatus);
+        const canRedeliver = !isIncoming && (s.currentStatus === 'DELIVERY_FAILED'
             || (s.currentStatus === 'AT_DEST_HUB' && (s.attemptCount || 0) > 0))
             && (s.attemptCount || 0) < 3;
-        const isRescue = s.currentStatus === 'ON_HOLD_FOR_RETURN';
+        const isRescue = !isIncoming && s.currentStatus === 'ON_HOLD_FOR_RETURN';
+        const canReschedule = isIncoming && RESCHEDULE_STATUSES.has(s.currentStatus);
+        const isOutForDelivery = s.currentStatus === 'OUT_FOR_DELIVERY';
         const isDelivered = s.currentStatus === 'DELIVERED';
         const reweigh = parseReweighEvent(detail.events || []);
 
         const parts = [];
+
+        if (isIncoming) {
+            parts.push(
+                '<div class="px-4 py-2 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2" style="background:var(--le-surface-alt);border-color:var(--le-outline) !important;">'
+                + '<span class="le-shop-badge le-badge-neutral">Đơn gửi đến tôi · Chế độ người nhận (chỉ xem)</span>'
+                + (s.deliveryTimeWindowStart != null && s.deliveryTimeWindowEnd != null
+                    ? '<span class="le-tabular" style="font-size:12px;color:var(--le-ink-nav);">Khung giờ hẹn: '
+                        + formatShiftMinute(s.deliveryTimeWindowStart) + '–' + formatShiftMinute(s.deliveryTimeWindowEnd)
+                        + (s.scheduledDeliveryDate ? ' (' + global.shopCommon.escapeHtml(s.scheduledDeliveryDate) + ')' : '')
+                        + '</span>'
+                    : '')
+                + '</div>'
+            );
+        }
 
         // Contextual Action Bar
         if (canEditCancel || canAdjustCod || isDelivered) {
@@ -433,8 +512,71 @@
             );
         }
 
+        // C3 Reschedule Panel for Incoming Recipient (B9 + C3)
+        if (canReschedule) {
+            const savedWin = (s.deliveryTimeWindowStart != null && s.deliveryTimeWindowEnd != null)
+                ? (s.deliveryTimeWindowStart + '-' + s.deliveryTimeWindowEnd)
+                : '';
+            const presetWindows = [
+                ['0-240', 'Sáng (08:00 – 12:00)'],
+                ['240-480', 'Chiều (12:00 – 16:00)'],
+                ['360-600', 'Cuối chiều (14:00 – 18:00)'],
+                ['0-600', 'Cả ngày (08:00 – 18:00)']
+            ];
+            let hasMatchedPreset = false;
+            const winOptions = presetWindows.map(function (pair) {
+                const isSel = pair[0] === savedWin;
+                if (isSel) hasMatchedPreset = true;
+                return '<option value="' + pair[0] + '"' + (isSel ? ' selected' : '') + '>' + pair[1] + '</option>';
+            });
+            if (savedWin && !hasMatchedPreset) {
+                const fmtMin = function (m) {
+                    const tot = 8 * 60 + Number(m);
+                    return String(Math.floor(tot / 60) % 24).padStart(2, '0') + ':' + String(tot % 60).padStart(2, '0');
+                };
+                winOptions.unshift('<option value="' + global.shopCommon.escapeHtml(savedWin) + '" selected>Đã chọn (' + fmtMin(s.deliveryTimeWindowStart) + ' – ' + fmtMin(s.deliveryTimeWindowEnd) + ')</option>');
+            }
+            const curSchedText = savedWin
+                ? ('Lịch hiện tại: ' + (s.scheduledDeliveryDate ? (s.scheduledDeliveryDate + ' · ') : '') +
+                    (presetWindows.find(function (p) { return p[0] === savedWin; })?.[1] || savedWin))
+                : '';
+
+            parts.push(
+                '<section class="p-4 border-bottom" style="background:var(--le-surface-alt);border-color:var(--le-outline) !important;">'
+                + '<form id="drawer-reschedule-form" class="rounded-3 border bg-white p-3 d-flex flex-column gap-3" style="border-color:var(--le-outline) !important;">'
+                + '  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">'
+                + '    <div class="d-flex align-items-center gap-2">'
+                + '      <i data-lucide="calendar-clock" style="width:16px;height:16px;color:var(--le-primary);" aria-hidden="true"></i>'
+                + '      <h3 class="fw-bold mb-0" style="font-size:14px;color:var(--le-on-surface);">Đổi khung giờ giao hàng</h3>'
+                + '    </div>'
+                + '    <span class="le-shop-badge le-badge-info">Người nhận chủ động</span>'
+                + '  </div>'
+                + (curSchedText ? '<div class="small fw-medium le-tabular" style="color:var(--le-on-success-container);">' + global.shopCommon.escapeHtml(curSchedText) + '</div>' : '')
+                + '  <div class="row g-2">'
+                + '    <div class="col-12 col-sm-6">'
+                + '      <label for="reschedule-window" class="le-shop-label">Khung giờ mong muốn</label>'
+                + '      <select id="reschedule-window" class="le-shop-select">' + winOptions.join('') + '</select>'
+                + '    </div>'
+                + '    <div class="col-12 col-sm-6">'
+                + '      <label for="reschedule-date" class="le-shop-label">Ngày hẹn giao (tuỳ chọn)</label>'
+                + '      <input id="reschedule-date" type="date" class="le-shop-input le-tabular" value="' + global.shopCommon.escapeHtml(s.scheduledDeliveryDate || '') + '">'
+                + '    </div>'
+                + '    <div class="col-12">'
+                + '      <label for="reschedule-note" class="le-shop-label">Ghi chú cho Shipper (tuỳ chọn)</label>'
+                + '      <input id="reschedule-note" type="text" class="le-shop-input" placeholder="VD: Gọi trước 15 phút khi đến sảnh">'
+                + '    </div>'
+                + '  </div>'
+                + '  <div class="d-flex justify-content-end">'
+                + '    <button type="submit" id="btn-reschedule-submit" class="le-shop-btn le-shop-btn-primary">Cập nhật lịch hẹn giao</button>'
+                + '  </div>'
+                + '</form>'
+                + '</section>'
+            );
+        }
+
         // H4 Rescue Panel (05D)
         if (isRescue) {
+            const alreadyRescued = (s.rescueCount || 0) >= 1;
             parts.push(
                 '<div class="p-4 border-bottom" style="border-color:var(--le-outline) !important;">'
                 + '<div class="rounded-3 border p-4 d-flex flex-column gap-3" style="background:var(--le-rose-soft);border-color:var(--le-rose-line) !important;">'
@@ -447,20 +589,28 @@
                 + '  </div>'
                 + '  <div class="d-flex flex-column gap-2" role="radiogroup" aria-label="Chọn phương án cứu đơn">'
                 + '    <label class="rounded-3 border bg-white p-3 d-flex align-items-start gap-2" style="border-color:var(--le-outline) !important;cursor:pointer;">'
-                + '      <input type="radio" name="rescue_option" value="retry" class="form-check-input mt-1">'
-                + '      <div><p class="fw-semibold mb-0" style="font-size:13px;">Giao lại lần cuối (giữ nguyên thông tin) <span class="le-shop-badge le-badge-warning ms-1">Chờ Backend API (H4)</span></p>'
-                + '      <p class="mb-0 mt-1" style="font-size:12px;color:var(--le-ink-nav);">Chuyển đơn từ ON_HOLD_FOR_RETURN về bưu cục đích giao lại 1 lần cuối.</p></div>'
+                + '      <input type="radio" name="rescue_option" value="retry" class="form-check-input mt-1"' + (alreadyRescued ? ' disabled' : '') + '>'
+                + '      <div><p class="fw-semibold mb-0" style="font-size:13px;">Giao lại lần cuối (giữ nguyên thông tin)</p>'
+                + '      <p class="mb-0 mt-1" style="font-size:12px;color:var(--le-ink-nav);">Chuyển đơn chờ hoàn về bưu cục đích để giao lại 1 lần cuối.</p></div>'
                 + '    </label>'
                 + '    <label class="rounded-3 border bg-white p-3 d-flex align-items-start gap-2" style="border-color:var(--le-outline) !important;cursor:pointer;">'
-                + '      <input type="radio" name="rescue_option" value="modify" class="form-check-input mt-1">'
-                + '      <div><p class="fw-semibold mb-0" style="font-size:13px;">Đổi địa chỉ giao hoặc Giảm COD &amp; Giao lại <span class="le-shop-badge le-badge-warning ms-1">Chờ Backend API (H4)</span></p>'
-                + '      <p class="mb-0 mt-1" style="font-size:12px;color:var(--le-ink-nav);">Tính năng cứu đơn kèm điều chỉnh sẽ kích hoạt ở Phase 6A (H4).</p></div>'
+                + '      <input type="radio" name="rescue_option" value="modify" class="form-check-input mt-1"' + (alreadyRescued ? ' disabled' : '') + '>'
+                + '      <div class="flex-grow-1"><p class="fw-semibold mb-0" style="font-size:13px;">Giảm tiền thu hộ COD &amp; Giao lại lần cuối</p>'
+                + '      <p class="mb-0 mt-1" style="font-size:12px;color:var(--le-ink-nav);">Điều chỉnh mức COD mới rồi chuyển đơn về bưu cục đích giao lại.</p>'
+                + '      <div id="rescue-modify-fields" class="mt-2 d-none">'
+                + '        <label for="rescue-new-cod" class="le-shop-label">COD mới (VND)</label>'
+                + '        <input id="rescue-new-cod" type="number" min="0" step="1000" class="le-shop-input le-tabular" value="' + Math.round(Number(s.codAmount || 0)) + '">'
+                + '      </div></div>'
                 + '    </label>'
                 + '    <label class="rounded-3 border bg-white p-3 d-flex align-items-start gap-2" style="border-color:var(--le-on-surface) !important;cursor:pointer;">'
                 + '      <input type="radio" name="rescue_option" value="return" checked class="form-check-input mt-1">'
                 + '      <div><p class="fw-semibold mb-0" style="font-size:13px;">Xác nhận hoàn hàng về Shop ngay</p>'
-                + '      <p class="mb-0 mt-1 le-tabular" style="font-size:12px;color:var(--le-ink-nav);">Phí hoàn dự kiến: ' + global.shopCommon.formatVnd(s.returnFee || 0) + ' (API B10 hoạt động)</p></div>'
+                + '      <p class="mb-0 mt-1 le-tabular" style="font-size:12px;color:var(--le-ink-nav);">Phí hoàn dự kiến: ' + global.shopCommon.formatVnd(s.returnFee || 0) + '</p></div>'
                 + '    </label>'
+                + '  </div>'
+                + '  <div>'
+                + '    <label for="rescue-reason" class="le-shop-label">Ghi chú cứu đơn (tuỳ chọn)</label>'
+                + '    <input id="rescue-reason" type="text" class="le-shop-input" placeholder="VD: Khách đồng ý nhận khi giảm COD">'
                 + '  </div>'
                 + '  <button type="button" id="btn-rescue-submit" class="le-shop-btn le-shop-btn-primary w-100">Xác nhận hoàn hàng về Shop</button>'
                 + '</div>'
@@ -509,8 +659,38 @@
             );
         }
 
-        // e-POD Section (05E - Case 2 honest empty notice since ShipmentDetailResponse doesn't expose podImageUrl/podReceiverSignature)
+        // Live Shipper GPS Section (when OUT_FOR_DELIVERY)
+        if (isOutForDelivery) {
+            parts.push(
+                '<section id="drawer-live-gps" class="p-4 border-bottom" style="border-color:var(--le-outline) !important;">'
+                + '<div class="d-flex align-items-center justify-content-between mb-2">'
+                + '  <div class="d-flex align-items-center gap-2">'
+                + '    <i data-lucide="navigation" style="width:16px;height:16px;color:var(--le-primary);" aria-hidden="true"></i>'
+                + '    <h3 class="fw-bold mb-0" style="font-size:15px;color:var(--le-on-surface);">Vị trí Shipper đang giao</h3>'
+                + '  </div>'
+                + '  <button type="button" id="btn-refresh-live-gps" class="le-shop-btn le-shop-btn-outline" style="min-height:28px;padding:3px 10px;font-size:12px;">Cập nhật GPS</button>'
+                + '</div>'
+                + '<div id="live-gps-content" class="rounded-3 border p-3" style="background:var(--le-surface-alt);border-color:var(--le-outline) !important;font-size:13px;color:var(--le-ink-nav);">'
+                + '  Đang kiểm tra tín hiệu GPS của Shipper...'
+                + '</div>'
+                + '</section>'
+            );
+        }
+
+        // e-POD Section
         if (isDelivered) {
+            const podUrl = detail.podImageUrl;
+            const podImageBox = podUrl
+                ? '<a href="' + global.shopCommon.escapeHtml(podUrl) + '" target="_blank" rel="noopener" class="d-block rounded-3 border overflow-hidden bg-white text-decoration-none" style="border-color:var(--le-outline) !important;">'
+                    + '<img src="' + global.shopCommon.escapeHtml(podUrl) + '" alt="Ảnh chứng từ giao hàng e-POD" style="width:100%;max-height:200px;object-fit:cover;display:block;" onerror="this.style.display=\'none\';this.nextElementSibling.classList.remove(\'d-none\');">'
+                    + '<div class="d-none p-3 text-center" style="font-size:12px;color:var(--le-muted);">Không thể tải ảnh chứng từ e-POD từ máy chủ.</div>'
+                    + '<div class="px-3 py-2 border-top d-flex align-items-center justify-content-between" style="border-color:var(--le-outline) !important;font-size:12px;color:var(--le-ink-label);"><span>Nhấn để xem ảnh gốc</span><i data-lucide="external-link" style="width:13px;height:13px;" aria-hidden="true"></i></div>'
+                    + '</a>'
+                : '<div class="rounded-3 border p-4 text-center" style="background:var(--le-surface-alt);border-color:var(--le-outline) !important;min-height:130px;display:flex;flex-direction:column;justify-content:center;align-items:center;">'
+                    + '  <i data-lucide="camera" style="width:20px;height:20px;color:var(--le-muted);" aria-hidden="true"></i>'
+                    + '  <p class="mb-0 mt-2" style="font-size:12px;color:var(--le-muted);">Chưa có ảnh chứng từ e-POD cho vận đơn này.</p>'
+                    + '</div>';
+
             parts.push(
                 '<section class="p-4 border-bottom" style="border-color:var(--le-outline) !important;">'
                 + '<div class="d-flex align-items-center justify-content-between mb-3">'
@@ -520,16 +700,14 @@
                 + '<div class="row g-3 mb-3">'
                 + '  <div class="col-12 col-sm-6">'
                 + '    <p class="fw-semibold mb-2" style="font-size:12px;color:var(--le-ink-label);">Ảnh xác nhận giao hàng</p>'
-                + '    <div class="rounded-3 border p-4 text-center" style="background:var(--le-surface-alt);border-color:var(--le-outline) !important;min-height:130px;display:flex;flex-direction:column;justify-content:center;align-items:center;">'
-                + '      <i data-lucide="camera" style="width:20px;height:20px;color:var(--le-muted);" aria-hidden="true"></i>'
-                + '      <p class="mb-0 mt-2" style="font-size:12px;color:var(--le-muted);">API chi tiết đơn chưa trả về đường dẫn ảnh e-POD.</p>'
-                + '    </div>'
+                +      podImageBox
                 + '  </div>'
                 + '  <div class="col-12 col-sm-6">'
-                + '    <p class="fw-semibold mb-2" style="font-size:12px;color:var(--le-ink-label);">Chữ ký người nhận</p>'
+                + '    <p class="fw-semibold mb-2" style="font-size:12px;color:var(--le-ink-label);">Xác nhận người nhận</p>'
                 + '    <div class="rounded-3 border p-4 text-center" style="background:var(--le-surface);border-color:var(--le-outline) !important;min-height:130px;display:flex;flex-direction:column;justify-content:center;align-items:center;">'
-                + '      <p class="mb-0" style="font-size:12px;color:var(--le-muted);">API chi tiết đơn chưa trả về chữ ký e-POD.</p>'
-                + '      <p class="mb-0 mt-2 fw-semibold" style="font-size:12px;color:var(--le-on-surface);">Người nhận: ' + global.shopCommon.escapeHtml(s.receiverName || '—') + '</p>'
+                + '      <i data-lucide="check-circle-2" style="width:22px;height:22px;color:var(--le-success);" aria-hidden="true"></i>'
+                + '      <p class="mb-0 mt-2 fw-semibold" style="font-size:13px;color:var(--le-on-surface);">Người nhận: ' + global.shopCommon.escapeHtml(s.receiverName || '—') + '</p>'
+                + '      <p class="mb-0 mt-1" style="font-size:12px;color:var(--le-muted);">' + (podUrl ? 'Đã lưu trữ ảnh e-POD hợp lệ.' : 'Chữ ký e-POD không bắt buộc.') + '</p>'
                 + '    </div>'
                 + '  </div>'
                 + '</div>'
@@ -780,37 +958,61 @@
             });
         }
 
-        // Rescue radios & confirm return
+        // Rescue radios & H4 rescue endpoint
         const btnRescue = document.getElementById('btn-rescue-submit');
         if (btnRescue) {
+            const modifyFields = document.getElementById('rescue-modify-fields');
             const radios = document.querySelectorAll('input[name="rescue_option"]');
             radios.forEach(function (r) {
                 r.addEventListener('change', function () {
                     const val = r.value;
+                    if (modifyFields) {
+                        modifyFields.classList.toggle('d-none', val !== 'modify');
+                    }
                     if (val === 'return') {
-                        btnRescue.disabled = false;
                         btnRescue.textContent = 'Xác nhận hoàn hàng về Shop';
+                    } else if (val === 'modify') {
+                        btnRescue.textContent = 'Cập nhật COD & Giao lại lần cuối';
                     } else {
-                        btnRescue.disabled = true;
-                        btnRescue.textContent = 'Đang chờ Backend API (H4 - Phase 6A)';
+                        btnRescue.textContent = 'Yêu cầu giao lại lần cuối';
                     }
                 });
             });
             btnRescue.addEventListener('click', async function () {
                 const checked = document.querySelector('input[name="rescue_option"]:checked');
-                if (!checked || checked.value !== 'return') return;
+                const val = checked ? checked.value : 'return';
+                const reasonInput = document.getElementById('rescue-reason');
+                const reason = reasonInput ? reasonInput.value.trim() : '';
+                const payload = {
+                    actionType: val === 'return' ? 'CONFIRM_RETURN' : 'REDELIVER_FINAL',
+                    newDeliveryAddressId: null,
+                    newCodAmount: null,
+                    reason: reason || (val === 'return' ? 'Shop confirmed return from rescue queue' : 'Shop requested final redelivery')
+                };
+                if (val === 'modify') {
+                    const codInput = document.getElementById('rescue-new-cod');
+                    const parsedCod = codInput ? Number(codInput.value) : NaN;
+                    if (!Number.isFinite(parsedCod) || parsedCod < 0) {
+                        global.shopCommon.showToast('Số tiền COD mới không hợp lệ', 'error');
+                        return;
+                    }
+                    payload.newCodAmount = parsedCod;
+                }
+
                 btnRescue.disabled = true;
                 try {
-                    const res = await global.shopCommon.apiMutation('/api/shop/shipments/' + s.id + '/requests', {
+                    const res = await global.shopCommon.apiMutation('/api/shop/shipments/' + s.id + '/rescue', {
                         method: 'POST',
-                        body: { actionType: 'RETURN', reason: 'Shop confirmed return from rescue queue' }
+                        body: payload
                     });
                     if (!res.ok) {
                         const err = await global.shopCommon.parseApiError(res);
                         global.shopCommon.showToast(err.message, 'error');
                         return;
                     }
-                    global.shopCommon.showToast('Đã xác nhận hoàn hàng về Shop.');
+                    global.shopCommon.showToast(
+                        val === 'return' ? 'Đã xác nhận hoàn hàng về Shop' : 'Đã gửi lệnh cứu đơn giao lại lần cuối'
+                    );
                     await openDetailDrawer(s.trackingCode);
                     await loadShipments();
                     await refreshTabCounts();
@@ -819,6 +1021,77 @@
                     btnRescue.disabled = false;
                 }
             });
+        }
+
+        // C3 Reschedule form (incoming recipient)
+        const rescheduleForm = document.getElementById('drawer-reschedule-form');
+        if (rescheduleForm) {
+            rescheduleForm.addEventListener('submit', async function (e) {
+                e.preventDefault();
+                const winVal = (document.getElementById('reschedule-window')?.value || '0-240').split('-');
+                const startMin = Number(winVal[0]);
+                const endMin = Number(winVal[1]);
+                const dateVal = document.getElementById('reschedule-date')?.value || null;
+                const noteVal = document.getElementById('reschedule-note')?.value?.trim() || null;
+                const submitBtn = document.getElementById('btn-reschedule-submit');
+                if (submitBtn) submitBtn.disabled = true;
+                try {
+                    const res = await global.shopCommon.apiMutation('/api/shop/shipments/' + s.id + '/reschedule', {
+                        method: 'POST',
+                        body: {
+                            deliveryTimeWindowStart: startMin,
+                            deliveryTimeWindowEnd: endMin,
+                            scheduledDeliveryDate: dateVal || null,
+                            note: noteVal
+                        }
+                    });
+                    if (!res.ok) {
+                        const err = await global.shopCommon.parseApiError(res);
+                        global.shopCommon.showToast(err.message, 'error');
+                        return;
+                    }
+                    global.shopCommon.showToast('Đã cập nhật khung giờ nhận hàng');
+                    await openDetailDrawer(s.trackingCode);
+                } finally {
+                    if (submitBtn) submitBtn.disabled = false;
+                }
+            });
+        }
+
+        // Live GPS loader (OUT_FOR_DELIVERY)
+        async function loadLiveGps() {
+            const box = document.getElementById('live-gps-content');
+            if (!box) return;
+            box.textContent = 'Đang tải toạ độ Shipper...';
+            try {
+                const res = await global.apiFetch('/api/tracking/' + encodeURIComponent(s.trackingCode) + '/gps');
+                if (!res.ok) {
+                    box.textContent = 'Không thể lấy tín hiệu GPS lúc này.';
+                    return;
+                }
+                const gps = await res.json();
+                if (!gps || !gps.active || gps.lat == null || gps.lng == null) {
+                    box.textContent = 'Tuyến giao hiện chưa kích hoạt phát toạ độ GPS trực tuyến.';
+                    return;
+                }
+                box.innerHTML =
+                    '<div class="d-flex flex-wrap justify-content-between gap-2 le-tabular">'
+                    + '  <span><strong style="color:var(--le-on-surface);">Toạ độ Shipper:</strong> '
+                    +      Number(gps.lat).toFixed(5) + ', ' + Number(gps.lng).toFixed(5) + '</span>'
+                    + '  <span>Cập nhật: ' + global.shopCommon.escapeHtml(global.shopCommon.formatDateTime(gps.updatedAt)) + '</span>'
+                    + '</div>'
+                    + (gps.destinationLat != null && gps.destinationLng != null
+                        ? '<div class="mt-1 le-tabular" style="font-size:12px;">Điểm giao dự kiến: '
+                            + Number(gps.destinationLat).toFixed(5) + ', ' + Number(gps.destinationLng).toFixed(5) + '</div>'
+                        : '');
+            } catch (_) {
+                box.textContent = 'Lỗi kết nối khi đọc vị trí GPS.';
+            }
+        }
+        const refreshGpsBtn = document.getElementById('btn-refresh-live-gps');
+        if (refreshGpsBtn) {
+            refreshGpsBtn.addEventListener('click', loadLiveGps);
+            loadLiveGps();
         }
     }
 
@@ -829,6 +1102,10 @@
         const badgeEl = document.getElementById('drawer-status-badge');
         if (!drawer || !body) return;
 
+        const printBtn = document.getElementById('drawer-print-a6');
+        if (printBtn) {
+            printBtn.classList.toggle('d-none', activeScope === 'incoming');
+        }
         drawer.hidden = false;
         titleEl.textContent = trackingCode;
         badgeEl.innerHTML = '';
@@ -870,6 +1147,36 @@
         if (initialTab) activeTab = initialTab;
         if (initialStatus) document.getElementById('filter-status').value = initialStatus;
         if (initialCode) document.getElementById('filter-tracking-code').value = initialCode;
+
+        document.querySelectorAll('[data-scope]').forEach(function (scopeBtn) {
+            scopeBtn.addEventListener('click', function () {
+                const nextScope = scopeBtn.getAttribute('data-scope') || 'outgoing';
+                if (nextScope === activeScope) return;
+                activeScope = nextScope;
+                activeTab = 'all';
+                currentPage = 0;
+                document.getElementById('filter-status').value = '';
+                document.querySelectorAll('[data-scope]').forEach(function (b) {
+                    const active = b === scopeBtn;
+                    b.classList.toggle('le-shop-btn-primary', active);
+                    b.classList.toggle('le-shop-btn-outline', !active);
+                    b.classList.toggle('border-0', !active);
+                    b.setAttribute('aria-selected', active ? 'true' : 'false');
+                });
+                const rescueTabBtn = document.querySelector('[data-tab="rescue"]');
+                if (rescueTabBtn) {
+                    rescueTabBtn.classList.toggle('d-none', activeScope === 'incoming');
+                }
+                document.querySelectorAll('[data-tab]').forEach(function (b) {
+                    const isAll = b.getAttribute('data-tab') === 'all';
+                    b.classList.toggle('is-active', isAll);
+                    b.setAttribute('aria-selected', isAll ? 'true' : 'false');
+                });
+                refreshTabCounts();
+                syncScopeHeaders();
+                loadShipments();
+            });
+        });
 
         document.querySelectorAll('[data-tab]').forEach(function (tabBtn) {
             const tabKey = tabBtn.getAttribute('data-tab');
@@ -931,6 +1238,7 @@
         });
 
         refreshTabCounts();
+        syncScopeHeaders();
         loadShipments();
 
         if (initialOpen) {

@@ -9,7 +9,6 @@
 
 <th:block th:fragment="extraCss">
     <link rel="stylesheet" th:href="@{/css/ops/ops.css}">
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 </th:block>
 
 <th:block th:fragment="content">
@@ -18,12 +17,25 @@
 
         <main id="main-content" class="le-ops-main"
               th:attr="data-can-manage=${currentRoles != null && (currentRoles.contains('ADMIN') || currentRoles.contains('DISPATCHER')) ? 'true' : 'false'},
-                       data-is-admin=${currentRoles != null && currentRoles.contains('ADMIN') ? 'true' : 'false'}">
+                       data-is-admin=${currentRoles != null && currentRoles.contains('ADMIN') ? 'true' : 'false'},
+                       data-is-hub-scoped=${isHubScopedDispatcher != null && isHubScopedDispatcher ? 'true' : 'false'},
+                       data-has-hub=${hasStaffHub != null && hasStaffHub ? 'true' : 'false'},
+                       data-staff-hub-id=${staffHubId ?: ''},
+                       data-staff-hub-code=${staffHubCode ?: ''},
+                       data-staff-hub-name=${staffHubName ?: ''},
+                       data-staff-hub-label=${staffHubLabel ?: ''}">
 
             <!-- Page Header -->
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
                 <div>
-                    <h1 class="le-ops-page-title">Đội xe &amp; Hoạt động giao nhận</h1>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <h1 class="le-ops-page-title mb-0">Đội xe &amp; Hoạt động giao nhận</h1>
+                        <span class="le-badge le-badge-teal"
+                              th:if="${isHubScopedDispatcher != null && isHubScopedDispatcher && !#strings.isEmpty(staffHubLabel)}"
+                              th:text="'Phạm vi: ' + ${staffHubLabel}">
+                            Phạm vi: Bưu cục
+                        </span>
+                    </div>
                     <p class="le-ops-page-subtitle">
                         Giám sát năng lực đội ngũ Shipper, biển số phương tiện, tải trọng theo Hub và điều phối nhanh đơn chờ lấy hàng.
                     </p>
@@ -44,9 +56,6 @@
                     </a>
                 </div>
             </div>
-
-            <!-- Alert Banner -->
-            <div id="fleet-alert" class="alert d-none mb-4" role="alert"></div>
 
             <!-- 4 KPI Cards -->
             <section aria-label="Chỉ số đội xe và năng lực giao nhận" class="row g-3 mb-4">
@@ -86,11 +95,11 @@
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
                         <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Đơn chờ điều phối</span>
+                            <span class="le-kpi-label">Đơn chờ lấy hàng</span>
                             <span class="le-badge le-badge-warning">CREATED</span>
                         </div>
                         <div class="le-kpi-value le-tabular" style="color:var(--le-primary-hover);" id="fleet-kpi-unassigned">--</div>
-                        <div class="le-kpi-sub">Cần gán Shipper đến lấy hàng</div>
+                        <div class="le-kpi-sub">Cần gán Shipper đến Shop lấy hàng</div>
                     </div>
                 </div>
             </section>
@@ -103,11 +112,15 @@
                 <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-fleet-tab="panel-dispatch">
                     Hàng đợi điều phối lấy hàng (<span id="tab-dispatch-count">0</span>)
                 </button>
-                <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-fleet-tab="panel-hub-cap">
+                <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-fleet-tab="panel-hub-cap"
+                        th:if="${isHubScopedDispatcher == null || !isHubScopedDispatcher}">
                     Năng lực theo Hub (<span id="tab-hub-cap-count">0</span>)
                 </button>
                 <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-fleet-tab="panel-vrptw">
                     Tối ưu tuyến VRPTW &amp; Bản đồ
+                </button>
+                <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-fleet-tab="panel-shift-return">
+                    Đóng ca &amp; Hoàn / Cứu đơn
                 </button>
             </div>
 
@@ -221,7 +234,8 @@
             </section>
 
             <!-- ================= TAB 3: CAPACITY BY HUB ================= -->
-            <section id="panel-hub-cap" role="tabpanel" class="d-none">
+            <section id="panel-hub-cap" role="tabpanel" class="d-none"
+                     th:if="${isHubScopedDispatcher == null || !isHubScopedDispatcher}">
                 <div id="hub-capacity-grid" class="row g-3">
                     <div class="col-12 col-md-6">
                         <div class="le-card p-4">
@@ -231,84 +245,229 @@
                 </div>
             </section>
 
-            <!-- ================= TAB 4: VRPTW ROUTE OPTIMIZATION & LEAFLET MAP ================= -->
+            <!-- ================= TAB 4: VRPTW ROUTE OPTIMIZATION & MAP ================= -->
             <section id="panel-vrptw" role="tabpanel" class="d-none">
+                <!-- Controls & Input Preview -->
                 <div class="le-card p-3 p-lg-4 mb-3">
-                    <div class="row g-2 align-items-end">
-                        <div class="col-12 col-md-4">
-                            <label for="vrptw-hub-filter" class="form-label small fw-semibold mb-1">Hub đích *</label>
-                            <select id="vrptw-hub-filter" class="form-select" style="font-size:13px;">
-                                <option value="">-- Chọn Hub đích --</option>
+                    <div class="row g-3 align-items-end">
+                        <div class="col-12 col-md-6 col-xl-4">
+                            <label for="vrptw-hub-filter" class="form-label small fw-semibold mb-1">
+                                Bưu cục phát hàng (Kho xuất phát) *
+                            </label>
+                            <select id="vrptw-hub-filter" class="form-select" style="font-size:13px;"
+                                    th:disabled="${isHubScopedDispatcher != null && isHubScopedDispatcher}">
+                                <option value="">-- Chọn bưu cục phát hàng --</option>
                             </select>
+                            <div class="form-text" th:if="${isHubScopedDispatcher != null && isHubScopedDispatcher}">
+                                Tự động khóa theo bưu cục trực thuộc của bạn.
+                            </div>
                         </div>
-                        <div class="col-6 col-md-2">
+                        <div class="col-6 col-md-3 col-xl-2">
                             <label for="vrptw-route-date" class="form-label small fw-semibold mb-1">Ngày giao</label>
                             <input type="date" id="vrptw-route-date" class="form-control" style="font-size:13px;">
                         </div>
-                        <div class="col-6 col-md-2">
+                        <div class="col-6 col-md-3 col-xl-2">
                             <label for="vrptw-shift-start" class="form-label small fw-semibold mb-1">Giờ xuất phát</label>
                             <input type="time" id="vrptw-shift-start" class="form-control" value="08:00" style="font-size:13px;">
                         </div>
-                        <div class="col-12 col-md-4 d-flex gap-2 justify-content-md-end">
-                            <button type="button" id="btn-vrptw-clusters" class="le-btn le-btn-tertiary">Gom cụm Phường/Xã</button>
-                            <button type="button" id="btn-vrptw-optimize" class="le-btn le-btn-primary">Chạy tối ưu VRPTW</button>
+                        <div class="col-12 col-xl-4 d-flex flex-wrap gap-2 justify-content-xl-end">
+                            <button type="button" id="btn-vrptw-clusters" class="le-btn le-btn-tertiary" style="min-height:38px;padding:7px 12px;">Gom cụm Phường/Xã</button>
+                            <button type="button" id="btn-vrptw-optimize" class="le-btn le-btn-primary" style="min-height:38px;padding:7px 14px;">
+                                <i data-lucide="route" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                <span>Chạy tối ưu VRPTW</span>
+                            </button>
+                            <button type="button" id="btn-open-manual-dispatch" class="le-btn le-btn-secondary" style="min-height:38px;padding:7px 12px;">Giao thủ công</button>
                         </div>
+                    </div>
+
+                    <!-- Input Preview Strip -->
+                    <div id="vrptw-preview-strip" class="mt-3 pt-3 border-top d-flex flex-wrap align-items-center justify-content-between gap-2 small">
+                        <div class="d-flex flex-wrap align-items-center gap-3 le-tabular">
+                            <span>Đơn sẵn sàng giao phát (AT_DEST_HUB): <strong id="vrptw-in-orders">—</strong></span>
+                            <span>Phương tiện sẵn sàng: <strong id="vrptw-in-vehicles">—</strong></span>
+                            <span>Tổng tải trọng đội xe: <strong id="vrptw-in-capacity">—</strong></span>
+                            <span id="vrptw-in-missing-coord-wrap" class="d-none">
+                                <span class="le-badge le-badge-warning" id="vrptw-in-missing-coord">0 thiếu tọa độ</span>
+                            </span>
+                        </div>
+                        <button type="button" id="btn-toggle-shipper-picker" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold d-none" style="color:var(--le-primary);">
+                            Chọn phương tiện tham gia
+                        </button>
+                    </div>
+                    <div id="vrptw-shipper-picker" class="mt-2 p-2 rounded border bg-light d-none">
+                        <div class="small fw-semibold mb-1">Chọn Shipper phân tuyến (mặc định chọn tất cả)</div>
+                        <div id="vrptw-shipper-checkboxes" class="d-flex flex-wrap gap-2"></div>
                     </div>
                 </div>
 
-                <!-- 6 Benchmark Metrics -->
+                <!-- 7-State Optimization Status Banner -->
+                <div id="vrptw-status-banner" class="le-card p-3 mb-3 d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2" role="status" aria-live="polite">
+                    <div class="d-flex align-items-center gap-2 min-w-0">
+                        <span id="vrptw-status-spinner" class="spinner-border spinner-border-sm text-danger d-none" aria-hidden="true"></span>
+                        <span id="vrptw-status-badge" class="le-badge le-badge-neutral">Chưa tối ưu</span>
+                        <span id="vrptw-status-text" class="small fw-semibold" style="color:var(--le-on-surface);">
+                            Chọn Bưu cục phát hàng và nhấn "Chạy tối ưu VRPTW" để hệ thống phân tuyến các đơn đã về kho (AT_DEST_HUB) theo khung giờ và tải trọng.
+                        </span>
+                    </div>
+                    <span id="vrptw-status-meta" class="small text-muted le-tabular flex-shrink-0"></span>
+                </div>
+
+                <!-- 8 VRPTW Summary Metrics -->
                 <div class="row g-3 mb-3">
-                    <div class="col-6 col-lg-2">
+                    <div class="col-6 col-md-3 col-xl-3">
                         <div class="le-kpi-card">
-                            <span class="le-kpi-label">Đơn đã phân tuyến</span>
-                            <div class="le-kpi-value le-tabular" id="vrptw-m-assigned">--</div>
+                            <span class="le-kpi-label">Tổng đơn cần giao</span>
+                            <div class="le-kpi-value le-tabular" id="vrptw-m-total">—</div>
+                            <div class="le-kpi-sub">Đơn chờ giao tại Hub</div>
                         </div>
                     </div>
-                    <div class="col-6 col-lg-2">
+                    <div class="col-6 col-md-3 col-xl-3">
                         <div class="le-kpi-card">
-                            <span class="le-kpi-label">Đơn chưa phân tuyến</span>
-                            <div class="le-kpi-value le-tabular" id="vrptw-m-unassigned">--</div>
+                            <span class="le-kpi-label">Phân bổ thành công</span>
+                            <div class="le-kpi-value le-tabular" style="color:var(--le-on-success-container);" id="vrptw-m-assigned">—</div>
+                            <div class="le-kpi-sub" id="vrptw-m-assigned-sub">Đã gán vào lộ trình</div>
                         </div>
                     </div>
-                    <div class="col-12 col-lg-3">
+                    <div class="col-6 col-md-3 col-xl-3">
                         <div class="le-kpi-card">
-                            <span class="le-kpi-label">Quãng đường Trước / Sau</span>
-                            <div class="le-kpi-value le-tabular" id="vrptw-m-distance">--</div>
-                            <div class="le-kpi-sub text-success fw-semibold" id="vrptw-m-savings">Tiết kiệm: --%</div>
+                            <span class="le-kpi-label">Chưa phân bổ</span>
+                            <div class="le-kpi-value le-tabular" id="vrptw-m-unassigned">—</div>
+                            <div class="le-kpi-sub">Cần kiểm tra ràng buộc</div>
                         </div>
                     </div>
-                    <div class="col-4 col-lg-1">
+                    <div class="col-6 col-md-3 col-xl-3">
                         <div class="le-kpi-card">
-                            <span class="le-kpi-label">Shipper</span>
-                            <div class="le-kpi-value le-tabular" id="vrptw-m-vehicles">--</div>
+                            <span class="le-kpi-label">Phương tiện / Tuyến tạo</span>
+                            <div class="le-kpi-value le-tabular"><span id="vrptw-m-vehicles">—</span> / <span id="vrptw-m-routes">—</span></div>
+                            <div class="le-kpi-sub">Xe sử dụng / Số tuyến</div>
                         </div>
                     </div>
-                    <div class="col-4 col-lg-2">
+                    <div class="col-12 col-md-5 col-xl-4">
                         <div class="le-kpi-card">
-                            <span class="le-kpi-label">Tổng thời gian</span>
-                            <div class="le-kpi-value le-tabular" id="vrptw-m-duration">--</div>
+                            <span class="le-kpi-label">Tổng quãng đường dự kiến</span>
+                            <div class="le-kpi-value le-tabular" id="vrptw-m-distance">—</div>
+                            <div class="le-kpi-sub fw-semibold" style="color:var(--le-on-success-container);" id="vrptw-m-savings">Chưa có dữ liệu so sánh</div>
                         </div>
                     </div>
-                    <div class="col-4 col-lg-2">
+                    <div class="col-6 col-md-4 col-xl-4">
                         <div class="le-kpi-card">
-                            <span class="le-kpi-label">Vi phạm khung giờ</span>
-                            <div class="le-kpi-value le-tabular" id="vrptw-m-violations">--</div>
+                            <span class="le-kpi-label">Tổng thời gian dự kiến</span>
+                            <div class="le-kpi-value le-tabular" id="vrptw-m-duration">—</div>
+                            <div class="le-kpi-sub">Thời lượng ca dài nhất (bao gồm về kho)</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3 col-xl-4">
+                        <div class="le-kpi-card">
+                            <span class="le-kpi-label">Ràng buộc chưa thỏa mãn</span>
+                            <div class="le-kpi-value le-tabular" id="vrptw-m-violations">—</div>
+                            <div class="le-kpi-sub" id="vrptw-m-violations-sub">Vi phạm khung giờ / quá tải / thiếu GPS</div>
                         </div>
                     </div>
                 </div>
 
+                <!-- Map + Route & Ordered Stop Inspector -->
                 <div class="row g-3">
                     <div class="col-12 col-lg-7">
-                        <div class="le-card p-2">
-                            <div id="vrptw-map" style="height: 460px; width: 100%; border-radius: 8px;"></div>
+                        <div class="le-card overflow-hidden">
+                            <div class="px-3 py-2 border-bottom bg-light d-flex flex-wrap align-items-center justify-content-between gap-2 small">
+                                <div class="d-flex flex-wrap align-items-center gap-3">
+                                    <span class="d-inline-flex align-items-center gap-1 fw-semibold">
+                                        <span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:#111827;"></span>
+                                        <span>Hub xuất phát &amp; kết thúc</span>
+                                    </span>
+                                    <span class="text-muted">Điểm giao đánh số 1..N · Nhấn marker để xem đơn</span>
+                                </div>
+                                <div class="d-flex align-items-center gap-1">
+                                    <button type="button" id="btn-vrptw-show-all" class="btn btn-outline-secondary btn-sm py-0 px-2">Hiện tất cả</button>
+                                    <button type="button" id="btn-vrptw-hide-all" class="btn btn-outline-secondary btn-sm py-0 px-2">Ẩn tất cả</button>
+                                    <button type="button" id="btn-vrptw-fit-map" class="btn btn-outline-secondary btn-sm py-0 px-2">Thu phóng toàn tuyến</button>
+                                </div>
+                            </div>
+                            <div id="vrptw-map" style="height: 520px; width: 100%; background:#F8FAFC;"></div>
                         </div>
                     </div>
-                    <div class="col-12 col-lg-5">
-                        <div class="le-card p-3" style="max-height: 478px; overflow-y: auto;">
-                            <h2 class="h6 fw-bold mb-2">Cụm Phường/Xã &amp; Tuyến đề xuất</h2>
-                            <div id="vrptw-clusters-box" class="mb-3 small text-muted">Chọn Hub đích và nhấn "Gom cụm Phường/Xã" hoặc "Chạy tối ưu VRPTW".</div>
+
+                    <div class="col-12 col-lg-5 d-flex flex-column gap-3">
+                        <div class="le-card p-3" style="max-height: 572px; overflow-y: auto;">
+                            <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                                <h2 class="h6 fw-bold mb-0">Cụm Phường/Xã &amp; Lộ trình từng xe</h2>
+                                <span class="small text-muted" id="vrptw-routes-hint">Nhấp vào tuyến để xem chi tiết</span>
+                            </div>
+                            <div id="vrptw-clusters-box" class="mb-3 small text-muted">Chọn Bưu cục phát hàng để xem các cụm Phường/Xã sẵn sàng giao phát.</div>
                             <div id="vrptw-routes-box" class="d-flex flex-column gap-2"></div>
+
+                            <!-- Unassigned Shipments & Constraint Warnings -->
+                            <div id="vrptw-unassigned-box" class="mt-3 pt-3 border-top d-none">
+                                <h3 class="h6 fw-bold text-danger mb-2">Đơn chưa phân bổ &amp; Ràng buộc chưa thỏa mãn</h3>
+                                <div id="vrptw-warnings-list" class="d-flex flex-column gap-1 mb-2 small"></div>
+                                <div id="vrptw-unassigned-list" class="d-flex flex-column gap-2"></div>
+                            </div>
                         </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ================= TAB 5: SHIFT CLOSE (F9) & RETURN / RESCUE (F7, H4) ================= -->
+            <section id="panel-shift-return" role="tabpanel" class="d-none d-flex flex-column gap-4">
+                <div class="le-card p-3 p-lg-4">
+                    <h2 class="h6 fw-bold mb-1">Đóng ca hàng tồn cuối ngày</h2>
+                    <p class="small text-muted mb-3">Quét trả về Hub các kiện chưa giao kịp / giao thất bại (&lt; 3 lần) và tổng hợp tiền COD dự kiến cho Kế toán.</p>
+                    <form id="shift-close-form" class="row g-3 align-items-end">
+                        <div class="col-12 col-md-4">
+                            <label for="sc-shipper-id" class="form-label small fw-semibold mb-1">Shipper đóng ca *</label>
+                            <select id="sc-shipper-id" class="form-select form-select-sm" required>
+                                <option value="">-- Chọn Shipper --</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <label for="sc-hub-id" class="form-label small fw-semibold mb-1">Hub tiếp nhận *</label>
+                            <select id="sc-hub-id" class="form-select form-select-sm">
+                                <option value="">-- Tự động theo Shipper --</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label for="sc-route-date" class="form-label small fw-semibold mb-1">Ngày ca</label>
+                            <input type="date" id="sc-route-date" class="form-control form-control-sm">
+                        </div>
+                        <div class="col-12 col-md-3 d-flex justify-content-md-end">
+                            <button type="submit" id="btn-shift-close-submit" class="le-btn le-btn-primary" style="min-height:34px;padding:6px 14px;">Xác nhận đóng ca</button>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label for="sc-returned-codes" class="form-label small fw-semibold mb-1">Mã vận đơn trả kho cuối ca (cách bởi dấu phẩy hoặc xuống dòng)</label>
+                            <textarea id="sc-returned-codes" class="form-control form-control-sm font-monospace" rows="2" placeholder="LX2611..."></textarea>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label for="sc-note" class="form-label small fw-semibold mb-1">Ghi chú bàn giao kho</label>
+                            <input type="text" id="sc-note" class="form-control form-control-sm" placeholder="VD: Đủ kiện tồn ca chiều">
+                        </div>
+                    </form>
+                    <div id="shift-close-result" class="alert alert-info mt-3 mb-0 d-none small"></div>
+                </div>
+
+                <div class="le-card">
+                    <div class="p-3 p-lg-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <h2 class="h6 fw-bold mb-0">Hàng đợi Cứu đơn &amp; Hoàn hàng</h2>
+                            <div class="small text-muted">Các đơn đang chờ cứu đơn 24h, chờ hoàn và đang trên đường hoàn trả về Shop.</div>
+                        </div>
+                        <button type="button" id="btn-refresh-return-queue" class="le-btn le-btn-tertiary" style="min-height:32px;padding:4px 12px;">Tải lại hàng đợi</button>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table le-table">
+                            <thead>
+                                <tr>
+                                    <th>Mã vận đơn</th>
+                                    <th>Người nhận / Địa chỉ</th>
+                                    <th>Trạng thái</th>
+                                    <th class="text-end">COD / Phí hoàn</th>
+                                    <th>Gán Shipper hoàn</th>
+                                    <th class="text-end">Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody id="return-queue-body">
+                                <tr><td colspan="6" class="text-center py-4 text-muted">Đang tải danh sách đơn hoàn / chờ cứu đơn...</td></tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
             </section>
@@ -361,7 +520,7 @@
                             <div class="col-6">
                                 <label for="fp-max-orders" class="form-label small fw-semibold">Định mức đơn / ca</label>
                                 <input type="number" id="fp-max-orders" class="form-control le-tabular" min="1" max="500" step="1" value="30">
-                                <div class="form-text">Ngưỡng phân tải VRPTW.</div>
+                                <div class="form-text">Ngưỡng tải trọng tối đa mỗi ca</div>
                             </div>
                         </div>
                     </div>
@@ -412,12 +571,61 @@
             </div>
         </div>
     </div>
+
+    <!-- Modal 3: Manual Delivery Route Assignment -->
+    <div class="modal fade" id="manualDispatchModal" tabindex="-1" aria-labelledby="manualDispatchModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <form id="manual-dispatch-form" novalidate>
+                    <div class="modal-header">
+                        <div>
+                            <h2 class="modal-title h5 fw-bold" id="manualDispatchModalTitle">Phân tuyến giao hàng thủ công</h2>
+                            <div class="small text-muted">Chọn các đơn đang tại Bưu cục phát hàng (AT_DEST_HUB) để xuất tuyến trực tiếp cho Shipper.</div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div id="md-form-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
+                        <div class="row g-3 mb-3">
+                            <div class="col-12 col-md-4">
+                                <label for="md-hub-id" class="form-label small fw-semibold">Bưu cục phát hàng *</label>
+                                <select id="md-hub-id" class="form-select" required></select>
+                            </div>
+                            <div class="col-12 col-md-5">
+                                <label for="md-shipper-id" class="form-label small fw-semibold">Shipper phụ trách *</label>
+                                <select id="md-shipper-id" class="form-select" required></select>
+                            </div>
+                            <div class="col-12 col-md-3">
+                                <label for="md-route-date" class="form-label small fw-semibold">Ngày giao</label>
+                                <input type="date" id="md-route-date" class="form-control">
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold">Vận đơn sẵn sàng giao (AT_DEST_HUB) *</label>
+                            <div id="md-shipments-list" class="le-ward-picker-list">
+                                <div class="text-muted small py-3 text-center">Đang tải...</div>
+                            </div>
+                        </div>
+                        <div>
+                            <label for="md-note" class="form-label small fw-semibold">Ghi chú tuyến giao</label>
+                            <input type="text" id="md-note" class="form-control" maxlength="250" placeholder="VD: Tuyến giao sáng ưu tiên">
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
+                        <button type="submit" id="btn-confirm-manual-dispatch" class="le-btn le-btn-primary">Xuất tuyến giao ngay</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
 </th:block>
 
 <th:block th:fragment="extraScripts">
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <script th:src="@{/js/map-provider.js}"></script>
     <script th:src="@{/js/ops/ops-common.js}"></script>
     <script th:src="@{/js/ops/fleet.js}"></script>
     <script th:src="@{/js/ops/vrptw-map.js}"></script>
+    <script th:src="@{/js/ops/fleet-ops.js}"></script>
 </th:block>
 </html>

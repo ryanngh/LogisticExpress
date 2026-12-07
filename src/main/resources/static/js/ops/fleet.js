@@ -8,6 +8,8 @@
         shipments: [],
         assignedCountByShipper: {},
         canManage: false,
+        isHubScoped: false,
+        staffHubId: '',
         activeTab: 'panel-drivers'
     };
 
@@ -15,14 +17,7 @@
     let assignModalInstance = null;
 
     function showAlert(type, message) {
-        const el = document.getElementById('fleet-alert');
-        if (!el) return;
-        el.className = 'alert alert-' + type + ' mb-4';
-        el.textContent = message;
-        el.classList.remove('d-none');
-        global.setTimeout(function () {
-            el.classList.add('d-none');
-        }, 5000);
+        global.opsCommon.showToast(message, type);
     }
 
     function setInlineError(id, msg) {
@@ -65,21 +60,46 @@
 
     function populateHubSelects() {
         const esc = global.opsCommon.escapeHtml;
-        const options = state.hubs.map(function (h) {
+        const visibleHubs = state.isHubScoped
+            ? state.hubs.filter(function (h) { return h.id === state.staffHubId; })
+            : state.hubs;
+        const options = visibleHubs.map(function (h) {
             return '<option value="' + esc(h.id) + '">' + esc(h.name) + ' (' + esc(h.code) + ')</option>';
         }).join('');
+
+        const defaultLabels = {
+            'fleet-hub-filter': 'Tất cả Hub phụ trách',
+            'dispatch-hub-filter': 'Tất cả Hub gốc',
+            'vrptw-hub-filter': '-- Chọn bưu cục phát hàng --'
+        };
 
         ['fleet-hub-filter', 'dispatch-hub-filter', 'vrptw-hub-filter'].forEach(function (id) {
             const sel = document.getElementById(id);
             if (!sel) return;
+            if (state.isHubScoped) {
+                sel.innerHTML = options || '<option value="' + esc(state.staffHubId) + '">Bưu cục trực thuộc</option>';
+                sel.value = state.staffHubId;
+                sel.disabled = true;
+                return;
+            }
             const prev = sel.value;
-            sel.innerHTML = '<option value="">' + (id === 'fleet-hub-filter' ? 'Tất cả Hub phụ trách' : 'Tất cả Hub gốc') + '</option>' + options;
-            if (prev) sel.value = prev;
+            sel.innerHTML = '<option value="">' + (defaultLabels[id] || '-- Chọn Hub --') + '</option>' + options;
+            sel.disabled = false;
+            if (prev) {
+                sel.value = prev;
+            }
         });
 
         const modalHubSel = document.getElementById('fp-hub-id');
         if (modalHubSel) {
-            modalHubSel.innerHTML = '<option value="">-- Chọn Hub phụ trách --</option>' + options;
+            if (state.isHubScoped) {
+                modalHubSel.innerHTML = options || '<option value="' + esc(state.staffHubId) + '">Bưu cục trực thuộc</option>';
+                modalHubSel.value = state.staffHubId;
+                modalHubSel.disabled = true;
+            } else {
+                modalHubSel.innerHTML = '<option value="">-- Chọn Hub phụ trách --</option>' + options;
+                modalHubSel.disabled = false;
+            }
         }
     }
 
@@ -108,31 +128,33 @@
         });
 
         const unassignedCount = state.shipments.filter(function (sh) {
-            return sh.currentStatus === 'CREATED';
+            if (sh.currentStatus !== 'CREATED') return false;
+            return !state.isHubScoped || sh.originHubId === state.staffHubId;
         }).length;
         const assignedPickupCount = state.shipments.filter(function (sh) {
-            return sh.currentStatus === 'PICKUP_ASSIGNED';
+            if (sh.currentStatus !== 'PICKUP_ASSIGNED') return false;
+            return !state.isHubScoped || sh.originHubId === state.staffHubId;
         }).length;
 
         const avgKg = vehiclesWithCap > 0 ? Math.round((totalCapGram / vehiclesWithCap) / 1000) : 0;
 
-        document.getElementById('fleet-kpi-shippers').textContent = activeShippers + ' / ' + totalShippers;
-        document.getElementById('fleet-kpi-shippers-sub').textContent = 'Đã cấu hình xe: ' + configured + ' Shipper';
-        document.getElementById('fleet-kpi-capacity').textContent = formatKg(totalCapGram);
-        document.getElementById('fleet-kpi-capacity-sub').textContent = 'Trung bình ' + c.formatNumber(avgKg) + ' kg/xe';
-        document.getElementById('fleet-kpi-max-orders').textContent = c.formatNumber(totalMaxOrders) + ' đơn';
-        document.getElementById('fleet-kpi-load-sub').textContent = 'Đang gán lấy hàng: ' + c.formatNumber(assignedPickupCount) + ' đơn';
-        document.getElementById('fleet-kpi-unassigned').textContent = c.formatNumber(unassignedCount);
+        c.setText('fleet-kpi-shippers', activeShippers + ' / ' + totalShippers);
+        c.setText('fleet-kpi-shippers-sub', 'Đã cấu hình xe: ' + configured + ' Shipper');
+        c.setText('fleet-kpi-capacity', formatKg(totalCapGram));
+        c.setText('fleet-kpi-capacity-sub', 'Trung bình ' + c.formatNumber(avgKg) + ' kg/xe');
+        c.setText('fleet-kpi-max-orders', c.formatNumber(totalMaxOrders) + ' đơn');
+        c.setText('fleet-kpi-load-sub', 'Đang gán lấy hàng: ' + c.formatNumber(assignedPickupCount) + ' đơn');
+        c.setText('fleet-kpi-unassigned', c.formatNumber(unassignedCount));
 
-        document.getElementById('tab-driver-count').textContent = String(totalShippers);
-        document.getElementById('tab-dispatch-count').textContent = String(unassignedCount);
-        document.getElementById('tab-hub-cap-count').textContent = String(state.hubs.length);
+        c.setText('tab-driver-count', String(totalShippers));
+        c.setText('tab-dispatch-count', String(unassignedCount));
+        c.setText('tab-hub-cap-count', String(state.hubs.length));
     }
 
     function getFilteredShippers() {
-        const q = (document.getElementById('fleet-search').value || '').trim().toLowerCase();
-        const hubId = document.getElementById('fleet-hub-filter').value;
-        const cfg = document.getElementById('fleet-config-filter').value;
+        const q = (document.getElementById('fleet-search')?.value || '').trim().toLowerCase();
+        const hubId = document.getElementById('fleet-hub-filter')?.value || '';
+        const cfg = document.getElementById('fleet-config-filter')?.value || '';
 
         return state.shippers.filter(function (s) {
             const p = s.staffProfile;
@@ -241,11 +263,12 @@
         const countLabel = document.getElementById('dispatch-count-label');
         if (!tbody) return;
 
-        const q = (document.getElementById('dispatch-search').value || '').trim().toLowerCase();
-        const hubFilter = document.getElementById('dispatch-hub-filter').value;
+        const q = (document.getElementById('dispatch-search')?.value || '').trim().toLowerCase();
+        const hubFilter = document.getElementById('dispatch-hub-filter')?.value || '';
 
         const pending = state.shipments.filter(function (sh) {
             if (sh.currentStatus !== 'CREATED') return false;
+            if (state.isHubScoped && sh.originHubId !== state.staffHubId) return false;
             if (hubFilter && sh.originHubId !== hubFilter) return false;
             if (q) {
                 const addr = sh.pickupAddress ? [sh.pickupAddress.streetDetail, sh.pickupAddress.wardName, sh.pickupAddress.provinceName].filter(Boolean).join(' ') : '';
@@ -381,8 +404,9 @@
         if (!shipper) return;
 
         const p = shipper.staffProfile || {};
+        const setText = global.opsCommon.setText;
         document.getElementById('fp-user-id').value = shipper.id;
-        document.getElementById('fp-shipper-subtitle').textContent = (shipper.fullName || shipper.username) + ' · ' + (shipper.phone || shipper.email || '');
+        setText('fp-shipper-subtitle', (shipper.fullName || shipper.username) + ' · ' + (shipper.phone || shipper.email || ''));
         document.getElementById('fp-hub-id').value = p.hubId || '';
         document.getElementById('fp-emp-code').value = p.employeeCode || '';
         document.getElementById('fp-plate').value = p.vehiclePlate || '';
@@ -445,9 +469,9 @@
         const sh = state.shipments.find(function (item) { return item.id === shipmentId; });
         if (!sh) return;
 
+        const setText = global.opsCommon.setText;
         document.getElementById('qa-shipment-id').value = sh.id;
-        document.getElementById('qa-shipment-subtitle').textContent =
-            sh.trackingCode + ' · Hub gốc: ' + (sh.originHubName || 'Chưa xác định');
+        setText('qa-shipment-subtitle', sh.trackingCode + ' · Hub gốc: ' + (sh.originHubName || 'Chưa xác định'));
         document.getElementById('qa-note').value = '';
         setInlineError('qa-form-error', '');
 
@@ -461,8 +485,7 @@
         const sel = document.getElementById('qa-shipper-id');
         if (eligible.length === 0) {
             sel.innerHTML = '<option value="">-- Không có Shipper khả dụng tại Hub này --</option>';
-            document.getElementById('qa-shipper-hint').textContent =
-                'Hãy gán Hub trực thuộc cho Shipper ở tab Đội ngũ Shipper trước khi điều phối.';
+            setText('qa-shipper-hint', 'Hãy gán Hub trực thuộc cho Shipper ở tab Đội ngũ Shipper trước khi điều phối.');
         } else {
             sel.innerHTML = '<option value="">-- Chọn Shipper --</option>' + eligible.map(function (s) {
                 const p = s.staffProfile || {};
@@ -472,8 +495,7 @@
                     + ' — Đang nhận ' + load + (p.maxOrdersPerShift ? '/' + p.maxOrdersPerShift : '') + ' đơn';
                 return '<option value="' + esc(s.id) + '">' + esc(label) + '</option>';
             }).join('');
-            document.getElementById('qa-shipper-hint').textContent =
-                'Có ' + eligible.length + ' Shipper đang hoạt động thuộc Hub gốc.';
+            setText('qa-shipper-hint', 'Có ' + eligible.length + ' Shipper đang hoạt động thuộc Hub gốc.');
         }
 
         if (!assignModalInstance && global.bootstrap) {
@@ -557,7 +579,7 @@
             btn.classList.toggle('is-active', active);
             btn.setAttribute('aria-selected', active ? 'true' : 'false');
         });
-        ['panel-drivers', 'panel-dispatch', 'panel-hub-cap', 'panel-vrptw'].forEach(function (id) {
+        ['panel-drivers', 'panel-dispatch', 'panel-hub-cap', 'panel-vrptw', 'panel-shift-return'].forEach(function (id) {
             const panel = document.getElementById(id);
             if (panel) panel.classList.toggle('d-none', id !== targetId);
         });
@@ -565,10 +587,11 @@
     }
 
     async function loadFleetData() {
+        const hubQuery = state.isHubScoped ? ('&hubId=' + encodeURIComponent(state.staffHubId)) : '';
         const [shippersRes, hubsRes, shipmentsRes] = await Promise.all([
-            safeJsonWithStatus('/api/ops/users?role=ROLE_SHIPPER'),
+            safeJsonWithStatus('/api/ops/users?role=ROLE_SHIPPER' + hubQuery),
             safeJsonWithStatus('/api/ops/hubs'),
-            safeJsonWithStatus('/api/ops/shipments?size=200')
+            safeJsonWithStatus('/api/ops/shipments?size=200' + hubQuery)
         ]);
 
         if (shippersRes.status === 403) {
@@ -599,6 +622,9 @@
     document.addEventListener('DOMContentLoaded', function () {
         const main = document.getElementById('main-content');
         state.canManage = main && main.getAttribute('data-can-manage') === 'true';
+        state.staffHubId = (main && main.getAttribute('data-staff-hub-id')) || '';
+        const isAdmin = main && main.getAttribute('data-is-admin') === 'true';
+        state.isHubScoped = !isAdmin && !!state.staffHubId;
 
         document.querySelectorAll('[data-fleet-tab]').forEach(function (btn) {
             btn.addEventListener('click', function () {
@@ -627,6 +653,8 @@
 
         const assignForm = document.getElementById('quick-assign-form');
         if (assignForm) assignForm.addEventListener('submit', handleQuickAssign);
+
+        document.addEventListener('dispatch:route-updated', loadFleetData);
 
         loadFleetData();
     });

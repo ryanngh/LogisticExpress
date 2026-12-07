@@ -2,9 +2,20 @@
     'use strict';
 
     let serviceTypes = [];
+    let activeRateCards = [];
+    let rateCardsLoaded = false;
+    let selectedModalSvcCode = '';
     let selectedServiceCode = '';
     let selectedPayer = 'SENDER';
     let debounceTimer = null;
+
+    const ZONE_SCOPE_DESC = {
+        INTRA_PROVINCE: 'Giao nhận trong cùng Tỉnh/Thành phố',
+        SAME_REGION: 'Khác Tỉnh/Thành, cùng miền (Bắc / Trung / Nam)',
+        INTER_REGION: 'Giao nhận liên miền toàn quốc'
+    };
+
+    const ZONE_ORDER = { INTRA_PROVINCE: 0, SAME_REGION: 1, INTER_REGION: 2 };
 
     function getServiceDisplayMeta(svc) {
         if (!svc) {
@@ -91,16 +102,25 @@
 
         const modalTabs = document.getElementById('rate-modal-tabs');
         if (modalTabs) {
-            modalTabs.innerHTML = serviceTypes.map(function (svc, idx) {
+            if (!selectedModalSvcCode && serviceTypes.length) {
+                selectedModalSvcCode = serviceTypes[0].code;
+            }
+            modalTabs.innerHTML = serviceTypes.map(function (svc) {
                 const meta = getServiceDisplayMeta(svc);
-                return '<button type="button" role="tab" class="le-shop-tab ' + (idx === 0 ? 'is-active' : '') + '" data-rate-tab="' + global.shopCommon.escapeHtml(svc.code) + '">'
+                const isAct = svc.code === selectedModalSvcCode;
+                return '<button type="button" role="tab" aria-selected="' + (isAct ? 'true' : 'false') + '" class="le-shop-tab ' + (isAct ? 'is-active' : '') + '" data-rate-tab="' + global.shopCommon.escapeHtml(svc.code) + '">'
                     + global.shopCommon.escapeHtml(meta.title) + ' (÷' + global.shopCommon.formatNumber(svc.volumetricDivisor) + ')'
                     + '</button>';
             }).join('');
             modalTabs.querySelectorAll('[data-rate-tab]').forEach(function (t) {
                 t.addEventListener('click', function () {
-                    modalTabs.querySelectorAll('[data-rate-tab]').forEach(function (x) { x.classList.remove('is-active'); });
-                    t.classList.add('is-active');
+                    selectedModalSvcCode = t.getAttribute('data-rate-tab') || '';
+                    modalTabs.querySelectorAll('[data-rate-tab]').forEach(function (x) {
+                        const active = x === t;
+                        x.classList.toggle('is-active', active);
+                        x.setAttribute('aria-selected', active ? 'true' : 'false');
+                    });
+                    renderRateModalTable();
                 });
             });
         }
@@ -108,14 +128,86 @@
         global.shopCommon.renderLucide();
     }
 
-    async function calculateQuote(showSuccessToast) {
-        const errBox = document.getElementById('quote-api-error');
-        errBox.classList.add('d-none');
+    function renderRateModalTable() {
+        const tbody = document.getElementById('rate-modal-tbody');
+        if (!tbody) return;
+        const esc = global.shopCommon.escapeHtml;
+        const c = global.shopCommon;
 
+        const targetCode = selectedModalSvcCode || (serviceTypes[0] && serviceTypes[0].code) || '';
+        const rows = activeRateCards
+            .filter(function (rc) { return rc.serviceTypeCode === targetCode; })
+            .slice()
+            .sort(function (a, b) {
+                return (ZONE_ORDER[a.zoneType] ?? 9) - (ZONE_ORDER[b.zoneType] ?? 9);
+            });
+
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4" style="color:var(--le-muted);">Chưa có biểu phí đang áp dụng cho gói dịch vụ này.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = rows.map(function (rc) {
+            const zLabel = c.ZONE_LABELS[rc.zoneType] || rc.zoneType;
+            const zScope = ZONE_SCOPE_DESC[rc.zoneType] || 'Theo vùng địa giới 2 cấp';
+            const returnPct = Math.round(Number(rc.returnFeeRatio || 0) * 100);
+            return '<tr>'
+                + '<td class="fw-semibold" style="color:var(--le-on-surface);">' + esc(zLabel) + '</td>'
+                + '<td style="color:var(--le-ink-nav);">' + esc(zScope) + '</td>'
+                + '<td><strong style="color:var(--le-on-surface);">' + c.formatVnd(rc.basePrice) + '</strong>'
+                + '  <span style="color:var(--le-muted);font-size:12px;"> (đến ' + c.formatNumber(rc.baseWeightGram) + 'g)</span></td>'
+                + '<td>+' + c.formatVnd(rc.stepPrice) + ' <span style="color:var(--le-muted);font-size:12px;">/ ' + c.formatNumber(rc.stepWeightGram) + 'g</span></td>'
+                + '<td class="fw-medium">' + returnPct + '% cước cơ bản</td>'
+                + '</tr>';
+        }).join('');
+    }
+
+    async function loadRateCardsForModal() {
+        const tbody = document.getElementById('rate-modal-tbody');
+        if (!tbody) return;
+        if (rateCardsLoaded) {
+            renderRateModalTable();
+            return;
+        }
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4" style="color:var(--le-muted);">'
+            + '<span class="spinner-border spinner-border-sm text-danger me-2" role="status" aria-hidden="true"></span>Đang tải bảng giá hiện hành...</td></tr>';
+        try {
+            const res = await global.apiFetch('/api/public/rate-cards');
+            if (!res.ok) {
+                tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-danger">Không thể tải bảng giá lúc này. Vui lòng thử lại sau.</td></tr>';
+                return;
+            }
+            const data = await res.json();
+            activeRateCards = Array.isArray(data) ? data : [];
+            rateCardsLoaded = true;
+            renderRateModalTable();
+        } catch (_) {
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-danger">Lỗi kết nối máy chủ khi tải bảng giá.</td></tr>';
+        }
+    }
+
+    function resetQuoteResult() {
+        document.getElementById('res-zone-tag').textContent = 'Nhập thông số';
+        ['res-actual-w', 'res-vol-w', 'res-bill-w', 'res-base-fee', 'res-ins-fee',
+         'res-total-fee', 'res-return-fee', 'res-cod-amount', 'res-payer-row-value', 'res-payer-row-note'].forEach(function (id) {
+            const el = document.getElementById(id);
+            if (el) el.textContent = '—';
+        });
+        document.getElementById('res-vol-label').textContent = 'Khối lượng quy đổi';
+    }
+
+    async function calculateQuote(explicitTrigger) {
         const fromProv = document.getElementById('q-from-province').value;
         const toProv = document.getElementById('q-to-province').value;
         const weight = Number(document.getElementById('q-weight').value) || 0;
-        if (!selectedServiceCode || !fromProv || !toProv || weight < 1) return;
+        if (!selectedServiceCode || !fromProv || !toProv || weight < 1) {
+            resetQuoteResult();
+            if (explicitTrigger) {
+                errBox.textContent = 'Vui lòng chọn Tỉnh/Thành gửi–nhận và nhập khối lượng thực tế tối thiểu 1 gram.';
+                errBox.classList.remove('d-none');
+            }
+            return;
+        }
 
         const len = Number(document.getElementById('q-len').value) || null;
         const wid = Number(document.getElementById('q-wid').value) || null;
@@ -141,8 +233,7 @@
             });
             if (!res.ok) {
                 const err = await global.shopCommon.parseApiError(res);
-                errBox.textContent = err.message;
-                errBox.classList.remove('d-none');
+                global.shopCommon.showToast(err.message, 'error');
                 return;
             }
             const q = await res.json();
@@ -185,7 +276,7 @@
                     + global.shopCommon.formatVnd(q.shippingFee) + ' phí vận chuyển (Người nhận trả).';
             }
 
-            if (showSuccessToast) {
+            if (explicitTrigger) {
                 global.shopCommon.showToast('Đã cập nhật báo giá cước vận chuyển.');
             }
         } catch (_) {
@@ -231,7 +322,7 @@
                 selectedServiceCode = serviceTypes[0].code;
             }
             renderServiceCards();
-            await calculateQuote(false);
+            resetQuoteResult();
             global.shopCommon.renderLucide();
         } catch (_) {
             global.shopCommon.showToast('Không thể tải dữ liệu báo giá.', 'error');
@@ -274,6 +365,9 @@
             });
             global.location.assign('/shop/shipments/new?' + qs.toString());
         });
+
+        document.getElementById('shopRateCardModal')?.addEventListener('show.bs.modal', loadRateCardsForModal);
+        document.getElementById('btn-view-rate-card')?.addEventListener('click', loadRateCardsForModal);
 
         init();
     });

@@ -16,13 +16,23 @@
         <th:block th:replace="~{ops/fragments/sidebar :: sidebar(${activeNav}, ${currentUsername}, ${currentRoles})}"></th:block>
 
         <main id="main-content" class="le-ops-main"
-              th:attr="data-can-assign=${currentRoles != null && (currentRoles.contains('ADMIN') || currentRoles.contains('DISPATCHER')) ? 'true' : 'false'},
-                       data-can-intake=${currentRoles != null && (currentRoles.contains('ADMIN') || currentRoles.contains('HUB_STAFF')) ? 'true' : 'false'}">
+              th:attr="data-can-assign=${(isAdminRole || isLocalDispatcher) ? 'true' : 'false'},
+                       data-can-intake=${(isAdminRole || isLocalDispatcher) ? 'true' : 'false'},
+                       data-is-admin=${isAdminRole ? 'true' : 'false'},
+                       data-is-hub-scoped=${isHubScopedDispatcher ? 'true' : 'false'},
+                       data-staff-hub-id=${staffHubId ?: ''}">
 
             <!-- Page Header -->
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
                 <div>
-                    <h1 class="le-ops-page-title">Quản lý vận đơn</h1>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <h1 class="le-ops-page-title mb-0">Quản lý vận đơn</h1>
+                        <span class="le-badge le-badge-teal"
+                              th:if="${isHubScopedDispatcher != null && isHubScopedDispatcher && !#strings.isEmpty(staffHubLabel)}"
+                              th:text="'Phạm vi: ' + ${staffHubLabel}">
+                            Phạm vi: Bưu cục
+                        </span>
+                    </div>
                     <p class="le-ops-page-subtitle">
                         Tra cứu, theo dõi vị trí tại Hub/Shipper, điều phối lấy hàng và kiểm soát thu hộ COD trên từng vận đơn.
                     </p>
@@ -37,15 +47,12 @@
                         <span>Xuất báo cáo</span>
                     </button>
                     <button type="button" id="btn-open-quick-intake" class="le-btn le-btn-primary"
-                            th:if="${currentRoles != null && (currentRoles.contains('ADMIN') || currentRoles.contains('HUB_STAFF'))}">
+                            th:if="${isAdminRole || isLocalDispatcher}">
                         <i data-lucide="scan-barcode" style="width:15px;height:15px;" aria-hidden="true"></i>
-                        <span>Tiếp nhận tại Hub gốc</span>
+                        <span>Tiếp nhận hàng từ khách</span>
                     </button>
                 </div>
             </div>
-
-            <!-- Feedback Alert Banner -->
-            <div id="shipments-alert" class="alert d-none mb-4" role="alert"></div>
 
             <!-- 4 KPI Summary Cards -->
             <section aria-label="Tổng quan vận đơn" class="row g-3 mb-4">
@@ -82,7 +89,7 @@
                     </div>
                 </div>
 
-                <div class="col-6 col-xl-3">
+                <div class="col-6 col-xl-3" th:if="${isAdminRole || isAccountantRole}">
                     <div class="le-kpi-card">
                         <div class="d-flex align-items-center justify-content-between gap-2">
                             <span class="le-kpi-label">COD đang thu hộ</span>
@@ -90,6 +97,16 @@
                         </div>
                         <div class="le-kpi-value le-tabular" id="stat-ship-cod">--</div>
                         <div class="le-kpi-sub" id="stat-ship-fee">Tổng tiền COD của các vận đơn trong danh sách</div>
+                    </div>
+                </div>
+                <div class="col-6 col-xl-3" th:if="${!(isAdminRole || isAccountantRole)}">
+                    <div class="le-kpi-card">
+                        <div class="d-flex align-items-center justify-content-between gap-2">
+                            <span class="le-kpi-label">Đã lấy hàng (chờ nhập Hub)</span>
+                            <span class="le-badge le-badge-info">PICKED_UP</span>
+                        </div>
+                        <div class="le-kpi-value le-tabular" id="stat-ship-pickedup">--</div>
+                        <div class="le-kpi-sub" id="stat-ship-pickedup-sub">Shipper đã lấy · Chờ quét nhập Hub gốc</div>
                     </div>
                 </div>
             </section>
@@ -141,7 +158,7 @@
                                     <i data-lucide="search" style="width:15px;height:15px;" aria-hidden="true"></i>
                                 </span>
                                 <input type="text" id="f-tracking-code" class="form-control border-start-0 ps-0 font-monospace text-uppercase"
-                                       placeholder="VD: UTE2612..." style="font-size:13px;">
+                                       placeholder="VD: LX2611..." style="font-size:13px;">
                             </div>
                         </div>
 
@@ -295,13 +312,13 @@
         </div>
     </div>
 
-    <!-- Modal 2: Intake at Origin Hub (D3: ADMIN / HUB_STAFF) -->
+    <!-- Modal 2: Intake at Origin Hub (D3: ADMIN / DISPATCHER) -->
     <div class="modal fade" id="intakeModal" tabindex="-1" aria-labelledby="intakeModalTitle" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
                 <form id="intake-form">
                     <div class="modal-header">
-                        <h2 class="modal-title h5 fw-bold" id="intakeModalTitle">Tiếp nhận vận đơn tại Hub gốc</h2>
+                        <h2 class="modal-title h5 fw-bold" id="intakeModalTitle">Tiếp nhận hàng từ khách tại Hub gốc</h2>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
                     </div>
                     <div class="modal-body">
@@ -310,7 +327,7 @@
                         <div class="mb-3">
                             <label for="in-tracking-code" class="form-label small fw-semibold">Mã vận đơn *</label>
                             <input type="text" id="in-tracking-code" class="form-control font-monospace text-uppercase"
-                                   required placeholder="Quét hoặc nhập mã vận đơn (VD: UTE2612...)">
+                                   required placeholder="Quét hoặc nhập mã vận đơn (VD: LX2611...)">
                             <div class="form-text">Áp dụng cho đơn Mới tạo (gửi tại quầy) hoặc Đã lấy hàng (Shipper bàn giao về Hub).</div>
                         </div>
 
@@ -319,7 +336,9 @@
                             <select id="in-hub-id" class="form-select">
                                 <option value="">-- Tự động theo Hub mặc định của nhân viên / đơn --</option>
                             </select>
-                            <div class="form-text">Admin có thể chọn đúng Hub gốc của vận đơn; nhân viên Hub mặc định dùng Hub trực thuộc.</div>
+                            <div class="form-text" th:text="${isHubScopedDispatcher ? 'Tự động khóa theo Bưu cục trực thuộc của bạn.' : 'Admin có thể chọn đúng Hub gốc của vận đơn.'}">
+                                Admin có thể chọn đúng Hub gốc của vận đơn.
+                            </div>
                         </div>
 
                         <div>

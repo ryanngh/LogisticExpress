@@ -44,9 +44,6 @@
                 </div>
             </div>
 
-            <!-- Feedback Banner -->
-            <div id="settings-alert" class="alert d-none mb-4" role="alert"></div>
-
             <!-- 3 Underline Tabs -->
             <div class="le-tabs mb-4" role="tablist" aria-label="Nhóm cấu hình và kiểm toán">
                 <button type="button" role="tab" aria-selected="true" class="le-tab-btn is-active" data-set-tab="panel-account">
@@ -163,11 +160,11 @@
                             <div class="d-flex flex-column gap-2 small">
                                 <div class="le-ops-list-item">
                                     <span class="text-muted">Xác thực phiên</span>
-                                    <span class="le-badge le-badge-success">JWT HttpOnly Cookie</span>
+                                    <span class="le-badge le-badge-success">Phiên đăng nhập mã hóa</span>
                                 </div>
                                 <div class="le-ops-list-item">
                                     <span class="text-muted">Chống giả mạo yêu cầu</span>
-                                    <span class="le-badge le-badge-teal">CSRF + Same-Origin</span>
+                                    <span class="le-badge le-badge-teal">Bảo vệ phiên truy cập</span>
                                 </div>
                                 <div class="le-ops-list-item">
                                     <span class="text-muted">Tuân thủ dữ liệu cá nhân</span>
@@ -185,13 +182,13 @@
                     <!-- Operational Constants -->
                     <div class="col-12 col-lg-6">
                         <div class="le-card p-4 h-100">
-                            <h2 class="h6 fw-bold mb-1">Quy chuẩn vận hành lõi (System Rules)</h2>
-                            <p class="small text-muted mb-3">Các nguyên tắc nghiệp vụ đang áp dụng trên Pricing Engine và Shipment State Machine.</p>
+                            <h2 class="h6 fw-bold mb-1">Quy chuẩn vận hành</h2>
+                            <p class="small text-muted mb-3">Các quy tắc tính cước và xử lý vận đơn đang áp dụng toàn hệ thống.</p>
 
                             <div class="d-flex flex-column gap-2 small">
                                 <div class="le-ops-list-item">
                                     <span>Phân vùng địa lý tính cước</span>
-                                    <strong class="font-monospace">INTRA / SAME / INTER</strong>
+                                    <strong class="font-monospace">Nội tỉnh / Nội miền / Liên miền</strong>
                                 </div>
                                 <div class="le-ops-list-item">
                                     <span>Trọng lượng tính cước</span>
@@ -199,7 +196,7 @@
                                 </div>
                                 <div class="le-ops-list-item">
                                     <span>Số lần lấy hàng tối đa trước khi hủy</span>
-                                    <strong class="le-tabular">3 lần thất bại → CANCELLED</strong>
+                                    <strong class="le-tabular">3 lần thất bại → Tự động hủy</strong>
                                 </div>
                                 <div class="le-ops-list-item">
                                     <span>Chuẩn địa giới hành chính</span>
@@ -216,14 +213,14 @@
                     <!-- Local Console Preferences -->
                     <div class="col-12 col-lg-6">
                         <div class="le-card p-4 h-100">
-                            <h2 class="h6 fw-bold mb-1">Tùy chọn hiển thị &amp; Bảo vệ PII (Máy cục bộ)</h2>
+                            <h2 class="h6 fw-bold mb-1">Tùy chọn hiển thị &amp; Bảo vệ thông tin cá nhân</h2>
                             <p class="small text-muted mb-3">Lưu riêng trên trình duyệt của bạn, hỗ trợ che số điện thoại khách hàng khi làm việc nơi công cộng.</p>
 
                             <div class="d-flex flex-column gap-3">
                                 <div class="form-check form-switch">
                                     <input class="form-check-input" type="checkbox" id="pref-mask-pii">
                                     <label class="form-check-label small fw-semibold" for="pref-mask-pii">
-                                        Che một phần SĐT &amp; email trong bảng Nhật ký Audit (PII Masking)
+                                        Che một phần SĐT và email trong nhật ký tra cứu
                                     </label>
                                     <div class="form-text mt-0">Hiển thị dạng <code>090***4567</code> theo khuyến nghị Luật 91/2025/QH15.</div>
                                 </div>
@@ -254,8 +251,8 @@
                 <!-- RBAC Matrix -->
                 <div class="le-card">
                     <div class="p-3 p-lg-4 border-bottom">
-                        <h2 class="h6 fw-bold mb-0">Ma trận phân quyền nội bộ (RBAC Matrix)</h2>
-                        <div class="small text-muted">Đối chiếu quyền truy cập của 6 vai trò vận hành (Ops) theo cấu hình Spring Security.</div>
+                        <h2 class="h6 fw-bold mb-0">Ma trận phân quyền nội bộ (RBAC &amp; Separation of Duties)</h2>
+                        <div class="small text-muted">Đối chiếu quyền truy cập của 3 vai trò vận hành nội bộ (ADMIN, DISPATCHER, ACCOUNTANT) trên cổng Ops.</div>
                     </div>
                     <div class="table-responsive">
                         <table class="table le-table text-center">
@@ -264,10 +261,7 @@
                                     <th class="text-start">Phân hệ / Chức năng</th>
                                     <th>ADMIN</th>
                                     <th>DISPATCHER</th>
-                                    <th>HUB_STAFF</th>
-                                    <th>MANAGER</th>
                                     <th>ACCOUNTANT</th>
-                                    <th>CSKH</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -276,53 +270,47 @@
                                     <td><span class="le-badge le-badge-success">Toàn quyền</span></td>
                                     <td><span class="le-badge le-badge-info">Xem</span></td>
                                     <td><span class="le-badge le-badge-info">Xem</span></td>
-                                    <td><span class="le-badge le-badge-info">Xem</span></td>
-                                    <td><span class="le-badge le-badge-info">Xem</span></td>
-                                    <td><span class="le-badge le-badge-info">Xem</span></td>
                                 </tr>
                                 <tr>
-                                    <td class="text-start fw-semibold">Điều phối Shipper &amp; Gán lấy hàng</td>
+                                    <td class="text-start fw-semibold">Điều phối Shipper, VRPTW &amp; Đóng ca hàng tồn</td>
                                     <td><span class="le-badge le-badge-success">Toàn quyền</span></td>
                                     <td><span class="le-badge le-badge-success">Thực thi</span></td>
                                     <td><span class="le-badge le-badge-neutral">—</span></td>
-                                    <td><span class="le-badge le-badge-info">Xem</span></td>
-                                    <td><span class="le-badge le-badge-neutral">—</span></td>
-                                    <td><span class="le-badge le-badge-info">Xem</span></td>
                                 </tr>
                                 <tr>
-                                    <td class="text-start fw-semibold">Tiếp nhận Hub gốc &amp; Cân đo lại (Reweigh)</td>
+                                    <td class="text-start fw-semibold">Tiếp nhận Hub, Cân đo &amp; Trung chuyển Linehaul</td>
                                     <td><span class="le-badge le-badge-success">Toàn quyền</span></td>
-                                    <td><span class="le-badge le-badge-neutral">—</span></td>
                                     <td><span class="le-badge le-badge-success">Thực thi</span></td>
-                                    <td><span class="le-badge le-badge-info">Xem</span></td>
-                                    <td><span class="le-badge le-badge-neutral">—</span></td>
                                     <td><span class="le-badge le-badge-neutral">—</span></td>
                                 </tr>
                                 <tr>
                                     <td class="text-start fw-semibold">Quản lý Mạng lưới Hub &amp; Phân vùng Phường/Xã</td>
                                     <td><span class="le-badge le-badge-success">CRUD</span></td>
-                                    <td><span class="le-badge le-badge-info">Xem</span></td>
-                                    <td><span class="le-badge le-badge-info">Xem</span></td>
-                                    <td><span class="le-badge le-badge-info">Xem</span></td>
-                                    <td><span class="le-badge le-badge-info">Xem</span></td>
-                                    <td><span class="le-badge le-badge-info">Xem</span></td>
+                                    <td><span class="le-badge le-badge-info">Xem &amp; Ánh xạ</span></td>
+                                    <td><span class="le-badge le-badge-neutral">—</span></td>
                                 </tr>
                                 <tr>
                                     <td class="text-start fw-semibold">Quản lý Nhân sự &amp; Hồ sơ Đội xe</td>
                                     <td><span class="le-badge le-badge-success">CRUD</span></td>
                                     <td><span class="le-badge le-badge-warning">Cấu hình xe</span></td>
                                     <td><span class="le-badge le-badge-neutral">—</span></td>
-                                    <td><span class="le-badge le-badge-neutral">—</span></td>
-                                    <td><span class="le-badge le-badge-neutral">—</span></td>
-                                    <td><span class="le-badge le-badge-neutral">—</span></td>
                                 </tr>
                                 <tr>
-                                    <td class="text-start fw-semibold">Biểu phí (Rate Cards) &amp; Gói dịch vụ</td>
+                                    <td class="text-start fw-semibold">Xác nhận nộp quỹ COD, Đối soát &amp; Thanh toán Shop</td>
+                                    <td><span class="le-badge le-badge-info">Chỉ xem</span></td>
+                                    <td><span class="le-badge le-badge-neutral">—</span></td>
+                                    <td><span class="le-badge le-badge-success">Thực thi</span></td>
+                                </tr>
+                                <tr>
+                                    <td class="text-start fw-semibold">Biểu phí &amp; Gói dịch vụ</td>
                                     <td><span class="le-badge le-badge-success">Ban hành</span></td>
                                     <td><span class="le-badge le-badge-neutral">—</span></td>
-                                    <td><span class="le-badge le-badge-neutral">—</span></td>
                                     <td><span class="le-badge le-badge-info">Xem</span></td>
-                                    <td><span class="le-badge le-badge-info">COD</span></td>
+                                </tr>
+                                <tr>
+                                    <td class="text-start fw-semibold">Cấu hình hệ thống &amp; Nhật ký truy cập thông tin cá nhân</td>
+                                    <td><span class="le-badge le-badge-success">Toàn quyền</span></td>
+                                    <td><span class="le-badge le-badge-neutral">—</span></td>
                                     <td><span class="le-badge le-badge-neutral">—</span></td>
                                 </tr>
                             </tbody>
@@ -346,11 +334,12 @@
                                 </div>
                             </div>
                             <div class="col-6 col-md-4">
-                                <select id="audit-category-filter" class="form-select" style="font-size:13px;" aria-label="Lọc nhóm nhật ký">
-                                    <option value="">Tất cả nhóm sự kiện</option>
-                                    <option value="SHIPMENT">Vận đơn &amp; Giao nhận</option>
-                                    <option value="USER">Nhân sự &amp; Đăng nhập</option>
-                                    <option value="HUB">Mạng lưới Hub</option>
+                                <select id="audit-category-filter" class="form-select" style="font-size:13px;" aria-label="Lọc theo trường PII">
+                                    <option value="">Tất cả trường thông tin cá nhân</option>
+                                    <option value="SENDER_PHONE">SĐT người gửi</option>
+                                    <option value="SENDER_ADDRESS">Địa chỉ người gửi</option>
+                                    <option value="RECEIVER_PHONE">SĐT người nhận</option>
+                                    <option value="RECEIVER_ADDRESS">Địa chỉ người nhận</option>
                                 </select>
                             </div>
                             <div class="col-6 col-md-3 text-end">
@@ -367,11 +356,11 @@
                             <thead>
                                 <tr>
                                     <th>Thời gian</th>
-                                    <th>Phân hệ</th>
-                                    <th>Hành động</th>
-                                    <th>Đối tượng</th>
-                                    <th>Chi tiết / Dữ liệu liên quan</th>
-                                    <th>Mức độ</th>
+                                    <th>Trường PII</th>
+                                    <th>Mục đích truy cập</th>
+                                    <th>Mã đơn / Đối tượng</th>
+                                    <th>Người truy cập / IP</th>
+                                    <th>Trạng thái</th>
                                 </tr>
                             </thead>
                             <tbody id="audit-table-body">

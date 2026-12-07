@@ -613,7 +613,7 @@
 
                 const gapNote = '<div class="le-cod-info-note">'
                     + '<i data-lucide="info" style="width:15px;height:15px;flex-shrink:0;margin-top:2px;" aria-hidden="true"></i>'
-                    + '<span>Dưới đây là các giao dịch <strong>Shipper đã thu tiền hộ</strong> mới nhất từ sổ giao dịch. API hiện tại chưa cung cấp danh sách lọc riêng các đơn chưa nộp quỹ kèm tên Shipper và trạng thái phiên nộp quỹ (cần bổ sung API backend chuyên biệt cho trạng thái giữ quỹ theo từng đơn).</span>'
+                    + '<span>Danh sách các giao dịch <strong>Shipper đã thu tiền hộ</strong> mới nhất được ghi nhận trong sổ cái COD. Khi Shipper mở phiên nộp quỹ và Kế toán xác nhận, khoản tiền sẽ chuyển sang Bước 2.</span>'
                     + '</div>';
 
                 const tableHtml = txs.length
@@ -688,7 +688,7 @@
 
             const gapNote = '<div class="le-cod-info-note">'
                 + '<i data-lucide="info" style="width:15px;height:15px;flex-shrink:0;margin-top:2px;" aria-hidden="true"></i>'
-                + '<span>Tổng số tiền chờ thanh toán hiện là <strong>' + common.escapeHtml(common.formatVnd(s.awaitingSettlementGoodsCod || 0)) + '</strong>. API hiện tại chưa cung cấp danh sách từng vận đơn đã nộp quỹ nhưng chưa được đưa vào phiên đối soát. Bên dưới là các phiên đối soát đang xử lý (Bản nháp / Đã xác nhận) nếu có.</span>'
+                + '<span>Tổng số tiền chờ thanh toán hiện là <strong>' + common.escapeHtml(common.formatVnd(s.awaitingSettlementGoodsCod || 0)) + '</strong> (bao gồm các đơn đã nộp quỹ về bưu cục và đang đợi chốt phiên thanh toán). Bên dưới là các phiên đối soát đang xử lý nếu có.</span>'
                 + '</div>';
 
             const batchListHtml = openBatches.length

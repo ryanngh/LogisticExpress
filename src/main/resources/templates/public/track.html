@@ -128,7 +128,7 @@
                     <div id="track-delivered-banner" class="le-delivered-banner mb-4 d-none">
                         <i data-lucide="check-circle-2" style="width:26px;height:26px;flex-shrink:0;" aria-hidden="true"></i>
                         <div>
-                            <div class="fw-bold" style="font-size:0.95rem;">Kiện hàng đã được giao thành công!</div>
+                            <div class="fw-bold" style="font-size:0.95rem;">Kiện hàng đã được giao thành công</div>
                             <div id="track-delivered-time" style="font-size:0.825rem;">Hoàn tất bàn giao tới người nhận.</div>
                         </div>
                     </div>
@@ -141,6 +141,7 @@
                                     <span class="fw-semibold text-uppercase" style="font-size:0.72rem;letter-spacing:0.06em;color:var(--le-muted);">Mã vận đơn</span>
                                     <span id="res-service" class="le-status-pill is-neutral">Tiêu chuẩn</span>
                                     <span id="res-status-pill" class="le-status-pill is-primary">Đang xử lý</span>
+                                    <span id="res-ws-status" class="le-status-pill is-neutral d-none">Trực tuyến</span>
                                 </div>
                                 <div class="d-flex align-items-center gap-2 mt-2">
                                     <p id="res-code" class="mb-0 fw-bold" style="font-size:1.45rem;font-variant-numeric:tabular-nums;color:var(--le-on-surface);">—</p>
@@ -257,6 +258,8 @@
 
 <th:block th:fragment="extraScripts">
     <script th:src="@{/js/landing/landing.js}"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7/bundles/stomp.umd.min.js"></script>
     <script th:src="@{/js/public/track.js}"></script>
 </th:block>
 </html>

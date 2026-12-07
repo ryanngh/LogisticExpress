@@ -10,7 +10,7 @@
 
     const ZONE_LABELS = {
         INTRA_PROVINCE: 'Nội tỉnh',
-        INTRA_REGION: 'Nội miền',
+        SAME_REGION: 'Nội miền',
         INTER_REGION: 'Liên miền'
     };
 
@@ -109,17 +109,40 @@
         }
     }
 
-    async function requestQuote() {
+    function resetQuoteSummary() {
+        document.getElementById('volume-weight').textContent = '—';
+        document.getElementById('chargeable-weight').textContent = '—';
+        document.getElementById('res-zone').textContent = '—';
+        document.getElementById('res-service-name').textContent = '—';
+        document.getElementById('res-base-fee').textContent = '0 đ';
+        document.getElementById('res-insurance-fee').textContent = '0 đ';
+        document.getElementById('res-return-fee').textContent = '0 đ';
+        document.getElementById('res-shipping-fee').textContent = '0 đ';
+        document.getElementById('res-collect').textContent = '0 đ';
+    }
+
+    async function requestQuote(explicitSubmit) {
         const senderProvinceCode = senderProvinceEl.value;
         const receiverProvinceCode = receiverProvinceEl.value;
-        if (!senderProvinceCode || !receiverProvinceCode) return;
+        const actualWeightGram = Number(document.getElementById('weight').value) || 0;
+        if (!senderProvinceCode || !receiverProvinceCode || actualWeightGram < 1) {
+            resetQuoteSummary();
+            if (explicitSubmit && actualWeightGram < 1) {
+                showError('Vui lòng nhập trọng lượng thực tế (tối thiểu 1 gram).');
+            } else {
+                showError('');
+            }
+            return;
+        }
 
         const selectedService = document.querySelector('input[name="serviceTypeCode"]:checked');
         const serviceTypeCode = selectedService ? selectedService.value : 'STANDARD';
-        const actualWeightGram = Math.max(1, Number(document.getElementById('weight').value) || 1);
-        const lengthCm = Math.max(1, Number(document.getElementById('length').value) || 1);
-        const widthCm = Math.max(1, Number(document.getElementById('width').value) || 1);
-        const heightCm = Math.max(1, Number(document.getElementById('height').value) || 1);
+        const lenVal = Number(document.getElementById('length').value) || 0;
+        const widVal = Number(document.getElementById('width').value) || 0;
+        const heiVal = Number(document.getElementById('height').value) || 0;
+        const lengthCm = lenVal > 0 ? lenVal : null;
+        const widthCm = widVal > 0 ? widVal : null;
+        const heightCm = heiVal > 0 ? heiVal : null;
         const declaredValue = Math.max(0, Number(document.getElementById('declared-value').value) || 0);
         const codAmount = Math.max(0, Number(document.getElementById('cod-amount').value) || 0);
         const feePayer = document.getElementById('fee-payer').value || 'SENDER';
@@ -186,7 +209,7 @@
 
     form.addEventListener('submit', (e) => {
         e.preventDefault();
-        requestQuote();
+        requestQuote(true);
     });
     form.addEventListener('input', scheduleQuote);
     form.addEventListener('change', scheduleQuote);
@@ -196,6 +219,6 @@
     }
 
     Promise.all([loadProvinces(), loadServiceTypes()]).then(() => {
-        requestQuote();
+        requestQuote(false);
     });
 })();

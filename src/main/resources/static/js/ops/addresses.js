@@ -27,7 +27,12 @@
         csvEntityType: 'WARD',
         csvFile: null,
         csvParsed: null,
-        createUnitType: 'WARD'
+        createUnitType: 'WARD',
+        unitModalMode: 'CREATE',
+        editingUnitCode: null,
+        mappingPage: 0,
+        mappingTotalPages: 1,
+        mappingTotalElements: 0
     };
 
     let assignModalInstance = null;
@@ -35,14 +40,10 @@
     let createUnitModalInstance = null;
     let mappingModalInstance = null;
     let verifyQueueModalInstance = null;
+    let mappingSearchTimer = null;
 
     function showAlert(type, message) {
-        const el = document.getElementById('addr-alert');
-        if (!el) return;
-        el.className = 'alert alert-' + type + ' mb-4';
-        el.textContent = message;
-        el.classList.remove('d-none');
-        global.setTimeout(function () { el.classList.add('d-none'); }, 5000);
+        global.opsCommon.showToast(message, type);
     }
 
     async function safeJson(url) {
@@ -242,9 +243,12 @@
                 : '<span class="text-muted small">—</span>';
 
             const actionCol = state.isAdmin
-                ? '<button type="button" class="le-btn le-btn-tertiary" style="min-height:30px;padding:3px 10px;font-size:12px;" data-assign-single="' + esc(w.code) + '">' +
-                    (hub ? 'Đổi Hub' : 'Gán Hub') +
-                  '</button>'
+                ? '<div class="d-inline-flex align-items-center justify-content-end gap-1">' +
+                    '<button type="button" class="le-btn le-btn-tertiary" style="min-height:30px;padding:3px 10px;font-size:12px;" data-edit-ward="' + esc(w.code) + '">Sửa</button>' +
+                    '<button type="button" class="le-btn le-btn-tertiary" style="min-height:30px;padding:3px 10px;font-size:12px;" data-assign-single="' + esc(w.code) + '">' +
+                      (hub ? 'Đổi Hub' : 'Gán Hub') +
+                    '</button>' +
+                  '</div>'
                 : (hasCoords
                     ? '<a href="' + mapsUrl + '" target="_blank" rel="noopener" class="small fw-semibold text-decoration-none">Bản đồ</a>'
                     : '<span class="text-muted small">—</span>');
@@ -266,6 +270,14 @@
                     if (chk.checked) state.selectedWardCodes.add(code);
                     else state.selectedWardCodes.delete(code);
                     updateBulkButton();
+                });
+            });
+
+            tbody.querySelectorAll('[data-edit-ward]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    const code = btn.getAttribute('data-edit-ward');
+                    const found = state.wards.find(function (item) { return item.code === code; });
+                    if (found) openEditWardModal(found);
                 });
             });
 
@@ -291,6 +303,9 @@
         const reg = REGION_LABELS[prov.region] ? REGION_LABELS[prov.region].label : prov.region;
         if (titleEl) titleEl.textContent = 'Phường / Xã thuộc ' + prov.name;
         if (subEl) subEl.textContent = 'Mã tỉnh: ' + prov.code + ' · Khu vực: ' + reg;
+
+        const editProvBtn = document.getElementById('btn-edit-selected-province');
+        if (editProvBtn) editProvBtn.classList.toggle('d-none', !(state.isAdmin && prov));
 
         const tbody = document.getElementById('ward-table-body');
         if (tbody) {
@@ -862,11 +877,33 @@
         clearCreateUnitValidation();
     }
 
+    function setUnitCodeReadOnly(isReadOnly) {
+        ['cau-prov-code', 'cau-ward-code'].forEach(function (id) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.readOnly = isReadOnly;
+            el.classList.toggle('bg-light', isReadOnly);
+        });
+    }
+
     function openCreateAdminUnitModal() {
         const form = document.getElementById('create-admin-unit-form');
         if (form) form.reset();
+        state.unitModalMode = 'CREATE';
+        state.editingUnitCode = null;
+        setUnitCodeReadOnly(false);
         populateProvinceDropdowns();
         populateHubDropdowns();
+
+        const typeGroup = document.getElementById('cau-unit-type-group');
+        if (typeGroup) typeGroup.classList.remove('d-none');
+
+        const titleEl = document.getElementById('createAdminUnitModalTitle');
+        const subEl = document.getElementById('createAdminUnitModalSubtitle');
+        const submitLbl = document.getElementById('cau-submit-label');
+        if (titleEl) titleEl.textContent = 'Thêm đơn vị hành chính';
+        if (subEl) subEl.textContent = 'Bổ sung Tỉnh/Thành phố hoặc Phường/Xã vào chuẩn địa giới hành chính 2 cấp.';
+        if (submitLbl) submitLbl.textContent = 'Lưu đơn vị hành chính';
 
         const defaultType = state.provinces.length > 0 ? 'WARD' : 'PROVINCE';
         updateCreateUnitTypeUI(defaultType);
@@ -882,26 +919,96 @@
         if (createUnitModalInstance) createUnitModalInstance.show();
     }
 
+    function openEditProvinceModal(prov) {
+        if (!prov) return;
+        const form = document.getElementById('create-admin-unit-form');
+        if (form) form.reset();
+        state.unitModalMode = 'EDIT';
+        state.editingUnitCode = prov.code;
+        updateCreateUnitTypeUI('PROVINCE');
+        setUnitCodeReadOnly(true);
+
+        const typeGroup = document.getElementById('cau-unit-type-group');
+        if (typeGroup) typeGroup.classList.add('d-none');
+
+        const titleEl = document.getElementById('createAdminUnitModalTitle');
+        const subEl = document.getElementById('createAdminUnitModalSubtitle');
+        const submitLbl = document.getElementById('cau-submit-label');
+        if (titleEl) titleEl.textContent = 'Cập nhật Tỉnh / Thành phố';
+        if (subEl) subEl.textContent = 'Chỉnh sửa tên hiển thị hoặc khu vực miền của Tỉnh/Thành phố.';
+        if (submitLbl) submitLbl.textContent = 'Lưu thay đổi';
+
+        document.getElementById('cau-prov-code').value = prov.code || '';
+        document.getElementById('cau-prov-name').value = prov.name || '';
+        document.getElementById('cau-prov-region').value = prov.region || '';
+
+        if (!createUnitModalInstance && global.bootstrap) {
+            createUnitModalInstance = new global.bootstrap.Modal(document.getElementById('createAdminUnitModal'));
+        }
+        if (createUnitModalInstance) createUnitModalInstance.show();
+    }
+
+    function openEditWardModal(ward) {
+        if (!ward) return;
+        const form = document.getElementById('create-admin-unit-form');
+        if (form) form.reset();
+        populateProvinceDropdowns();
+        populateHubDropdowns();
+
+        state.unitModalMode = 'EDIT';
+        state.editingUnitCode = ward.code;
+        updateCreateUnitTypeUI('WARD');
+        setUnitCodeReadOnly(true);
+
+        const typeGroup = document.getElementById('cau-unit-type-group');
+        if (typeGroup) typeGroup.classList.add('d-none');
+
+        const titleEl = document.getElementById('createAdminUnitModalTitle');
+        const subEl = document.getElementById('createAdminUnitModalSubtitle');
+        const submitLbl = document.getElementById('cau-submit-label');
+        if (titleEl) titleEl.textContent = 'Cập nhật Phường / Xã';
+        if (subEl) subEl.textContent = 'Chỉnh sửa tên, Tỉnh/Thành trực thuộc, tọa độ tâm GPS hoặc Hub phụ trách.';
+        if (submitLbl) submitLbl.textContent = 'Lưu thay đổi';
+
+        document.getElementById('cau-ward-province').value = ward.provinceCode || (state.selectedProvince ? state.selectedProvince.code : '');
+        document.getElementById('cau-ward-code').value = ward.code || '';
+        document.getElementById('cau-ward-name').value = ward.name || '';
+        document.getElementById('cau-ward-lat').value = ward.centerLat != null ? ward.centerLat : '';
+        document.getElementById('cau-ward-lng').value = ward.centerLng != null ? ward.centerLng : '';
+        document.getElementById('cau-ward-hub').value = ward.assignedHubId || '';
+
+        if (!createUnitModalInstance && global.bootstrap) {
+            createUnitModalInstance = new global.bootstrap.Modal(document.getElementById('createAdminUnitModal'));
+        }
+        if (createUnitModalInstance) createUnitModalInstance.show();
+    }
+
     async function handleCreateAdminUnitSubmit(e) {
         e.preventDefault();
         clearCreateUnitValidation();
 
+        const isEdit = state.unitModalMode === 'EDIT';
         const isProv = state.createUnitType === 'PROVINCE';
         let firstInvalid = null;
         let endpoint = '';
+        let method = isEdit ? 'PUT' : 'POST';
         let payload = null;
         let keepProvinceCode = state.selectedProvince ? state.selectedProvince.code : null;
         let successLabel = '';
 
         if (isProv) {
-            const code = (document.getElementById('cau-prov-code').value || '').trim().toUpperCase();
+            const code = isEdit
+                ? state.editingUnitCode
+                : (document.getElementById('cau-prov-code').value || '').trim().toUpperCase();
             const name = (document.getElementById('cau-prov-name').value || '').trim();
             const region = (document.getElementById('cau-prov-region').value || '').trim().toUpperCase();
 
-            if (!code || code.length > 20) {
-                firstInvalid = firstInvalid || setFieldError('cau-prov-code', 'cau-prov-code-err', 'Vui lòng nhập mã Tỉnh/Thành (1–20 ký tự).');
-            } else if (state.provinces.some(function (p) { return (p.code || '').toUpperCase() === code; })) {
-                firstInvalid = firstInvalid || setFieldError('cau-prov-code', 'cau-prov-code-err', 'Mã Tỉnh/Thành "' + code + '" đã tồn tại trong danh mục.');
+            if (!isEdit) {
+                if (!code || code.length > 20) {
+                    firstInvalid = firstInvalid || setFieldError('cau-prov-code', 'cau-prov-code-err', 'Vui lòng nhập mã Tỉnh/Thành (1–20 ký tự).');
+                } else if (state.provinces.some(function (p) { return (p.code || '').toUpperCase() === code; })) {
+                    firstInvalid = firstInvalid || setFieldError('cau-prov-code', 'cau-prov-code-err', 'Mã Tỉnh/Thành "' + code + '" đã tồn tại trong danh mục.');
+                }
             }
 
             if (!name || name.length > 100) {
@@ -912,13 +1019,19 @@
                 firstInvalid = firstInvalid || setFieldError('cau-prov-region', 'cau-prov-region-err', 'Vui lòng chọn khu vực miền (Bắc / Trung / Nam).');
             }
 
-            endpoint = '/api/ops/addresses/provinces';
-            payload = { code: code, name: name, region: region };
+            endpoint = isEdit
+                ? '/api/ops/addresses/provinces/' + encodeURIComponent(code)
+                : '/api/ops/addresses/provinces';
+            payload = isEdit
+                ? { name: name, region: region }
+                : { code: code, name: name, region: region };
             keepProvinceCode = code;
             successLabel = 'Tỉnh/Thành phố "' + name + '" (' + code + ')';
         } else {
             const provinceCode = (document.getElementById('cau-ward-province').value || '').trim();
-            const code = (document.getElementById('cau-ward-code').value || '').trim().toUpperCase();
+            const code = isEdit
+                ? state.editingUnitCode
+                : (document.getElementById('cau-ward-code').value || '').trim().toUpperCase();
             const name = (document.getElementById('cau-ward-name').value || '').trim();
             const latRaw = (document.getElementById('cau-ward-lat').value || '').trim();
             const lngRaw = (document.getElementById('cau-ward-lng').value || '').trim();
@@ -928,11 +1041,13 @@
                 firstInvalid = firstInvalid || setFieldError('cau-ward-province', 'cau-ward-province-err', 'Vui lòng chọn Tỉnh/Thành phố trực thuộc.');
             }
 
-            if (!code || code.length > 20) {
-                firstInvalid = firstInvalid || setFieldError('cau-ward-code', 'cau-ward-code-err', 'Vui lòng nhập mã Phường/Xã (1–20 ký tự).');
-            } else if (state.selectedProvince && state.selectedProvince.code === provinceCode &&
-                state.wards.some(function (w) { return (w.code || '').toUpperCase() === code; })) {
-                firstInvalid = firstInvalid || setFieldError('cau-ward-code', 'cau-ward-code-err', 'Mã Phường/Xã "' + code + '" đã tồn tại trong Tỉnh này.');
+            if (!isEdit) {
+                if (!code || code.length > 20) {
+                    firstInvalid = firstInvalid || setFieldError('cau-ward-code', 'cau-ward-code-err', 'Vui lòng nhập mã Phường/Xã (1–20 ký tự).');
+                } else if (state.selectedProvince && state.selectedProvince.code === provinceCode &&
+                    state.wards.some(function (w) { return (w.code || '').toUpperCase() === code; })) {
+                    firstInvalid = firstInvalid || setFieldError('cau-ward-code', 'cau-ward-code-err', 'Mã Phường/Xã "' + code + '" đã tồn tại trong Tỉnh này.');
+                }
             }
 
             if (!name || name.length > 120) {
@@ -954,15 +1069,25 @@
                 }
             }
 
-            endpoint = '/api/ops/addresses/wards';
-            payload = {
-                provinceCode: provinceCode,
-                code: code,
-                name: name,
-                centerLat: centerLat,
-                centerLng: centerLng,
-                assignedHubId: hubId || null
-            };
+            endpoint = isEdit
+                ? '/api/ops/addresses/wards/' + encodeURIComponent(code)
+                : '/api/ops/addresses/wards';
+            payload = isEdit
+                ? {
+                    provinceCode: provinceCode,
+                    name: name,
+                    centerLat: centerLat,
+                    centerLng: centerLng,
+                    assignedHubId: hubId || null
+                }
+                : {
+                    provinceCode: provinceCode,
+                    code: code,
+                    name: name,
+                    centerLat: centerLat,
+                    centerLng: centerLng,
+                    assignedHubId: hubId || null
+                };
             keepProvinceCode = provinceCode;
             successLabel = 'Phường/Xã "' + name + '" (' + code + ')';
         }
@@ -976,21 +1101,22 @@
         btn.disabled = true;
         try {
             const res = await global.apiFetch(endpoint, {
-                method: 'POST',
+                method: method,
                 body: payload
             });
 
             if (res.status === 404 || res.status === 405 || res.status === 501) {
                 setCreateUnitAlert(
                     'warning',
-                    'Dữ liệu ' + successLabel + ' đã hợp lệ, nhưng API backend POST ' + endpoint +
-                    ' chưa được triển khai (đã ghi nhận tại ui-public-track-and-quote.md).'
+                    isEdit
+                        ? 'Không tìm thấy đơn vị hành chính cần cập nhật hoặc API chưa khả dụng.'
+                        : 'Tính năng tạo mới trực tiếp hiện chưa được mở trên máy chủ. Vui lòng dùng tính năng Nhập CSV địa giới.'
                 );
                 return;
             }
 
             if (!res.ok) {
-                let msg = 'Không thể lưu đơn vị hành chính mới.';
+                let msg = isEdit ? 'Không thể cập nhật đơn vị hành chính.' : 'Không thể lưu đơn vị hành chính mới.';
                 try {
                     const data = await res.json();
                     if (data && data.message) msg = data.message;
@@ -1000,7 +1126,9 @@
             }
 
             if (createUnitModalInstance) createUnitModalInstance.hide();
-            showAlert('success', 'Đã thêm mới ' + successLabel + ' vào danh mục địa giới 2 cấp.');
+            showAlert('success', isEdit
+                ? ('Đã cập nhật ' + successLabel + '.')
+                : ('Đã thêm mới ' + successLabel + ' vào danh mục địa giới 2 cấp.'));
             await loadAddressData(keepProvinceCode);
         } catch (_) {
             setCreateUnitAlert('danger', 'Lỗi kết nối máy chủ khi lưu đơn vị hành chính.');
@@ -1082,13 +1210,36 @@
         badge.textContent = data && typeof data.count === 'number' ? String(data.count) : '0';
     }
 
+    function updateMappingPaginationUI() {
+        const infoEl = document.getElementById('mapping-pagination-info');
+        const labelEl = document.getElementById('mapping-page-label');
+        const prevBtn = document.getElementById('btn-mapping-prev');
+        const nextBtn = document.getElementById('btn-mapping-next');
+        const totalPages = Math.max(1, state.mappingTotalPages);
+        const current = Math.min(state.mappingPage + 1, totalPages);
+        const fmt = global.opsCommon.formatNumber;
+        if (infoEl) {
+            infoEl.textContent = 'Hiển thị ' + fmt(state.mappings.length) + ' / ' + fmt(state.mappingTotalElements) + ' quy tắc';
+        }
+        if (labelEl) {
+            labelEl.textContent = 'Trang ' + fmt(current) + ' / ' + fmt(totalPages);
+        }
+        if (prevBtn) prevBtn.disabled = state.mappingPage <= 0;
+        if (nextBtn) nextBtn.disabled = state.mappingPage >= totalPages - 1;
+    }
+
     async function loadMappings() {
         const tbody = document.getElementById('mapping-table-body');
         if (!tbody) return;
         const q = (document.getElementById('mapping-search') && document.getElementById('mapping-search').value || '').trim();
-        const url = '/api/ops/addresses/mappings?size=100' + (q ? '&keyword=' + encodeURIComponent(q) : '');
+        const url = '/api/ops/addresses/mappings?page=' + state.mappingPage + '&size=50' + (q ? '&keyword=' + encodeURIComponent(q) : '');
         const page = await safeJson(url);
         state.mappings = page && Array.isArray(page.content) ? page.content : [];
+        state.mappingPage = page && typeof page.number === 'number' ? page.number : 0;
+        state.mappingTotalPages = page && typeof page.totalPages === 'number' ? Math.max(1, page.totalPages) : 1;
+        state.mappingTotalElements = page && typeof page.totalElements === 'number' ? page.totalElements : state.mappings.length;
+        updateMappingPaginationUI();
+
         if (state.mappings.length === 0) {
             tbody.innerHTML = '<tr><td colspan="4" class="text-center py-4 text-muted">Không có quy tắc ánh xạ nào.</td></tr>';
             return;
@@ -1299,7 +1450,7 @@
             return;
         }
         if (verifyQueueModalInstance) verifyQueueModalInstance.hide();
-        showAlert('success', 'Đã xác nhận địa chỉ đạt trạng thái VERIFIED.');
+        showAlert('success', 'Đã xác nhận địa chỉ hợp lệ.');
         loadReviewQueue();
     }
 
@@ -1315,7 +1466,33 @@
         });
 
         const mapSearch = document.getElementById('mapping-search');
-        if (mapSearch) mapSearch.addEventListener('input', loadMappings);
+        if (mapSearch) {
+            mapSearch.addEventListener('input', function () {
+                if (mappingSearchTimer) global.clearTimeout(mappingSearchTimer);
+                mappingSearchTimer = global.setTimeout(function () {
+                    state.mappingPage = 0;
+                    loadMappings();
+                }, 250);
+            });
+        }
+        const mapPrevBtn = document.getElementById('btn-mapping-prev');
+        if (mapPrevBtn) {
+            mapPrevBtn.addEventListener('click', function () {
+                if (state.mappingPage > 0) {
+                    state.mappingPage--;
+                    loadMappings();
+                }
+            });
+        }
+        const mapNextBtn = document.getElementById('btn-mapping-next');
+        if (mapNextBtn) {
+            mapNextBtn.addEventListener('click', function () {
+                if (state.mappingPage < state.mappingTotalPages - 1) {
+                    state.mappingPage++;
+                    loadMappings();
+                }
+            });
+        }
         const openMapBtn = document.getElementById('btn-open-create-mapping');
         if (openMapBtn) openMapBtn.addEventListener('click', function () { openMappingModal(null); });
         const mapProvSel = document.getElementById('map-new-province');
@@ -1438,9 +1615,16 @@
         const importCsvForm = document.getElementById('import-address-csv-form');
         if (importCsvForm) importCsvForm.addEventListener('submit', handleImportCsvSubmit);
 
-        // Create Administrative Unit modal bindings
+        // Create / Edit Administrative Unit modal bindings
         const openCreateUnitBtn = document.getElementById('btn-open-create-admin-unit');
         if (openCreateUnitBtn) openCreateUnitBtn.addEventListener('click', openCreateAdminUnitModal);
+
+        const editProvBtn = document.getElementById('btn-edit-selected-province');
+        if (editProvBtn) {
+            editProvBtn.addEventListener('click', function () {
+                if (state.selectedProvince) openEditProvinceModal(state.selectedProvince);
+            });
+        }
 
         document.querySelectorAll('[data-unit-type]').forEach(function (btn) {
             btn.addEventListener('click', function () {

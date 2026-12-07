@@ -9,6 +9,10 @@
     const stateLoading = document.getElementById('track-state-loading');
     const stateNotFound = document.getElementById('track-state-notfound');
     const stateResult = document.getElementById('track-state-result');
+    const wsStatusEl = document.getElementById('res-ws-status');
+
+    let stompClient = null;
+    let subscribedCode = null;
 
     const STATUS_META = {
         CREATED: { label: 'Đã tạo đơn', pillClass: 'is-neutral' },
@@ -58,6 +62,79 @@
         stateLoading.classList.toggle('d-none', name !== 'loading');
         stateNotFound.classList.toggle('d-none', name !== 'notfound');
         stateResult.classList.toggle('d-none', name !== 'result');
+        if (name !== 'result') {
+            disconnectRealtime();
+        }
+    }
+
+    function setWsBadge(connected, label) {
+        if (!wsStatusEl) return;
+        if (!label) {
+            wsStatusEl.classList.add('d-none');
+            return;
+        }
+        wsStatusEl.classList.remove('d-none', 'is-neutral', 'is-success');
+        wsStatusEl.classList.add(connected ? 'is-success' : 'is-neutral');
+        wsStatusEl.textContent = label;
+    }
+
+    function disconnectRealtime() {
+        subscribedCode = null;
+        if (stompClient) {
+            try {
+                stompClient.deactivate();
+            } catch (_) {
+                // ignore cleanup errors
+            }
+            stompClient = null;
+        }
+        setWsBadge(false, '');
+    }
+
+    async function refreshResultQuiet(code) {
+        try {
+            const resp = await fetch('/api/public/track/' + encodeURIComponent(code), {
+                headers: { Accept: 'application/json' }
+            });
+            if (!resp.ok) return;
+            const data = await resp.json();
+            renderResult(data, true);
+        } catch (_) {
+            // Keep current view on transient refresh failure
+        }
+    }
+
+    function connectRealtime(code) {
+        if (!code || subscribedCode === code) return;
+        disconnectRealtime();
+        if (typeof window.SockJS !== 'function' || !window.StompJs || !window.StompJs.Client) {
+            return;
+        }
+        subscribedCode = code;
+        try {
+            const client = new window.StompJs.Client({
+                webSocketFactory: () => new window.SockJS('/ws'),
+                reconnectDelay: 5000,
+                onConnect: () => {
+                    setWsBadge(true, 'Cập nhật trực tiếp');
+                    client.subscribe('/topic/tracking/' + code, () => {
+                        refreshResultQuiet(code);
+                    });
+                },
+                onStompError: () => {
+                    setWsBadge(false, '');
+                },
+                onWebSocketClose: () => {
+                    if (subscribedCode === code) {
+                        setWsBadge(false, '');
+                    }
+                }
+            });
+            stompClient = client;
+            client.activate();
+        } catch (_) {
+            setWsBadge(false, '');
+        }
     }
 
     function renderResult(data) {
@@ -137,6 +214,9 @@
 
         showState('result');
         refreshIcons();
+        if (data && data.trackingCode && !arguments[1]) {
+            connectRealtime(data.trackingCode);
+        }
     }
 
     async function lookupCode(rawCode, pushUrl) {
@@ -205,6 +285,7 @@
     }
 
     refreshIcons();
+    window.addEventListener('beforeunload', disconnectRealtime);
     const initialCode = mainEl ? (mainEl.getAttribute('data-initial-code') || '').trim() : '';
     if (initialCode) {
         lookupCode(initialCode, false);
