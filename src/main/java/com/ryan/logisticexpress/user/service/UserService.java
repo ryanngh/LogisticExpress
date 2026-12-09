@@ -7,6 +7,8 @@ import com.ryan.logisticexpress.common.exception.BadRequestException;
 import com.ryan.logisticexpress.common.exception.ConflictException;
 import com.ryan.logisticexpress.common.exception.ForbiddenException;
 import com.ryan.logisticexpress.common.exception.ResourceNotFoundException;
+import com.ryan.logisticexpress.hub.entity.Hub;
+import com.ryan.logisticexpress.hub.enums.HubLevel;
 import com.ryan.logisticexpress.hub.service.HubOperationService;
 import com.ryan.logisticexpress.security.CustomUserDetailsService;
 import com.ryan.logisticexpress.user.dto.*;
@@ -25,7 +27,11 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -176,6 +182,66 @@ public class UserService {
     }
 
     @Transactional(readOnly = true)
+    public Optional<UUID> resolveScopedHubIdForActor(UUID actorUserId) {
+        if (actorUserId == null) {
+            throw new ForbiddenException("UNAUTHORIZED", "User is unauthenticated");
+        }
+        User actor = findUserById(actorUserId);
+        if (actor.hasRole(Role.ROLE_ADMIN) || actor.hasRole(Role.ROLE_ACCOUNTANT)) {
+            return Optional.empty();
+        }
+        UUID staffHubId = actor.getStaffProfile() != null ? actor.getStaffProfile().getHubId() : null;
+        if (staffHubId == null) {
+            throw new ForbiddenException("HUB_NOT_ASSIGNED", "Tài khoản điều phối chưa được gán Hub.");
+        }
+        return Optional.of(staffHubId);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<Set<UUID>> resolveViewableHubIdsForActor(UUID actorUserId) {
+        if (actorUserId == null) {
+            throw new ForbiddenException("UNAUTHORIZED", "User is unauthenticated");
+        }
+        User actor = findUserById(actorUserId);
+        if (actor.hasRole(Role.ROLE_ADMIN) || actor.hasRole(Role.ROLE_ACCOUNTANT)) {
+            return Optional.empty();
+        }
+        UUID staffHubId = actor.getStaffProfile() != null ? actor.getStaffProfile().getHubId() : null;
+        if (staffHubId == null) {
+            throw new ForbiddenException("HUB_NOT_ASSIGNED", "Tài khoản điều phối chưa được gán Hub.");
+        }
+        Set<UUID> ids = new LinkedHashSet<>();
+        ids.add(staffHubId);
+        if (hubOperationService != null) {
+            Hub hub = hubOperationService.getHubOrThrow(staffHubId);
+            if (hub.getLevel() == HubLevel.REGIONAL_HUB) {
+                ids.addAll(hubOperationService.listChildHubIds(hub.getId()));
+            }
+        }
+        return Optional.of(Set.copyOf(ids));
+    }
+
+    @Transactional(readOnly = true)
+    public List<StaffResponse> listStaffForOps(Role role, UUID requestedHubId, UUID actorUserId) {
+        Set<UUID> viewableHubIds = resolveViewableHubIdsForActor(actorUserId).orElse(null);
+        if (viewableHubIds != null) {
+            if (requestedHubId != null) {
+                if (!viewableHubIds.contains(requestedHubId)) {
+                    throw new ForbiddenException("HUB_ACCESS_DENIED", "You do not have access to this hub");
+                }
+                return listStaff(role, requestedHubId);
+            }
+            if (viewableHubIds.size() == 1) {
+                return listStaff(role, viewableHubIds.iterator().next());
+            }
+            return userRepository.findStaffByHubIdsAndRole(viewableHubIds, role).stream()
+                    .map(StaffResponse::from)
+                    .toList();
+        }
+        return listStaff(role, requestedHubId);
+    }
+
+    @Transactional(readOnly = true)
     public List<StaffResponse> listStaff(Role role, UUID hubId) {
         List<User> staff;
         if (hubId != null) {
@@ -191,6 +257,19 @@ public class UserService {
     @Transactional(readOnly = true)
     public List<StaffResponse> listStaff(Role role) {
         return listStaff(role, null);
+    }
+
+    @Transactional(readOnly = true)
+    public StaffResponse getStaffByIdForOps(UUID id, UUID actorUserId) {
+        User target = findUserById(id);
+        Set<UUID> viewableHubIds = resolveViewableHubIdsForActor(actorUserId).orElse(null);
+        if (viewableHubIds != null && !id.equals(actorUserId)) {
+            UUID targetHubId = target.getStaffProfile() != null ? target.getStaffProfile().getHubId() : null;
+            if (targetHubId == null || !viewableHubIds.contains(targetHubId)) {
+                throw new ForbiddenException("HUB_ACCESS_DENIED", "You do not have access to staff from another hub");
+            }
+        }
+        return StaffResponse.from(target);
     }
 
     @Transactional(readOnly = true)
@@ -218,6 +297,7 @@ public class UserService {
         if (!hasStaffRole) {
             throw new BadRequestException("INVALID_ROLE", "Staff user must have at least one internal role");
         }
+        assertOfficialRoles(request.roles());
 
         if (request.staffProfile() != null) {
             validateStaffProfileUniqueAndHub(null, request.staffProfile());
@@ -276,6 +356,7 @@ public class UserService {
         profile.setPhone(phone);
 
         if (request.roles() != null && !request.roles().isEmpty()) {
+            assertOfficialRoles(request.roles());
             if (!request.roles().equals(user.getRoles())) {
                 user.incrementTokenVersion();
             }
@@ -292,6 +373,19 @@ public class UserService {
         if (request.staffProfile() != null) {
             StaffProfile sp = buildOrUpdateStaffProfile(user, user.getStaffProfile(), request.staffProfile());
             user.setStaffProfile(sp);
+        } else if (user.getStaffProfile() != null && !user.hasRole(Role.ROLE_SHIPPER)) {
+            StaffProfile sp = user.getStaffProfile();
+            sp.setVehiclePlate(null);
+            sp.setMaxCapacityGram(null);
+            sp.setMaxOrdersPerShift(null);
+        } else if (user.getStaffProfile() != null && user.hasRole(Role.ROLE_SHIPPER)) {
+            StaffProfile sp = user.getStaffProfile();
+            if (sp.getMaxCapacityGram() == null) {
+                sp.setMaxCapacityGram(50000);
+            }
+            if (sp.getMaxOrdersPerShift() == null) {
+                sp.setMaxOrdersPerShift(35);
+            }
         }
 
         User saved = userRepository.save(user);
@@ -299,6 +393,37 @@ public class UserService {
             userDetailsService.evictUserAuthState(saved.getId());
         }
         return StaffResponse.from(saved);
+    }
+
+    private void assertOfficialRoles(Set<Role> roles) {
+        if (roles == null || roles.stream().anyMatch(r -> r == null || !r.isOfficial())) {
+            throw new BadRequestException("UNSUPPORTED_ROLE", "Role is outside the 5 supported system roles");
+        }
+    }
+
+    @Transactional
+    public StaffResponse upsertStaffProfileForOps(UUID userId, StaffProfileRequest request, UUID actorUserId) {
+        UUID scopedHubId = resolveScopedHubIdForActor(actorUserId).orElse(null);
+        if (scopedHubId != null) {
+            if (hubOperationService != null) {
+                Hub actorHub = hubOperationService.getHubOrThrow(scopedHubId);
+                if (actorHub.getLevel() != HubLevel.LOCAL_POST_OFFICE) {
+                    throw new ForbiddenException("LOCAL_HUB_REQUIRED", "Only local post office dispatchers can configure shipper profiles");
+                }
+            }
+            User target = findUserById(userId);
+            if (!target.hasRole(Role.ROLE_SHIPPER)) {
+                throw new ForbiddenException("HUB_ACCESS_DENIED", "Dispatcher can only configure shipper profiles");
+            }
+            UUID targetHubId = target.getStaffProfile() != null ? target.getStaffProfile().getHubId() : null;
+            if (targetHubId != null && !scopedHubId.equals(targetHubId)) {
+                throw new ForbiddenException("HUB_ACCESS_DENIED", "You do not have access to configure shipper from another hub");
+            }
+            if (!scopedHubId.equals(request.hubId())) {
+                throw new ForbiddenException("HUB_ACCESS_DENIED", "Dispatcher can only assign shipper to their own hub");
+            }
+        }
+        return upsertStaffProfile(userId, request);
     }
 
     @Transactional
@@ -350,9 +475,10 @@ public class UserService {
 
     private StaffProfile buildOrUpdateStaffProfile(User user, StaffProfile target, StaffProfileRequest req) {
         String empCode = req.employeeCode().trim().toUpperCase();
-        String plate = normalize(req.vehiclePlate());
-        int maxCap = req.maxCapacityGram() != null ? req.maxCapacityGram() : 50000;
-        int maxOrders = req.maxOrdersPerShift() != null ? req.maxOrdersPerShift() : 35;
+        boolean isShipper = user.hasRole(Role.ROLE_SHIPPER);
+        String plate = isShipper ? normalize(req.vehiclePlate()) : null;
+        Integer maxCap = isShipper ? (req.maxCapacityGram() != null ? req.maxCapacityGram() : 50000) : null;
+        Integer maxOrders = isShipper ? (req.maxOrdersPerShift() != null ? req.maxOrdersPerShift() : 35) : null;
 
         if (target == null) {
             return StaffProfile.builder()
@@ -376,6 +502,19 @@ public class UserService {
     @Transactional(readOnly = true)
     public User getUserEntityById(UUID id) {
         return findUserById(id);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> findStaffHubId(UUID userId) {
+        if (userId == null) {
+            return Optional.empty();
+        }
+        if (staffProfileRepository != null) {
+            return staffProfileRepository.findById(userId).map(StaffProfile::getHubId);
+        }
+        return userRepository.findById(userId)
+                .map(User::getStaffProfile)
+                .map(StaffProfile::getHubId);
     }
 
     @Transactional(readOnly = true)

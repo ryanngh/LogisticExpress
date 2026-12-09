@@ -7,7 +7,8 @@
          aria-modal="true"
          aria-labelledby="auth-modal-title"
          data-auth-card
-         th:attr="data-initial-tab=${initialTab != null ? initialTab : 'signin'},
+         th:with="resolvedTab=${initialTab != null && !#strings.isEmpty(initialTab) ? initialTab : 'signin'}"
+         th:attr="data-initial-tab=${resolvedTab},
                   data-next-url=${nextUrl != null ? nextUrl : ''},
                   data-standalone=${isModal ? 'false' : 'true'},
                   data-authenticated=${isAuthenticated != null && isAuthenticated ? 'true' : 'false'}">
@@ -50,22 +51,26 @@
         <button type="button"
                 role="tab"
                 class="le-auth-tab"
+                th:classappend="${resolvedTab == 'signin'} ? ' is-active'"
                 data-auth-tab="signin"
-                aria-selected="true">Đăng nhập</button>
+                th:attr="aria-selected=${resolvedTab == 'signin'}">Đăng nhập</button>
         <button type="button"
                 role="tab"
                 class="le-auth-tab"
+                th:classappend="${resolvedTab == 'signup'} ? ' is-active'"
                 data-auth-tab="signup"
-                aria-selected="false">Đăng kí</button>
+                th:attr="aria-selected=${resolvedTab == 'signup'}">Đăng ký</button>
         <button type="button"
                 role="tab"
                 class="le-auth-tab"
+                th:classappend="${resolvedTab == 'forgot'} ? ' is-active'"
                 data-auth-tab="forgot"
-                aria-selected="false">Quên mật khẩu</button>
+                th:attr="aria-selected=${resolvedTab == 'forgot'}">Quên mật khẩu</button>
     </div>
 
     <!-- Panel 1: Sign In -->
     <form class="d-grid gap-3"
+          th:classappend="${resolvedTab != 'signin'} ? ' d-none'"
           data-auth-panel="signin"
           data-form="signin"
           th:action="@{/auth/login}"
@@ -112,17 +117,18 @@
         <div class="d-none" data-form-banner aria-live="polite"></div>
 
         <button type="submit" class="le-btn le-btn-primary w-100">
-            <span>Sign in</span>
+            <span>Đăng nhập</span>
         </button>
 
         <p class="text-center mb-0" style="font-size:13px;color:var(--le-muted);">
             Chưa có tài khoản?
-            <button type="button" class="le-auth-link" data-switch-tab="signup">Đăng kí ngay</button>
+            <button type="button" class="le-auth-link" data-switch-tab="signup">Đăng ký ngay</button>
         </p>
     </form>
 
     <!-- Panel 2: Sign Up (5 required fields per Auth State 02; OTP skipped per backend) -->
-    <form class="d-grid gap-3 d-none"
+    <form class="d-grid gap-3"
+          th:classappend="${resolvedTab != 'signup'} ? ' d-none'"
           data-auth-panel="signup"
           data-form="signup"
           th:action="@{/auth/register}"
@@ -203,7 +209,7 @@
         <div class="d-none" data-form-banner aria-live="polite"></div>
 
         <button type="submit" class="le-btn le-btn-primary w-100 mt-1">
-            <span>Sign up</span>
+            <span>Đăng ký</span>
         </button>
 
         <p class="text-center mb-0" style="font-size:13px;color:var(--le-muted);">
@@ -213,7 +219,8 @@
     </form>
 
     <!-- Panel 3: Forgot Password -->
-    <form class="d-grid gap-3 d-none"
+    <form class="d-grid gap-3"
+          th:classappend="${resolvedTab != 'forgot'} ? ' d-none'"
           data-auth-panel="forgot"
           data-form="forgot"
           th:action="@{/auth/forgot-password}"
@@ -239,7 +246,7 @@
 
         <p class="text-center mb-0" style="font-size:13px;color:var(--le-muted);">
             Đã nhớ mật khẩu?
-            <button type="button" class="le-auth-link" data-switch-tab="signin">Quay lại Sign in</button>
+            <button type="button" class="le-auth-link" data-switch-tab="signin">Quay lại đăng nhập</button>
         </p>
     </form>
 </section>

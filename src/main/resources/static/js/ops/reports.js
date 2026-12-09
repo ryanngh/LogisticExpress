@@ -10,6 +10,7 @@
         shipments: [],
         hubs: [],
         serviceTypes: [],
+        analytics: null,
         activeRange: '30d',
         activeTab: 'panel-sla'
     };
@@ -140,10 +141,24 @@
         const avgWeight = total > 0 ? Math.round(totalWeight / total) : 0;
         const avgHours = durCount > 0 ? (durHoursSum / durCount).toFixed(1).replace('.', ',') + ' giờ' : '—';
 
+        const svcFilter = document.getElementById('rep-service-filter')?.value || '';
+        const kpi = (!svcFilter && state.analytics && state.analytics.kpi) ? state.analytics.kpi : null;
+
         setText('rep-strip-success', formatPct(successRate));
-        setText('rep-strip-avg-hours', avgHours);
-        setText('rep-strip-return-rate', formatPct(returnRate));
-        setText('rep-strip-avg-fee', c.formatVnd(avgFee));
+        setText('rep-strip-avg-hours', (kpi && Number(kpi.avgDeliveryHours || 0) > 0)
+            ? Number(kpi.avgDeliveryHours).toFixed(1).replace('.', ',') + ' giờ'
+            : avgHours);
+        setText('rep-strip-return-rate', formatPct(kpi ? kpi.returnRate : returnRate));
+        setText('rep-strip-avg-fee', c.formatVnd(kpi && Number(kpi.avgCostPerOrder || 0) > 0 ? kpi.avgCostPerOrder : avgFee));
+        setText('rep-strip-first-attempt', kpi ? formatPct(kpi.firstAttemptSuccessRate) : formatPct(successRate));
+        if (kpi && Number(kpi.optimizationBatchCount || 0) > 0) {
+            setText('rep-strip-vrptw',
+                kpi.optimizationBatchCount + ' lô · tiết kiệm '
+                + Number(kpi.distanceSavedKm || 0).toFixed(1).replace('.', ',') + ' km ('
+                + Number(kpi.distanceSavedPercent || 0).toFixed(1).replace('.', ',') + '%)');
+        } else {
+            setText('rep-strip-vrptw', kpi ? 'Chưa có lô tối ưu' : 'Theo gói đã lọc');
+        }
 
         const rangeLabels = { '7d': '7 ngày', '30d': '30 ngày', '90d': '90 ngày', all: 'Toàn thời gian', custom: 'Tùy chọn' };
         setText('rep-kpi-range-badge', rangeLabels[state.activeRange] || 'Báo cáo');
@@ -519,15 +534,22 @@
         if (fromDate) params.set('fromDate', fromDate);
         if (toDate) params.set('toDate', toDate);
 
-        const [shipPage, hubs, serviceTypes] = await Promise.all([
+        const anaParams = new URLSearchParams();
+        if (fromDate) anaParams.set('fromDate', fromDate);
+        if (toDate) anaParams.set('toDate', toDate);
+        const anaQs = anaParams.toString() ? ('?' + anaParams.toString()) : '';
+
+        const [shipPage, hubs, serviceTypes, analyticsRes] = await Promise.all([
             safeJson('/api/ops/shipments?' + params.toString()),
             safeJson('/api/ops/hubs'),
-            safeJson('/api/ops/service-types')
+            safeJson('/api/ops/service-types'),
+            safeJson('/api/ops/analytics/overview' + anaQs)
         ]);
 
         state.shipments = (shipPage && Array.isArray(shipPage.content)) ? shipPage.content : [];
         state.hubs = Array.isArray(hubs) ? hubs : [];
         state.serviceTypes = Array.isArray(serviceTypes) ? serviceTypes : [];
+        state.analytics = analyticsRes || null;
 
         populateServiceFilter();
         renderAllReports();

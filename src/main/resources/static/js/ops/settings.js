@@ -14,12 +14,7 @@
     };
 
     function showBanner(type, message) {
-        const el = document.getElementById('settings-alert');
-        if (!el) return;
-        el.className = 'alert alert-' + type + ' mb-4';
-        el.textContent = message;
-        el.classList.remove('d-none');
-        global.setTimeout(function () { el.classList.add('d-none'); }, 5000);
+        global.opsCommon.showToast(message, type);
     }
 
     function showFormMsg(id, type, message) {
@@ -251,92 +246,71 @@
     }
 
     async function loadAuditTrail() {
-        const [shipPage, users, hubs] = await Promise.all([
-            safeJson('/api/ops/shipments?size=40'),
-            safeJson('/api/ops/users'),
-            safeJson('/api/ops/hubs')
+        const mainEl = document.getElementById('main-content');
+        const isAdmin = mainEl && mainEl.getAttribute('data-is-admin') === 'true';
+        const exportBtn = document.getElementById('btn-export-audit-csv');
+        const countEl = document.getElementById('tab-audit-count');
+
+        if (!isAdmin) {
+            state.auditEntries = [];
+            if (countEl) countEl.textContent = '—';
+            if (exportBtn) exportBtn.disabled = true;
+            const tbody = document.getElementById('audit-table-body');
+            if (tbody) {
+                tbody.innerHTML = '<tr><td colspan="6" class="text-center py-5 text-muted">Nhật ký kiểm toán truy cập thông tin cá nhân chỉ khả dụng cho vai trò Quản trị viên.</td></tr>';
+            }
+            return;
+        }
+
+        if (exportBtn) exportBtn.disabled = false;
+
+        const [auditRes, users] = await Promise.all([
+            safeJson('/api/ops/privacy/audit-logs?size=50'),
+            safeJson('/api/ops/users')
         ]);
 
-        const entries = [];
-        const shipments = (shipPage && Array.isArray(shipPage.content)) ? shipPage.content : [];
-
-        shipments.forEach(function (s) {
-            const ts = s.deliveredAt || s.createdAt;
-            const isRisk = s.currentStatus === 'DELIVERY_FAILED' || s.currentStatus === 'REFUSED' || s.currentStatus === 'CANCELLED';
-            entries.push({
-                time: ts,
-                category: 'SHIPMENT',
-                action: 'Trạng thái: ' + (s.currentStatus || 'CREATED'),
-                target: s.trackingCode || s.id,
-                targetHref: '/ops/shipments/' + encodeURIComponent(s.trackingCode || ''),
-                detail: (s.senderName || 'Shop') + ' (' + (s.senderPhone || '') + ') → ' + (s.receiverName || 'Khách') + ' (' + (s.receiverPhone || '') + ')',
-                level: isRisk ? 'WARN' : 'INFO'
-            });
-        });
-
+        const userMap = {};
         if (Array.isArray(users)) {
             users.forEach(function (u) {
-                if (u.lastLoginAt) {
-                    entries.push({
-                        time: u.lastLoginAt,
-                        category: 'USER',
-                        action: 'Đăng nhập hệ thống',
-                        target: u.username,
-                        targetHref: '/ops/users',
-                        detail: (u.fullName || u.username) + ' · ' + (u.email || '') + ' · ' + (u.phone || ''),
-                        level: u.status === 'ACTIVE' ? 'INFO' : 'WARN'
-                    });
-                } else if (u.createdAt) {
-                    entries.push({
-                        time: u.createdAt,
-                        category: 'USER',
-                        action: 'Khởi tạo tài khoản nhân sự',
-                        target: u.username,
-                        targetHref: '/ops/users',
-                        detail: (u.fullName || u.username) + ' · ' + (u.email || ''),
-                        level: 'INFO'
-                    });
-                }
+                if (u && u.id) userMap[u.id] = u.username || u.fullName || u.id;
             });
         }
 
-        if (Array.isArray(hubs)) {
-            hubs.forEach(function (h) {
-                const ts = h.updatedAt || h.createdAt;
-                if (ts) {
-                    entries.push({
-                        time: ts,
-                        category: 'HUB',
-                        action: h.updatedAt ? 'Cập nhật cấu hình Hub' : 'Tạo mới Hub',
-                        target: h.code,
-                        targetHref: '/ops/hubs',
-                        detail: h.name + ' (' + (h.level || 'HUB') + ') · ' + (Array.isArray(h.assignedWardCodes) ? h.assignedWardCodes.length : 0) + ' phường/xã',
-                        level: 'INFO'
-                    });
-                }
-            });
-        }
-
-        entries.sort(function (a, b) {
-            const ta = a.time ? new Date(a.time).getTime() : 0;
-            const tb = b.time ? new Date(b.time).getTime() : 0;
-            return tb - ta;
+        const logs = (auditRes && Array.isArray(auditRes.content)) ? auditRes.content : [];
+        state.auditEntries = logs.map(function (log) {
+            const actorLabel = log.actorUserId
+                ? (userMap[log.actorUserId] || String(log.actorUserId).slice(0, 8))
+                : 'Hệ thống';
+            return {
+                time: log.accessedAt,
+                fieldAccessed: log.fieldAccessed || 'UNKNOWN',
+                purpose: log.purpose || '—',
+                shipmentId: log.shipmentId || '—',
+                trackingCode: log.trackingCode || '',
+                actorLabel: actorLabel,
+                ipAddress: log.ipAddress || '—',
+                level: 'INFO'
+            };
         });
 
-        state.auditEntries = entries;
-        const countEl = document.getElementById('tab-audit-count');
-        if (countEl) countEl.textContent = String(entries.length);
+        if (countEl) {
+            const total = auditRes && typeof auditRes.totalElements === 'number'
+                ? auditRes.totalElements
+                : state.auditEntries.length;
+            countEl.textContent = String(total);
+        }
         renderAuditTable();
     }
 
     function getFilteredAuditEntries() {
         const q = (document.getElementById('audit-search').value || '').trim().toLowerCase();
-        const cat = document.getElementById('audit-category-filter').value;
+        const field = document.getElementById('audit-category-filter').value;
 
         return state.auditEntries.filter(function (e) {
-            if (cat && e.category !== cat) return false;
+            if (field && e.fieldAccessed !== field) return false;
             if (q) {
-                const hay = [e.action, e.target, e.detail, e.category].filter(Boolean).join(' ').toLowerCase();
+                const hay = [e.fieldAccessed, e.purpose, e.trackingCode, e.shipmentId, e.actorLabel, e.ipAddress]
+                    .filter(Boolean).join(' ').toLowerCase();
                 if (!hay.includes(q)) return false;
             }
             return true;
@@ -347,49 +321,60 @@
         const tbody = document.getElementById('audit-table-body');
         if (!tbody) return;
 
+        const mainEl = document.getElementById('main-content');
+        const isAdmin = mainEl && mainEl.getAttribute('data-is-admin') === 'true';
+        if (!isAdmin) return;
+
         const rows = getFilteredAuditEntries().slice(0, state.prefs.pageSize || 50);
         if (rows.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="6" class="text-center py-5 text-muted">Không tìm thấy bản ghi nhật ký phù hợp.</td></tr>';
+            const emptyMsg = state.auditEntries.length === 0
+                ? 'Chưa có sự kiện truy cập dữ liệu PII nào được ghi nhận (bảng data_access_audit_logs hiện đang trống).'
+                : 'Không tìm thấy bản ghi nhật ký phù hợp bộ lọc.';
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center py-5 text-muted">' + emptyMsg + '</td></tr>';
             return;
         }
 
         const c = global.opsCommon;
         const esc = c.escapeHtml;
-        const catMeta = {
-            SHIPMENT: { label: 'Vận đơn', cls: 'le-badge-info' },
-            USER: { label: 'Nhân sự', cls: 'le-badge-teal' },
-            HUB: { label: 'Hub', cls: 'le-badge-neutral' }
+        const fieldMeta = {
+            SENDER_PHONE: { label: 'SĐT người gửi', cls: 'le-badge-info' },
+            SENDER_ADDRESS: { label: 'Địa chỉ gửi', cls: 'le-badge-teal' },
+            RECEIVER_PHONE: { label: 'SĐT người nhận', cls: 'le-badge-warning' },
+            RECEIVER_ADDRESS: { label: 'Địa chỉ nhận', cls: 'le-badge-danger' }
         };
 
         tbody.innerHTML = rows.map(function (e) {
-            const cm = catMeta[e.category] || { label: e.category, cls: 'le-badge-neutral' };
-            const lvlBadge = e.level === 'WARN'
-                ? '<span class="le-badge le-badge-warning">Cảnh báo</span>'
-                : '<span class="le-badge le-badge-success">Bình thường</span>';
-            const detailText = maskPhoneOrEmail(e.detail);
+            const fm = fieldMeta[e.fieldAccessed] || { label: e.fieldAccessed, cls: 'le-badge-neutral' };
+            const actorIp = e.actorLabel + (e.ipAddress && e.ipAddress !== '—' ? ' · ' + e.ipAddress : '');
+
+            const targetCell = e.trackingCode
+                ? '<a href="/ops/shipments/' + encodeURIComponent(e.trackingCode) + '" class="fw-semibold font-monospace text-decoration-none" style="color:var(--le-primary-hover);">' + esc(e.trackingCode) + '</a>' +
+                  '<div class="font-monospace text-muted" style="font-size:11px;" title="' + esc(e.shipmentId) + '">' + esc(String(e.shipmentId).slice(0, 8)) + '…</div>'
+                : '<span class="font-monospace small">' + esc(e.shipmentId) + '</span>';
 
             return '<tr>' +
                 '<td class="small le-tabular text-muted">' + esc(c.formatDateTime(e.time)) + '</td>' +
-                '<td><span class="le-badge ' + cm.cls + '">' + esc(cm.label) + '</span></td>' +
-                '<td class="fw-semibold" style="font-size:13px;">' + esc(e.action) + '</td>' +
-                '<td><a href="' + e.targetHref + '" class="font-monospace fw-semibold text-decoration-none" style="color:var(--le-primary-hover);">' + esc(e.target) + '</a></td>' +
-                '<td class="small text-muted">' + esc(detailText) + '</td>' +
-                '<td>' + lvlBadge + '</td>' +
+                '<td><span class="le-badge ' + fm.cls + '">' + esc(fm.label) + '</span></td>' +
+                '<td class="fw-semibold" style="font-size:13px;">' + esc(e.purpose) + '</td>' +
+                '<td>' + targetCell + '</td>' +
+                '<td class="small text-muted">' + esc(actorIp) + '</td>' +
+                '<td><span class="le-badge le-badge-success">Đã ghi nhận</span></td>' +
             '</tr>';
         }).join('');
     }
 
     function exportAuditCsv() {
         const rows = getFilteredAuditEntries();
-        const headers = ['Thoi gian', 'Phan he', 'Hanh dong', 'Doi tuong', 'Chi tiet', 'Muc do'];
+        const headers = ['Thoi gian', 'Truong PII', 'Muc dich truy cap', 'Ma van don', 'Shipment ID', 'Nguoi truy cap', 'IP'];
         const csvRows = rows.map(function (e) {
             return [
                 e.time || '',
-                e.category || '',
-                e.action || '',
-                e.target || '',
-                maskPhoneOrEmail(e.detail),
-                e.level || ''
+                e.fieldAccessed || '',
+                e.purpose || '',
+                e.trackingCode || '',
+                e.shipmentId || '',
+                e.actorLabel || '',
+                e.ipAddress || ''
             ].map(function (cell) {
                 return '"' + String(cell).replace(/"/g, '""') + '"';
             }).join(',');
@@ -399,7 +384,7 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'ute-express-audit-log.csv';
+        a.download = 'ute-express-pii-audit-log.csv';
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);

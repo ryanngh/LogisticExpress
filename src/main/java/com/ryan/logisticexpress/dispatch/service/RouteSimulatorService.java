@@ -10,6 +10,9 @@ import com.ryan.logisticexpress.dispatch.enums.RouteStatus;
 import com.ryan.logisticexpress.dispatch.repository.DeliveryStopRepository;
 import com.ryan.logisticexpress.dispatch.repository.DispatchRouteRepository;
 import com.ryan.logisticexpress.hub.entity.Hub;
+import com.ryan.logisticexpress.hub.enums.HubLevel;
+import com.ryan.logisticexpress.hub.service.HubScopeService;
+import com.ryan.logisticexpress.privacy.service.PhoneMaskingService;
 import com.ryan.logisticexpress.security.CustomUserDetails;
 import com.ryan.logisticexpress.shipment.entity.Shipment;
 import com.ryan.logisticexpress.shipment.enums.ShipmentStatus;
@@ -52,10 +55,7 @@ public class RouteSimulatorService {
     private static final double DEFAULT_LNG = 106.7009;
     private static final Set<Role> OPS_ROLES = EnumSet.of(
             Role.ROLE_ADMIN,
-            Role.ROLE_DISPATCHER,
-            Role.ROLE_HUB_STAFF,
-            Role.ROLE_MANAGER,
-            Role.ROLE_CSKH
+            Role.ROLE_DISPATCHER
     );
 
     private final DispatchRouteRepository dispatchRouteRepository;
@@ -65,6 +65,9 @@ public class RouteSimulatorService {
     private final StringRedisTemplate redisTemplate;
     private final SimpMessagingTemplate messagingTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Autowired(required = false)
+    private HubScopeService hubScopeService;
 
     // ponytail: in-memory active simulation state & fallback location store; move active loop to distributed worker if horizontally scaled
     private final Map<UUID, ActiveSimulation> activeSimulations = new ConcurrentHashMap<>();
@@ -217,8 +220,8 @@ public class RouteSimulatorService {
         if (shipment.getShop() != null && actor.getId().equals(shipment.getShop().getId())) {
             return true;
         }
-        String receiverPhone = normalizePhone(shipment.getReceiverPhone());
-        String actorPhone = actor.getProfile() != null ? normalizePhone(actor.getProfile().getPhone()) : null;
+        String receiverPhone = PhoneMaskingService.normalizePhone(shipment.getReceiverPhone());
+        String actorPhone = actor.getProfile() != null ? PhoneMaskingService.normalizePhone(actor.getProfile().getPhone()) : null;
         return receiverPhone != null && receiverPhone.equals(actorPhone);
     }
 
@@ -317,11 +320,21 @@ public class RouteSimulatorService {
 
     private void assertOpsHubAccess(UUID actorId, Hub hub) {
         User actor = userService.getUserEntityById(actorId);
-        if (actor.hasRole(Role.ROLE_ADMIN) || hub == null) {
+        if (hubScopeService != null) {
+            hubScopeService.assertCanOperateLocalHub(actor, hub);
             return;
         }
-        if (actor.getStaffProfile() == null || !hub.getId().equals(actor.getStaffProfile().getHubId())) {
+        if (actor.hasRole(Role.ROLE_ADMIN)) {
+            return;
+        }
+        if (actor.getStaffProfile() == null || actor.getStaffProfile().getHubId() == null) {
+            throw new ForbiddenException("HUB_NOT_ASSIGNED", "Tài khoản điều phối chưa được gán Hub.");
+        }
+        if (hub == null || !hub.getId().equals(actor.getStaffProfile().getHubId())) {
             throw new ForbiddenException("HUB_ACCESS_DENIED", "You do not have access to this hub");
+        }
+        if (hub.getLevel() != HubLevel.LOCAL_POST_OFFICE) {
+            throw new ForbiddenException("LOCAL_HUB_REQUIRED", "Chỉ bưu cục địa phương mới mô phỏng tuyến giao lẻ.");
         }
     }
 
@@ -361,17 +374,6 @@ public class RouteSimulatorService {
 
     private BigDecimal roundCoord(double value) {
         return BigDecimal.valueOf(value).setScale(6, RoundingMode.HALF_UP);
-    }
-
-    private String normalizePhone(String phone) {
-        if (phone == null || phone.isBlank()) {
-            return null;
-        }
-        String compact = phone.replaceAll("\\s+", "");
-        if (compact.startsWith("+84")) {
-            return "0" + compact.substring(3);
-        }
-        return compact;
     }
 
     private static final class ActiveSimulation {

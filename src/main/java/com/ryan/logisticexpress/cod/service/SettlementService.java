@@ -1,5 +1,6 @@
 package com.ryan.logisticexpress.cod.service;
 
+import com.ryan.logisticexpress.analytics.service.OpsDashboardRealtimePublisher;
 import com.ryan.logisticexpress.cod.dto.CodDtos.*;
 import com.ryan.logisticexpress.cod.entity.CodTransaction;
 import com.ryan.logisticexpress.cod.entity.SettlementBatch;
@@ -23,6 +24,7 @@ import com.ryan.logisticexpress.user.service.UserService;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -44,7 +46,6 @@ import java.util.List;
 import java.util.UUID;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class SettlementService {
 
@@ -59,6 +60,34 @@ public class SettlementService {
     private final CodTransactionRepository codTransactionRepository;
     private final UserService userService;
     private final TransactionTemplate transactionTemplate;
+    private final OpsDashboardRealtimePublisher realtimePublisher;
+
+    public SettlementService(
+            SettlementBatchRepository settlementBatchRepository,
+            SettlementBatchItemRepository settlementBatchItemRepository,
+            CodTransactionRepository codTransactionRepository,
+            UserService userService,
+            TransactionTemplate transactionTemplate
+    ) {
+        this(settlementBatchRepository, settlementBatchItemRepository, codTransactionRepository, userService, transactionTemplate, null);
+    }
+
+    @Autowired
+    public SettlementService(
+            SettlementBatchRepository settlementBatchRepository,
+            SettlementBatchItemRepository settlementBatchItemRepository,
+            CodTransactionRepository codTransactionRepository,
+            UserService userService,
+            TransactionTemplate transactionTemplate,
+            @Autowired(required = false) OpsDashboardRealtimePublisher realtimePublisher
+    ) {
+        this.settlementBatchRepository = settlementBatchRepository;
+        this.settlementBatchItemRepository = settlementBatchItemRepository;
+        this.codTransactionRepository = codTransactionRepository;
+        this.userService = userService;
+        this.transactionTemplate = transactionTemplate;
+        this.realtimePublisher = realtimePublisher;
+    }
 
     public SettlementBatchDetailResponse createDraftBatch(UUID shopId, UUID actorUserId) {
         try {
@@ -208,8 +237,12 @@ public class SettlementService {
     }
 
     public SettlementBatchDetailResponse payBatch(UUID batchId, UUID actorUserId) {
+        return payBatch(batchId, actorUserId, null);
+    }
+
+    public SettlementBatchDetailResponse payBatch(UUID batchId, UUID actorUserId, String paymentReference) {
         try {
-            return transactionTemplate.execute(status -> payBatchInTx(batchId, actorUserId));
+            return transactionTemplate.execute(status -> payBatchInTx(batchId, actorUserId, paymentReference));
         } catch (ObjectOptimisticLockingFailureException | DataIntegrityViolationException ex) {
             SettlementBatchDetailResponse replayed = findBatchInStatus(batchId, SettlementStatus.PAID);
             if (replayed != null) {
@@ -219,7 +252,7 @@ public class SettlementService {
         }
     }
 
-    private SettlementBatchDetailResponse payBatchInTx(UUID batchId, UUID actorUserId) {
+    private SettlementBatchDetailResponse payBatchInTx(UUID batchId, UUID actorUserId, String paymentReference) {
         SettlementBatch batch = getBatchWithDetailsOrThrow(batchId);
         List<SettlementBatchItem> items = settlementBatchItemRepository.findBySettlementBatchIdOrderByCreatedAtAsc(batchId);
         if (batch.getStatus() == SettlementStatus.PAID) {
@@ -242,6 +275,7 @@ public class SettlementService {
             );
         }
 
+        String ref = (paymentReference != null && !paymentReference.isBlank()) ? paymentReference.trim() : null;
         BigDecimal netPayout = money(batch.getNetPayoutAmount());
         if (netPayout.compareTo(BigDecimal.ZERO) > 0) {
             if (shopProfile.getBankAccountNo() == null || shopProfile.getBankAccountNo().isBlank()) {
@@ -253,8 +287,8 @@ public class SettlementService {
             shopProfile.setDebtBalance(ZERO_MONEY);
             userService.saveShopProfile(shopProfile);
             // shortcut: simulated payout transfer; integrate real bank gateway when external payout is added
-            log.info("Simulated payout executed for batch={} shopId={} netPayout={}",
-                    batch.getCode(), batch.getShop().getId(), netPayout);
+            log.info("Simulated payout executed for batch={} shopId={} netPayout={} paymentRef={}",
+                    batch.getCode(), batch.getShop().getId(), netPayout, ref);
         } else {
             BigDecimal newDebt = money(netPayout.abs());
             shopProfile.setDebtBalance(newDebt);
@@ -264,6 +298,8 @@ public class SettlementService {
         batch.markPaid(Instant.now());
         SettlementBatch paidBatch = settlementBatchRepository.saveAndFlush(batch);
 
+        // ponytail: persist bank ref on cod_transactions.reason without schema migration; add column on settlement_batches if 0-COD batches need persisted bank refs
+        String txReason = ref != null ? "CK: " + ref : null;
         List<CodTransaction> settledTxs = items.stream()
                 .filter(item -> item.getShipment().getCurrentStatus() == ShipmentStatus.DELIVERED
                         && item.getCodAmount().compareTo(BigDecimal.ZERO) > 0)
@@ -278,10 +314,22 @@ public class SettlementService {
                         .shiftHandover(null)
                         .settlementBatch(paidBatch)
                         .actor(actor)
+                        .reason(txReason)
                         .build())
                 .toList();
         if (!settledTxs.isEmpty()) {
             codTransactionRepository.saveAllAndFlush(settledTxs);
+        }
+
+        if (realtimePublisher != null) {
+            realtimePublisher.publishCodUpdated(
+                    "COD_SETTLED",
+                    paidBatch.getCode(),
+                    null,
+                    netPayout,
+                    "ROLE_ACCOUNTANT",
+                    "Thanh toán phiên đối soát " + paidBatch.getCode()
+            );
         }
 
         return SettlementBatchDetailResponse.from(paidBatch, items);

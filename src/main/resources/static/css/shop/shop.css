@@ -130,11 +130,9 @@ div[hidden] {
 
 .le-shop-nav-group-label {
   padding: 0 12px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  line-height: 14px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  line-height: 16px;
   color: var(--le-muted);
   margin-bottom: 6px;
 }
@@ -231,7 +229,7 @@ div[hidden] {
   }
 }
 
-@media (min-width: 992px) {
+@media (min-width: 1400px) {
   .le-shop-main {
     padding: 32px;
   }
@@ -309,11 +307,9 @@ div[hidden] {
 }
 
 .le-shop-section-kicker {
-  font-size: 11px;
-  line-height: 14px;
+  font-size: 12px;
+  line-height: 16px;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--le-muted);
   margin-bottom: 10px;
 }
@@ -493,14 +489,15 @@ div[hidden] {
   color: var(--le-ink-nav);
   cursor: pointer;
   text-decoration: none;
-  transition: color var(--le-ease-state), border-color var(--le-ease-state);
+  transition: none;
 }
 
-.le-shop-tab:hover {
+.le-shop-tab:hover:not(.is-active):not([aria-selected="true"]) {
   color: var(--le-on-surface);
 }
 
-.le-shop-tab.is-active {
+.le-shop-tab.is-active,
+.le-shop-tab[aria-selected="true"] {
   border-bottom-color: var(--le-primary);
   color: var(--le-primary-hover);
   font-weight: 600;
@@ -572,15 +569,24 @@ div[hidden] {
 }
 
 .le-shop-table th {
-  padding: 12px 12px;
+  padding: 10px;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .le-shop-table td {
-  padding: 14px 12px;
+  padding: 12px 10px;
   vertical-align: top;
   border-bottom: 1px solid var(--le-outline);
+}
+
+@media (min-width: 1400px) {
+  .le-shop-table th {
+    padding: 12px;
+  }
+  .le-shop-table td {
+    padding: 14px 12px;
+  }
 }
 
 .le-shop-table tbody tr:last-child td {
@@ -1509,11 +1515,9 @@ button.le-cod-kpi-card:hover {
 }
 
 .le-quote-section-title {
-  font-size: 11px;
-  line-height: 14px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
   color: var(--le-muted);
   margin: 0;
 }

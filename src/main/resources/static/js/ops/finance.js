@@ -14,7 +14,6 @@
 
     let serviceTypes = [];
     let rateCards = [];
-    let shipments = [];
     let provinces = [];
 
     let isAdmin = false;
@@ -30,11 +29,7 @@
     }
 
     function showPageAlert(type, message) {
-        const el = document.getElementById('finance-alert');
-        if (!el) return;
-        el.className = 'alert alert-' + type + ' alert-dismissible fade show mb-4';
-        el.innerHTML = global.opsCommon.escapeHtml(message) +
-            '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>';
+        global.opsCommon.showToast(message, type);
     }
 
     function setBoxError(id, msg) {
@@ -80,30 +75,12 @@
             if (el) el.textContent = txt;
         };
 
-        let totalCod = 0;
-        let deliveredCod = 0;
-        let totalRevenue = 0;
-        let totalIns = 0;
-
-        shipments.forEach(function (s) {
-            const cod = Number(s.codAmount || 0);
-            totalCod += cod;
-            if (s.currentStatus === 'DELIVERED') deliveredCod += cod;
-            totalRevenue += Number(s.shippingFee || 0);
-            totalIns += Number(s.insuranceFee || 0);
-        });
-
         const activeRates = rateCards.filter(function (r) { return Boolean(r.isActive); });
-
-        set('fin-kpi-cod', c.formatVnd(totalCod));
-        set('fin-kpi-cod-sub', 'Đã giao: ' + c.formatVnd(deliveredCod) + ' (' + shipments.length + ' đơn)');
-        set('fin-kpi-revenue', c.formatVnd(totalRevenue));
-        set('fin-kpi-ins-sub', 'Trong đó khai giá: ' + c.formatVnd(totalIns));
 
         set('fin-kpi-active-rates', canViewRates ? c.formatNumber(activeRates.length) : '—');
         set('fin-kpi-total-rates', canViewRates
             ? ('Tổng phiên bản biểu phí: ' + c.formatNumber(rateCards.length))
-            : 'Chỉ Admin / Quản lý xem biểu phí');
+            : 'Chỉ Admin / Kế toán xem biểu phí');
 
         set('fin-kpi-services', c.formatNumber(serviceTypes.length));
         if (serviceTypes.length > 0) {
@@ -112,7 +89,6 @@
         }
 
         set('tab-rate-count', c.formatNumber(activeRates.length));
-        set('tab-cod-count', c.formatNumber(shipments.length));
     }
 
     function populateServiceSelects() {
@@ -209,7 +185,7 @@
 
         if (!canViewRates) {
             if (countEl) countEl.textContent = 'Hạn chế quyền';
-            tbody.innerHTML = '<tr><td colspan="8" class="text-center py-5 text-muted">Tài khoản cần quyền <strong>ADMIN</strong> hoặc <strong>MANAGER</strong> để xem bảng biểu phí chi tiết. Bạn vẫn có thể sử dụng tab <strong>Tính thử cước phí</strong>.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center py-5 text-muted">Tài khoản cần quyền <strong>ADMIN</strong> hoặc <strong>ACCOUNTANT</strong> để xem bảng biểu phí chi tiết. Bạn vẫn có thể sử dụng tab <strong>Tính thử cước</strong>.</td></tr>';
             return;
         }
 
@@ -228,8 +204,11 @@
                 ? '<span class="le-badge le-badge-success">Đang áp dụng</span>'
                 : '<span class="le-badge le-badge-neutral">Lịch sử</span>';
 
-            const cloneBtn = isAdmin
-                ? '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-action="clone-rate" data-id="' + esc(rc.id) + '">Phiên bản mới</button>'
+            const actions = isAdmin
+                ? '<div class="d-inline-flex gap-1">' +
+                    '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-action="' + (rc.isActive ? 'deactivate-rate' : 'activate-rate') + '" data-id="' + esc(rc.id) + '">' + (rc.isActive ? 'Tắt' : 'Kích hoạt') + '</button>' +
+                    '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-action="clone-rate" data-id="' + esc(rc.id) + '">Phiên bản mới</button>' +
+                  '</div>'
                 : '<span class="small text-muted">—</span>';
 
             return '<tr>' +
@@ -249,55 +228,7 @@
                 '<td class="text-end le-tabular fw-semibold">' + esc(formatRatioPercent(rc.returnFeeRatio)) + '</td>' +
                 '<td class="small le-tabular text-muted">' + esc(c.formatDateTime(rc.effectiveFrom)) + '</td>' +
                 '<td>' + statusBadge + '</td>' +
-                '<td class="text-end">' + cloneBtn + '</td>' +
-            '</tr>';
-        }).join('');
-    }
-
-    function getFilteredCodShipments() {
-        const q = (document.getElementById('cod-search')?.value || '').trim().toLowerCase();
-        const stage = document.getElementById('cod-stage-filter')?.value || '';
-
-        return shipments.filter(function (s) {
-            if (stage === 'DELIVERED' && s.currentStatus !== 'DELIVERED') return false;
-            if (stage === 'FAILED_RETURN' && !FAILED_STATUSES.has(s.currentStatus)) return false;
-            if (stage === 'IN_PROGRESS' && (s.currentStatus === 'DELIVERED' || FAILED_STATUSES.has(s.currentStatus))) return false;
-            if (q) {
-                const text = [s.trackingCode, s.senderName, s.receiverName, s.senderPhone, s.receiverPhone]
-                    .filter(Boolean).join(' ').toLowerCase();
-                if (!text.includes(q)) return false;
-            }
-            return true;
-        });
-    }
-
-    function renderCodTable() {
-        const tbody = document.getElementById('cod-table-body');
-        if (!tbody) return;
-        const c = global.opsCommon;
-        const esc = c.escapeHtml;
-
-        const rows = getFilteredCodShipments();
-        if (rows.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="8" class="text-center py-5 text-muted">Chưa có vận đơn nào khớp bộ lọc dòng tiền COD.</td></tr>';
-            return;
-        }
-
-        tbody.innerHTML = rows.map(function (s) {
-            const detailUrl = '/ops/shipments/' + encodeURIComponent(s.trackingCode);
-            const net = computeNetPayout(s);
-            const netStyle = net < 0 ? 'color:var(--le-primary-hover);' : 'color:var(--le-on-success-container);';
-            const payerLabel = s.feePayer === 'RECEIVER' ? 'Người nhận' : 'Shop';
-
-            return '<tr>' +
-                '<td><a href="' + detailUrl + '" class="fw-bold font-monospace text-decoration-none" style="color:var(--le-primary-hover);">' + esc(s.trackingCode) + '</a></td>' +
-                '<td class="small"><div class="fw-semibold">' + esc(s.senderName || '—') + '</div><div class="text-muted">&rarr; ' + esc(s.receiverName || '—') + '</div></td>' +
-                '<td>' + c.renderStatusBadge(s.currentStatus) + '</td>' +
-                '<td class="small">' + esc(payerLabel) + '</td>' +
-                '<td class="text-end le-tabular fw-semibold">' + esc(c.formatVnd(s.codAmount)) + '</td>' +
-                '<td class="text-end le-tabular text-muted">' + esc(c.formatVnd(s.shippingFee)) + '</td>' +
-                '<td class="text-end le-tabular fw-bold" style="color:var(--le-wine);">' + esc(c.formatVnd(s.amountToCollect)) + '</td>' +
-                '<td class="text-end le-tabular fw-bold" style="' + netStyle + '">' + esc(c.formatVnd(net)) + '</td>' +
+                '<td class="text-end">' + actions + '</td>' +
             '</tr>';
         }).join('');
     }
@@ -528,20 +459,34 @@
             global.apiFetch('/api/ops/service-types').then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; }),
             canViewRates
                 ? global.apiFetch('/api/ops/rate-cards').then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; })
-                : Promise.resolve([]),
-            global.apiFetch('/api/ops/shipments?size=50&sort=createdAt,desc').then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+                : Promise.resolve([])
         ];
 
-        const [svcRes, rcRes, shipRes] = await Promise.all(reqs);
+        const [svcRes, rcRes] = await Promise.all(reqs);
         serviceTypes = Array.isArray(svcRes) ? svcRes : [];
         rateCards = Array.isArray(rcRes) ? rcRes : [];
-        shipments = shipRes && Array.isArray(shipRes.content) ? shipRes.content : [];
 
         populateServiceSelects();
         updateKpis();
         renderServiceTypes();
         renderRateCards();
-        renderCodTable();
+        document.dispatchEvent(new CustomEvent('finance:refresh'));
+    }
+
+    async function toggleRateCard(id, activate) {
+        try {
+            const res = await global.apiFetch('/api/ops/rate-cards/' + encodeURIComponent(id) + '/' + (activate ? 'activate' : 'deactivate'), {
+                method: 'POST'
+            });
+            if (!res.ok) {
+                showPageAlert('danger', await extractErrorMessage(res, 'Không thể cập nhật trạng thái biểu phí.'));
+                return;
+            }
+            await loadAllData();
+            showPageAlert('success', activate ? 'Đã kích hoạt biểu phí.' : 'Đã tắt biểu phí.');
+        } catch (_) {
+            showPageAlert('danger', 'Lỗi kết nối máy chủ.');
+        }
     }
 
     function bindTabs() {
@@ -559,6 +504,7 @@
                 if (target === 'panel-quote') {
                     loadProvincesIfNeeded();
                 }
+                document.dispatchEvent(new CustomEvent('finance:tab-changed', { detail: target }));
             });
         });
     }
@@ -578,9 +524,6 @@
         document.getElementById('filter-rate-zone')?.addEventListener('change', renderRateCards);
         document.getElementById('filter-rate-active')?.addEventListener('change', renderRateCards);
 
-        document.getElementById('cod-search')?.addEventListener('input', renderCodTable);
-        document.getElementById('cod-stage-filter')?.addEventListener('change', renderCodTable);
-
         document.getElementById('quote-form')?.addEventListener('submit', handleCalculateQuote);
         document.getElementById('rate-card-form')?.addEventListener('submit', handleSaveRateCard);
         document.getElementById('service-type-form')?.addEventListener('submit', handleSaveServiceType);
@@ -598,18 +541,6 @@
                 rows);
         });
 
-        document.getElementById('btn-export-cod-csv')?.addEventListener('click', function () {
-            const rows = getFilteredCodShipments().map(function (s) {
-                return [
-                    s.trackingCode, s.currentStatus, s.senderName, s.receiverName,
-                    s.feePayer, s.codAmount, s.shippingFee, s.amountToCollect, computeNetPayout(s)
-                ];
-            });
-            downloadCsv('ute-express-cod-cashflow.csv',
-                ['TrackingCode', 'Status', 'Sender', 'Receiver', 'FeePayer', 'CodAmount', 'ShippingFee', 'AmountToCollect', 'EstimatedShopPayout'],
-                rows);
-        });
-
         document.addEventListener('click', function (e) {
             const btn = e.target.closest('[data-action]');
             if (!btn) return;
@@ -618,6 +549,10 @@
             if (action === 'clone-rate' && id) {
                 const rc = rateCards.find(function (x) { return x.id === id; });
                 if (rc) openRateCardModal(rc);
+            } else if (action === 'activate-rate' && id) {
+                toggleRateCard(id, true);
+            } else if (action === 'deactivate-rate' && id) {
+                toggleRateCard(id, false);
             } else if (action === 'edit-service' && id) {
                 const st = serviceTypes.find(function (x) { return x.id === id; });
                 if (st) openServiceTypeModal(st);

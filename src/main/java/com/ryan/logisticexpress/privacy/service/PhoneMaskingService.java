@@ -23,6 +23,20 @@ public class PhoneMaskingService {
         this.privacyAuditService = privacyAuditService;
     }
 
+    public static String normalizePhone(String phone) {
+        if (phone == null || phone.isBlank()) {
+            return null;
+        }
+        String compact = phone.trim().replaceAll("[\\s.\\-()]+", "");
+        if (compact.startsWith("+84")) {
+            return "0" + compact.substring(3);
+        }
+        if (compact.startsWith("84") && compact.length() == 11) {
+            return "0" + compact.substring(2);
+        }
+        return compact;
+    }
+
     public String maskPhone(String phone) {
         if (phone == null || phone.isBlank()) {
             return phone;
@@ -150,7 +164,8 @@ public class PhoneMaskingService {
                 raw.attemptCount(),
                 raw.rescueCount(),
                 raw.createdAt(),
-                raw.deliveredAt()
+                raw.deliveredAt(),
+                raw.allowedActions()
         );
     }
 }

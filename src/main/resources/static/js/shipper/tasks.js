@@ -390,10 +390,19 @@
             '<p class="mb-0" style="font-size:13px;line-height:1.4;color:var(--le-ink-body);">' +
             esc(sc.formatFullAddress(stop.deliveryAddress)) +
             '</p>' +
-            '<a href="/shipper/map?focus=' + encodeURIComponent(stop.trackingCode) + '" class="le-btn-icon flex-shrink-0" aria-label="Xem trên bản đồ lộ trình" title="Xem trên bản đồ lộ trình">' +
+            '<div class="d-flex align-items-center gap-1 flex-shrink-0">' +
+            '<button type="button" class="le-btn-icon" data-toggle-pin-map="del-' + esc(stop.id) + '" ' +
+            'data-pin-lat="' + esc(stop.deliveryAddress?.lat ?? '') + '" data-pin-lng="' + esc(stop.deliveryAddress?.lng ?? '') + '" ' +
+            'data-pin-title="' + esc(stop.trackingCode) + '" data-pin-sub="' + esc(sc.formatFullAddress(stop.deliveryAddress)) + '" ' +
+            'aria-label="Xem bản đồ tại chỗ" title="Xem bản đồ tại chỗ">' +
+            '<i data-lucide="map" style="width:15px;height:15px;" aria-hidden="true"></i>' +
+            '</button>' +
+            '<a href="/shipper/map?focus=' + encodeURIComponent(stop.trackingCode) + '" class="le-btn-icon" aria-label="Xem trên bản đồ lộ trình" title="Xem trên bản đồ lộ trình">' +
             '<i data-lucide="map-pin" style="width:16px;height:16px;" aria-hidden="true"></i>' +
             '</a>' +
             '</div>' +
+            '</div>' +
+            '<div id="inline-pin-del-' + esc(stop.id) + '" class="mt-2 rounded border overflow-hidden d-none" style="height:180px;background:#F8FAFC;"></div>' +
 
             '<div class="mt-1" style="font-size:11.5px;color:var(--le-muted);">' +
             'Khối lượng: <strong class="le-tabular">' + esc(sc.formatWeight(stop.actualWeightGram)) + '</strong>' +
@@ -425,7 +434,7 @@
               '</button>' +
               '</div>'
             : '<div class="mt-2 p-2 rounded-3 d-flex align-items-center justify-content-between gap-2" style="background:var(--le-teal-container);color:var(--le-on-teal-container);font-size:12px;font-weight:600;">' +
-              '<span>Đã nhận hàng — Mang về Bưu cục gốc để quét nhập kho (D3)</span>' +
+              '<span>Đã nhận hàng — Mang về Bưu cục gốc để quét nhập kho</span>' +
               '<span class="le-ship-badge le-badge-neutral">Đã che PII</span>' +
               '</div>';
 
@@ -452,9 +461,18 @@
             '<div class="fw-bold" style="font-size:15px;">Shop: ' + esc(item.senderName || '—') + '</div>' +
             '<div class="le-tabular fw-semibold" style="font-size:13px;color:var(--le-ink-nav);">' + esc(item.senderPhone || '—') + '</div>' +
             '</div>' +
-            '<p class="mb-0 mt-1" style="font-size:13px;line-height:1.4;color:var(--le-ink-body);">' +
+            '<div class="d-flex align-items-start justify-content-between gap-2 mt-1">' +
+            '<p class="mb-0" style="font-size:13px;line-height:1.4;color:var(--le-ink-body);">' +
             esc(sc.formatFullAddress(item.pickupAddress)) +
             '</p>' +
+            '<button type="button" class="le-btn-icon flex-shrink-0" data-toggle-pin-map="pk-' + esc(item.id) + '" ' +
+            'data-pin-lat="' + esc(item.pickupAddress?.lat ?? '') + '" data-pin-lng="' + esc(item.pickupAddress?.lng ?? '') + '" ' +
+            'data-pin-title="Lấy hàng · ' + esc(item.trackingCode) + '" data-pin-sub="' + esc(sc.formatFullAddress(item.pickupAddress)) + '" ' +
+            'aria-label="Xem bản đồ tại chỗ" title="Xem bản đồ tại chỗ">' +
+            '<i data-lucide="map" style="width:15px;height:15px;" aria-hidden="true"></i>' +
+            '</button>' +
+            '</div>' +
+            '<div id="inline-pin-pk-' + esc(item.id) + '" class="mt-2 rounded border overflow-hidden d-none" style="height:180px;background:#F8FAFC;"></div>' +
             actions +
             '</article>';
     }
@@ -477,9 +495,18 @@
             '<div class="fw-bold" style="font-size:15px;">Hoàn về: ' + esc(item.senderName || '—') + '</div>' +
             '<div class="le-tabular fw-semibold" style="font-size:13px;color:var(--le-ink-nav);">' + esc(item.senderPhone || '—') + '</div>' +
             '</div>' +
-            '<p class="mb-2 mt-1" style="font-size:13px;line-height:1.4;color:var(--le-ink-body);">' +
+            '<div class="d-flex align-items-start justify-content-between gap-2 mt-1 mb-2">' +
+            '<p class="mb-0" style="font-size:13px;line-height:1.4;color:var(--le-ink-body);">' +
             esc(sc.formatFullAddress(item.pickupAddress)) +
             '</p>' +
+            '<button type="button" class="le-btn-icon flex-shrink-0" data-toggle-pin-map="ret-' + esc(item.id) + '" ' +
+            'data-pin-lat="' + esc(item.pickupAddress?.lat ?? '') + '" data-pin-lng="' + esc(item.pickupAddress?.lng ?? '') + '" ' +
+            'data-pin-title="Trả hoàn · ' + esc(item.trackingCode) + '" data-pin-sub="' + esc(sc.formatFullAddress(item.pickupAddress)) + '" ' +
+            'aria-label="Xem bản đồ tại chỗ" title="Xem bản đồ tại chỗ">' +
+            '<i data-lucide="map" style="width:15px;height:15px;" aria-hidden="true"></i>' +
+            '</button>' +
+            '</div>' +
+            '<div id="inline-pin-ret-' + esc(item.id) + '" class="mb-2 rounded border overflow-hidden d-none" style="height:180px;background:#F8FAFC;"></div>' +
             '<div class="le-ship-actions">' +
             (!masked
                 ? '<a href="tel:' + esc(item.senderPhone) + '" class="le-ship-btn le-ship-btn-outline le-ship-btn-icon-sq" aria-label="Gọi Shop nhận hoàn">' +
@@ -541,6 +568,29 @@
             btn.addEventListener('click', function () {
                 const item = state.returnTasks.find(function (r) { return r.id === btn.dataset.openReturn; });
                 if (item) openReturnSheet(item);
+            });
+        });
+
+        container.querySelectorAll('[data-toggle-pin-map]').forEach(function (btn) {
+            btn.addEventListener('click', async function () {
+                const key = btn.getAttribute('data-toggle-pin-map');
+                const box = document.getElementById('inline-pin-' + key);
+                if (!box) return;
+                const willOpen = box.classList.contains('d-none');
+                box.classList.toggle('d-none', !willOpen);
+                if (willOpen && !box.dataset.rendered && global.leMap) {
+                    box.dataset.rendered = '1';
+                    const latRaw = btn.getAttribute('data-pin-lat');
+                    const lngRaw = btn.getAttribute('data-pin-lng');
+                    await global.leMap.renderPinMap(box, {
+                        lat: latRaw ? Number(latRaw) : null,
+                        lng: lngRaw ? Number(lngRaw) : null,
+                        title: btn.getAttribute('data-pin-title') || 'Vị trí điểm dừng',
+                        subtitle: btn.getAttribute('data-pin-sub') || '',
+                        zoom: 15,
+                        openPopup: false
+                    });
+                }
             });
         });
     }
@@ -748,13 +798,13 @@
             const rescueCount = Number(stop?.rescueCount || 0);
             banner.textContent = (nextAttempt >= 3 || rescueCount >= 1)
                 ? ('Lần giao thất bại thứ ' + nextAttempt + '/3 — đơn sẽ tự động chuyển sang Chờ hoàn / Hoàn hàng.')
-                : ('Lần giao thất bại thứ ' + nextAttempt + '/3 — cuối ca cần quét trả kiện về Bưu cục (F9) để hẹn giao lại.');
+                : ('Lần giao thất bại thứ ' + nextAttempt + '/3 — cuối ca cần quét trả kiện về Bưu cục để hẹn giao lại.');
             btnLbl.textContent = 'Xác nhận giao thất bại';
         } else {
             const rescueCount = Number(stop?.rescueCount || 0);
             banner.textContent = rescueCount >= 1
-                ? 'Đơn đã qua cứu đơn (rescue_count ≥ 1) — từ chối nhận sẽ chuyển thẳng sang Hoàn hàng (RETURN_INITIATED).'
-                : 'Khách từ chối nhận — đơn sẽ chuyển sang Chờ hoàn 24h (ON_HOLD_FOR_RETURN) để Shop có thể Cứu đơn (H4).';
+                ? 'Đơn đã qua cứu đơn — từ chối nhận sẽ chuyển thẳng sang Hoàn hàng.'
+                : 'Khách từ chối nhận — đơn sẽ chuyển sang Chờ hoàn 24h để Shop có thể Cứu đơn.';
             btnLbl.textContent = 'Xác nhận khách từ chối';
         }
 

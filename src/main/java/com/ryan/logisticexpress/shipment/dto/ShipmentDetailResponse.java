@@ -6,5 +6,15 @@ public record ShipmentDetailResponse(
         ShipmentResponse shipment,
         List<TrackingEventResponse> events,
         String barcodeBase64,
-        String qrCodeBase64
-) {}
+        String qrCodeBase64,
+        String podImageUrl
+) {
+    public ShipmentDetailResponse(
+            ShipmentResponse shipment,
+            List<TrackingEventResponse> events,
+            String barcodeBase64,
+            String qrCodeBase64
+    ) {
+        this(shipment, events, barcodeBase64, qrCodeBase64, null);
+    }
+}

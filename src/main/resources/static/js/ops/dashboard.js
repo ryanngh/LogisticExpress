@@ -27,7 +27,7 @@
     ]);
 
     const state = {
-        activeRange: 'today',
+        activeRange: 'realtime',
         chartMode: 'day',
         fromDate: '',
         toDate: '',
@@ -49,7 +49,13 @@
         activities: [],
         analyticsError: false,
         shipmentsError: false,
-        loadError: null
+        loadError: null,
+        stompClient: null,
+        realtimeConnected: false,
+        realtimeEventCount: 0,
+        seenEventIds: new Set(),
+        fallbackTimer: null,
+        refreshDebounceTimer: null
     };
 
     function refreshIcons() {
@@ -88,15 +94,34 @@
         return p.length === 3 ? (p[2] + '/' + p[1] + '/' + p[0]) : isoDate;
     }
 
+    function getQuarterInfo(isoDate) {
+        const refIso = isoDate || getVnDateParts(new Date());
+        const parts = refIso.split('-').map(Number);
+        const year = parts[0];
+        const month = parts[1];
+        const quarter = Math.floor((month - 1) / 3) + 1;
+        const startMonth = String((quarter - 1) * 3 + 1).padStart(2, '0');
+        return {
+            quarter: quarter,
+            year: year,
+            fromDate: year + '-' + startMonth + '-01',
+            toDate: refIso
+        };
+    }
+
     function computeDateBounds(range) {
         const todayIso = getVnDateParts(new Date());
+        if (range === 'today') {
+            return { fromDate: todayIso, toDate: todayIso };
+        }
         if (range === '7d') {
             return { fromDate: addDaysIso(todayIso, -6), toDate: todayIso };
         }
         if (range === '30d') {
             return { fromDate: addDaysIso(todayIso, -29), toDate: todayIso };
         }
-        return { fromDate: todayIso, toDate: todayIso };
+        const q = getQuarterInfo(todayIso);
+        return { fromDate: q.fromDate, toDate: q.toDate };
     }
 
     async function fetchEndpoint(url) {
@@ -170,17 +195,11 @@
     }
 
     function showErrorBanner(message) {
-        const banner = document.getElementById('dashboard-error-banner');
-        const msgEl = document.getElementById('dashboard-error-message');
-        if (!banner || !msgEl) return;
-        if (!message) {
-            banner.classList.add('d-none');
-            banner.classList.remove('d-flex');
-            return;
-        }
-        msgEl.textContent = message;
-        banner.classList.remove('d-none');
-        banner.classList.add('d-flex');
+        if (!message) return;
+        global.opsCommon.showToast(message, 'error', {
+            actionLabel: 'Thử lại',
+            onAction: function () { loadDashboard(); }
+        });
     }
 
     function setLoadingState() {
@@ -264,7 +283,7 @@
 
     function computePendingCodFromLedger() {
         if (state.codLedgerForbidden) {
-            return { available: false, reason: 'Cần quyền Admin / Kế toán / Quản lý', amount: 0, truncated: false };
+            return { available: false, reason: 'Chỉ hiển thị với Quản trị viên hoặc Kế toán', amount: 0, truncated: false };
         }
         if (state.codLedgerError) {
             return { available: false, reason: 'Không tải được sổ cái COD', amount: 0, truncated: false };
@@ -307,7 +326,10 @@
     function updateRangeBadge() {
         const labelEl = document.getElementById('dashboard-range-label');
         if (!labelEl) return;
-        if (state.activeRange === 'today') {
+        if (state.activeRange === 'realtime') {
+            const q = getQuarterInfo(state.toDate);
+            labelEl.textContent = 'Realtime · Quý ' + q.quarter + '/' + q.year;
+        } else if (state.activeRange === 'today') {
             labelEl.textContent = 'Hôm nay · ' + formatDisplayDate(state.toDate);
         } else {
             labelEl.textContent = formatDisplayDate(state.fromDate) + ' – ' + formatDisplayDate(state.toDate);
@@ -350,7 +372,10 @@
             return Array.isArray(u.roles) && u.roles.includes('ROLE_SHIPPER');
         }).length;
 
-        const rangeText = state.activeRange === 'today' ? 'Hôm nay' : (state.activeRange === '7d' ? '7 ngày' : '30 ngày');
+        const qInfo = getQuarterInfo(state.toDate);
+        const rangeText = state.activeRange === 'realtime'
+            ? ('Quý ' + qInfo.quarter + '/' + qInfo.year)
+            : (state.activeRange === 'today' ? 'Hôm nay' : (state.activeRange === '7d' ? '7 ngày' : '30 ngày'));
         setText('kpi-total-badge', rangeText);
         setText('kpi-total-shipments', c.formatNumber(g.total));
         setText('kpi-pending-shipments', c.formatNumber(g.pending));
@@ -514,6 +539,20 @@
                 healthBadgeEl.className = 'le-pill le-pill-success';
                 healthBadgeEl.textContent = 'Vận hành ổn định';
             }
+        }
+
+        const batchCount = kpi ? Number(kpi.optimizationBatchCount || 0) : 0;
+        const savedKm = kpi ? Number(kpi.distanceSavedKm || 0) : 0;
+        const savedPct = kpi ? Number(kpi.distanceSavedPercent || 0) : 0;
+        const twViolations = kpi ? Number(kpi.totalTimeWindowViolations || 0) : 0;
+        setText('vrptw-batch-count', c.formatNumber(batchCount));
+        setText('vrptw-tw-violations', c.formatNumber(twViolations));
+        if (batchCount > 0) {
+            setText('vrptw-distance-saved', savedKm.toFixed(1).replace('.', ',') + ' km (' + savedPct.toFixed(1).replace('.', ',') + '%)');
+            setText('vrptw-summary-text', 'Hiệu quả tối ưu tuyến giao trong kỳ đã chọn');
+        } else {
+            setText('vrptw-distance-saved', '—');
+            setText('vrptw-summary-text', 'Chưa có đợt tối ưu tuyến nào trong kỳ này');
         }
 
         // Alert cards 2 & 3 counts
@@ -1290,28 +1329,253 @@
         URL.revokeObjectURL(url);
     }
 
-    async function loadDashboard() {
+    function formatClockNow() {
+        try {
+            return new Date().toLocaleTimeString('vi-VN', {
+                timeZone: VN_TZ,
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit'
+            });
+        } catch (_) {
+            return '--:--:--';
+        }
+    }
+
+    function syncUrlRange(range) {
+        if (!global.history || typeof global.history.replaceState !== 'function') return;
+        const url = new URL(global.location.href);
+        if (range && range !== 'realtime') {
+            url.searchParams.set('range', range);
+        } else {
+            url.searchParams.delete('range');
+        }
+        global.history.replaceState(null, '', url.toString());
+    }
+
+    function updateRealtimeBarVisibility() {
+        const bar = document.getElementById('dashboard-realtime-bar');
+        if (!bar) return;
+        if (state.activeRange === 'realtime') {
+            bar.classList.remove('d-none');
+        } else {
+            bar.classList.add('d-none');
+        }
+    }
+
+    function setRealtimeStatus(status, label) {
+        const btnDot = document.getElementById('realtime-btn-dot');
+        const barDot = document.getElementById('realtime-bar-dot');
+        const connText = document.getElementById('realtime-conn-text');
+        const connBadge = document.getElementById('realtime-conn-badge');
+        const bar = document.getElementById('dashboard-realtime-bar');
+
+        [btnDot, barDot].forEach(function (dot) {
+            if (!dot) return;
+            dot.classList.remove('is-connecting', 'is-connected', 'is-reconnecting', 'is-error');
+            if (status && status !== 'idle') {
+                dot.classList.add('is-' + status);
+            }
+        });
+
+        if (connText && label) {
+            connText.textContent = label;
+        }
+        if (connBadge) {
+            connBadge.classList.remove('le-pill-neutral', 'le-pill-success', 'le-pill-warning', 'le-pill-danger');
+            if (status === 'connected') connBadge.classList.add('le-pill-success');
+            else if (status === 'reconnecting' || status === 'connecting') connBadge.classList.add('le-pill-warning');
+            else if (status === 'error') connBadge.classList.add('le-pill-danger');
+            else connBadge.classList.add('le-pill-neutral');
+        }
+        if (bar) {
+            bar.classList.toggle('is-disconnected', status === 'reconnecting' || status === 'error');
+        }
+    }
+
+    function updateRealtimeTimestamp() {
+        setText('realtime-last-updated', 'Cập nhật: ' + formatClockNow());
+    }
+
+    function flashRealtimeKpis() {
+        const cards = document.querySelectorAll('.le-kpi-card');
+        cards.forEach(function (card) {
+            card.classList.add('is-realtime-flash');
+        });
+        setTimeout(function () {
+            cards.forEach(function (card) {
+                card.classList.remove('is-realtime-flash');
+            });
+        }, 650);
+    }
+
+    function stopFallbackSync() {
+        if (state.fallbackTimer) {
+            clearInterval(state.fallbackTimer);
+            state.fallbackTimer = null;
+        }
+    }
+
+    function startFallbackSync() {
+        if (state.fallbackTimer || state.activeRange !== 'realtime') return;
+        state.fallbackTimer = setInterval(function () {
+            if (state.activeRange === 'realtime' && !state.realtimeConnected) {
+                loadDashboard({ silent: true });
+            }
+        }, 15000);
+    }
+
+    function handleRealtimeEvent(payload) {
+        if (!payload || typeof payload !== 'object') return;
+        if (payload.eventId) {
+            if (state.seenEventIds.has(payload.eventId)) return;
+            if (state.seenEventIds.size >= 500) {
+                const recent = Array.from(state.seenEventIds).slice(-250);
+                state.seenEventIds = new Set(recent);
+            }
+            state.seenEventIds.add(payload.eventId);
+        }
+
+        state.realtimeEventCount += 1;
+        setText('realtime-event-count', state.realtimeEventCount + ' sự kiện mới');
+
+        const summaryParts = [];
+        if (payload.trackingCode) summaryParts.push(payload.trackingCode);
+        if (payload.summary) summaryParts.push(payload.summary);
+        const lastEventEl = document.getElementById('realtime-last-event');
+        if (lastEventEl) {
+            lastEventEl.textContent = summaryParts.join(' · ') || 'Cập nhật trạng thái vận hành';
+            lastEventEl.classList.remove('d-none');
+        }
+
+        if (state.refreshDebounceTimer) {
+            clearTimeout(state.refreshDebounceTimer);
+        }
+        state.refreshDebounceTimer = setTimeout(function () {
+            state.refreshDebounceTimer = null;
+            if (state.activeRange === 'realtime') {
+                loadDashboard({ silent: true, fromRealtime: true });
+            }
+        }, 350);
+    }
+
+    function disconnectRealtime() {
+        stopFallbackSync();
+        if (state.refreshDebounceTimer) {
+            clearTimeout(state.refreshDebounceTimer);
+            state.refreshDebounceTimer = null;
+        }
+        state.realtimeConnected = false;
+        if (state.stompClient) {
+            try {
+                state.stompClient.deactivate();
+            } catch (_) {
+                // ignore cleanup errors
+            }
+            state.stompClient = null;
+        }
+        setRealtimeStatus('idle', 'Chưa bật Realtime');
+        const lastEventEl = document.getElementById('realtime-last-event');
+        if (lastEventEl) {
+            lastEventEl.textContent = '';
+            lastEventEl.classList.add('d-none');
+        }
+    }
+
+    function connectRealtime() {
+        if (state.activeRange !== 'realtime') return;
+        if (state.stompClient && state.stompClient.active) return;
+
+        if (typeof global.SockJS !== 'function' || !global.StompJs || typeof global.StompJs.Client !== 'function') {
+            setRealtimeStatus('error', 'Tự động cập nhật mỗi 15 giây');
+            startFallbackSync();
+            return;
+        }
+
+        setRealtimeStatus('connecting', 'Đang kết nối...');
+        const client = new global.StompJs.Client({
+            webSocketFactory: function () {
+                return new global.SockJS('/ws');
+            },
+            reconnectDelay: 4000,
+            heartbeatIncoming: 10000,
+            heartbeatOutgoing: 10000,
+            onConnect: function () {
+                if (state.activeRange !== 'realtime') {
+                    client.deactivate();
+                    return;
+                }
+                const wasDisconnected = !state.realtimeConnected;
+                state.realtimeConnected = true;
+                stopFallbackSync();
+                setRealtimeStatus('connected', 'Trực tuyến');
+                client.subscribe('/topic/ops/dashboard', function (frame) {
+                    if (!frame || !frame.body) return;
+                    try {
+                        handleRealtimeEvent(JSON.parse(frame.body));
+                    } catch (_) {
+                        // ignore malformed message
+                    }
+                });
+                if (wasDisconnected) {
+                    loadDashboard({ silent: true });
+                }
+            },
+            onStompError: function () {
+                state.realtimeConnected = false;
+                if (state.activeRange === 'realtime') {
+                    setRealtimeStatus('reconnecting', 'Đang kết nối lại...');
+                    startFallbackSync();
+                }
+            },
+            onWebSocketClose: function () {
+                state.realtimeConnected = false;
+                if (state.activeRange === 'realtime') {
+                    setRealtimeStatus('reconnecting', 'Đang kết nối lại...');
+                    startFallbackSync();
+                }
+            }
+        });
+
+        state.stompClient = client;
+        client.activate();
+    }
+
+    async function loadDashboard(options) {
+        const opts = options || {};
         const bounds = computeDateBounds(state.activeRange);
         state.fromDate = bounds.fromDate;
         state.toDate = bounds.toDate;
         updateRangeBadge();
-        setLoadingState();
+        if (!opts.silent) {
+            setLoadingState();
+        }
 
         const shipParams = new URLSearchParams({
-            size: '200',
+            size: state.activeRange === 'realtime' ? '500' : '200',
             sort: 'createdAt,desc',
             fromDate: state.fromDate,
             toDate: state.toDate
         });
+
+        const mainEl = document.getElementById('main-content');
+        const canViewCod = !mainEl || mainEl.getAttribute('data-can-view-cod') !== 'false';
+        const isDispatcher = mainEl && mainEl.getAttribute('data-is-dispatcher') === 'true';
 
         const requests = [
             fetchEndpoint('/api/ops/analytics/overview?fromDate=' + state.fromDate + '&toDate=' + state.toDate),
             fetchEndpoint('/api/ops/shipments?' + shipParams.toString()),
             fetchEndpoint('/api/ops/hubs'),
             fetchEndpoint('/api/ops/users'),
-            fetchEndpoint('/api/ops/users?role=ROLE_SHOP'),
-            fetchEndpoint('/api/ops/cod/ledger?size=200&sort=createdAt,desc'),
-            Object.keys(state.provinceRegionMap).length === 0 ? fetchEndpoint('/api/public/provinces') : Promise.resolve(null)
+            !isDispatcher
+                ? fetchEndpoint('/api/ops/users?role=ROLE_SHOP')
+                : Promise.resolve({ ok: false, status: 403, data: null }),
+            canViewCod
+                ? fetchEndpoint('/api/ops/cod/ledger?size=200&sort=createdAt,desc')
+                : Promise.resolve({ ok: false, status: 403, data: null }),
+            (!isDispatcher && Object.keys(state.provinceRegionMap).length === 0)
+                ? fetchEndpoint('/api/public/provinces')
+                : Promise.resolve(null)
         ];
 
         const results = await Promise.all(requests);
@@ -1326,9 +1590,12 @@
         if (!analyticsRes.ok && !shipmentsRes.ok) {
             state.analytics = null;
             state.shipments = [];
-            showErrorBanner('Không thể tải dữ liệu vận hành từ máy chủ (mã lỗi ' + (analyticsRes.status || shipmentsRes.status || 'kết nối') + '). Vui lòng thử lại.');
+            showErrorBanner('Không thể tải dữ liệu vận hành. Vui lòng thử lại.');
         } else if (!analyticsRes.ok || !shipmentsRes.ok) {
-            showErrorBanner('Một phần dữ liệu thống kê không phản hồi. Một số chỉ số có thể chưa đầy đủ.');
+            global.opsCommon.showToast('Một số chỉ số chưa tải kịp, vui lòng thử lại sau.', 'warning', {
+                actionLabel: 'Thử lại',
+                onAction: function () { loadDashboard(); }
+            });
         }
 
         state.analyticsError = !analyticsRes.ok;
@@ -1371,9 +1638,23 @@
         }
 
         renderAll();
+        if (state.activeRange === 'realtime') {
+            updateRealtimeTimestamp();
+            if (opts.fromRealtime) {
+                flashRealtimeKpis();
+            }
+        }
     }
 
     document.addEventListener('DOMContentLoaded', function () {
+        const initialRange = new URLSearchParams(global.location.search).get('range');
+        if (initialRange === 'realtime' || initialRange === 'today' || initialRange === '7d' || initialRange === '30d') {
+            state.activeRange = initialRange;
+            document.querySelectorAll('.le-segment-btn').forEach(function (b) {
+                b.classList.toggle('is-active', b.getAttribute('data-range') === initialRange);
+            });
+        }
+
         document.querySelectorAll('.le-segment-btn').forEach(function (btn) {
             btn.addEventListener('click', function () {
                 const nextRange = btn.getAttribute('data-range') || 'today';
@@ -1381,6 +1662,13 @@
                 document.querySelectorAll('.le-segment-btn').forEach(function (b) { b.classList.remove('is-active'); });
                 btn.classList.add('is-active');
                 state.activeRange = nextRange;
+                syncUrlRange(nextRange);
+                updateRealtimeBarVisibility();
+                if (nextRange === 'realtime') {
+                    connectRealtime();
+                } else {
+                    disconnectRealtime();
+                }
                 loadDashboard();
             });
         });
@@ -1402,9 +1690,14 @@
             state.monthlyAnalytics = null;
             loadDashboard();
         });
-        document.getElementById('btn-retry-dashboard')?.addEventListener('click', loadDashboard);
         document.getElementById('btn-export-report')?.addEventListener('click', exportDashboardCsv);
 
+        global.addEventListener('beforeunload', disconnectRealtime);
+
+        updateRealtimeBarVisibility();
         loadDashboard();
+        if (state.activeRange === 'realtime') {
+            connectRealtime();
+        }
     });
 })(window);

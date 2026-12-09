@@ -77,13 +77,16 @@ body {
 }
 
 .le-container {
-  width: min(100% - 30px, 1200px);
+  width: 100%;
+  max-width: 1232px;
+  padding-inline: 16px;
   margin-inline: auto;
 }
 
 @media (min-width: 768px) {
   .le-container {
-    width: min(100% - 48px, 1200px);
+    max-width: 1248px;
+    padding-inline: 24px;
   }
 }
 
@@ -212,6 +215,19 @@ summary:focus-visible {
 
 .le-spin {
   animation: le-spin 0.9s linear infinite;
+}
+
+/* Use native browser select arrow consistently across all portals (prevents double arrows on Windows Chromium) */
+select.form-select {
+  background-image: none !important;
+  -webkit-appearance: auto;
+  -moz-appearance: auto;
+  appearance: auto;
+  padding-right: 0.75rem;
+}
+
+select.form-select.form-select-sm {
+  padding-right: 0.5rem;
 }
 
 @keyframes le-spin {

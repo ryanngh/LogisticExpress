@@ -82,7 +82,7 @@ public class PublicPageController {
         }
 
         try {
-            ShipmentDetailResponse detail = shipmentService.getShipmentDetail(cleanCode, null, true);
+            ShipmentDetailResponse detail = shipmentService.getPublicShipmentDetail(cleanCode);
             ShipmentResponse s = detail.shipment();
 
             List<TrackingEventResponse> eventsDesc = new ArrayList<>(detail.events());

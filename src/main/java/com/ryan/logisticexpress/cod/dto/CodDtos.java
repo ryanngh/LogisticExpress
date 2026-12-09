@@ -13,6 +13,7 @@ import com.ryan.logisticexpress.shipment.enums.ShipmentStatus;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -48,6 +49,12 @@ public final class CodDtos {
     public record CreateSettlementBatchRequest(
             @NotNull(message = "Shop ID is required")
             UUID shopId
+    ) {
+    }
+
+    public record PaySettlementBatchRequest(
+            @Size(max = 100, message = "Payment reference must be at most 100 characters")
+            String paymentReference
     ) {
     }
 

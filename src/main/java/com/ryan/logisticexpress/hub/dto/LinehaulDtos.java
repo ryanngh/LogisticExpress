@@ -95,27 +95,41 @@ public final class LinehaulDtos {
             String code,
             UUID tripId,
             UUID originHubId,
+            String originHubCode,
+            String originHubName,
             UUID destHubId,
+            String destHubCode,
+            String destHubName,
             ManifestStatus status,
             UUID createdBy,
             UUID receivedBy,
             Instant sealedAt,
             Instant receivedAt,
-            List<ManifestItemResponse> items
+            List<ManifestItemResponse> items,
+            List<String> allowedActions
     ) {
         public static ManifestResponse from(Manifest manifest, List<ManifestItem> items) {
+            return from(manifest, items, List.of());
+        }
+
+        public static ManifestResponse from(Manifest manifest, List<ManifestItem> items, List<String> allowedActions) {
             return new ManifestResponse(
                     manifest.getId(),
                     manifest.getCode(),
                     manifest.getTrip() != null ? manifest.getTrip().getId() : null,
                     manifest.getOriginHub().getId(),
+                    manifest.getOriginHub().getCode(),
+                    manifest.getOriginHub().getName(),
                     manifest.getDestHub().getId(),
+                    manifest.getDestHub().getCode(),
+                    manifest.getDestHub().getName(),
                     manifest.getStatus(),
                     manifest.getCreatedBy().getId(),
                     manifest.getReceivedBy() != null ? manifest.getReceivedBy().getId() : null,
                     manifest.getSealedAt(),
                     manifest.getReceivedAt(),
-                    items.stream().map(ManifestItemResponse::from).toList()
+                    items.stream().map(ManifestItemResponse::from).toList(),
+                    allowedActions != null ? allowedActions : List.of()
             );
         }
     }
@@ -124,7 +138,11 @@ public final class LinehaulDtos {
             UUID id,
             String code,
             UUID originHubId,
+            String originHubCode,
+            String originHubName,
             UUID destHubId,
+            String destHubCode,
+            String destHubName,
             String vehiclePlate,
             String driverName,
             Trip.Status status,
@@ -137,7 +155,11 @@ public final class LinehaulDtos {
                     trip.getId(),
                     trip.getCode(),
                     trip.getOriginHub().getId(),
+                    trip.getOriginHub().getCode(),
+                    trip.getOriginHub().getName(),
                     trip.getDestHub().getId(),
+                    trip.getDestHub().getCode(),
+                    trip.getDestHub().getName(),
                     trip.getVehiclePlate(),
                     trip.getDriverName(),
                     trip.getStatus(),

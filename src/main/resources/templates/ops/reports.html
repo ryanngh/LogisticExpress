@@ -20,7 +20,14 @@
             <!-- Page Header -->
             <div class="d-flex flex-column flex-xl-row justify-content-between align-items-xl-center gap-3 mb-4">
                 <div>
-                    <h1 class="le-ops-page-title">Báo cáo &amp; Phân tích chuyên sâu</h1>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <h1 class="le-ops-page-title mb-0">Báo cáo &amp; Phân tích chuyên sâu</h1>
+                        <span class="le-badge le-badge-teal"
+                              th:if="${isHubScopedDispatcher != null && isHubScopedDispatcher && !#strings.isEmpty(staffHubLabel)}"
+                              th:text="'Phạm vi: ' + ${staffHubLabel}">
+                            Phạm vi: Bưu cục
+                        </span>
+                    </div>
                     <p class="le-ops-page-subtitle">
                         Thống kê sản lượng vận đơn, tỷ lệ giao thành công, thời gian toàn trình SLA, hiệu suất theo Hub và tuyến trọng điểm.
                     </p>
@@ -91,6 +98,10 @@
                         <div class="le-wine-strip-value le-tabular" id="rep-strip-avg-fee">-- đ</div>
                     </div>
                 </div>
+                <div class="mt-3 pt-2 border-top d-flex flex-wrap justify-content-between gap-2 small le-tabular" style="border-color:rgba(255,255,255,0.16) !important;color:rgba(255,255,255,0.88);">
+                    <span>Giao thành công lần đầu: <strong id="rep-strip-first-attempt">--%</strong></span>
+                    <span>Tối ưu tuyến VRPTW: <strong id="rep-strip-vrptw">Chưa có lô tối ưu</strong></span>
+                </div>
             </section>
 
             <!-- 4 KPI Cards -->
@@ -110,7 +121,7 @@
                     <div class="le-kpi-card">
                         <div class="d-flex align-items-center justify-content-between gap-2">
                             <span class="le-kpi-label">Tổng doanh thu cước</span>
-                            <span class="le-badge le-badge-success">Revenue</span>
+                            <span class="le-badge le-badge-success">Doanh thu</span>
                         </div>
                         <div class="le-kpi-value le-tabular" style="color:var(--le-on-success-container);" id="rep-kpi-revenue">--</div>
                         <div class="le-kpi-sub" id="rep-kpi-ins-sub">Bảo hiểm / khai giá: --</div>
@@ -132,7 +143,7 @@
                     <div class="le-kpi-card">
                         <div class="d-flex align-items-center justify-content-between gap-2">
                             <span class="le-kpi-label">Phát sinh giao lại / Cứu đơn</span>
-                            <span class="le-badge le-badge-warning">Exception</span>
+                            <span class="le-badge le-badge-warning">Ngoại lệ</span>
                         </div>
                         <div class="le-kpi-value le-tabular" id="rep-kpi-exceptions">--</div>
                         <div class="le-kpi-sub" id="rep-kpi-weight-sub">KL quy đổi TB: -- g</div>

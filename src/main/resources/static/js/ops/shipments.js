@@ -22,6 +22,9 @@
 
     let canAssign = false;
     let canIntake = false;
+    let isAdmin = false;
+    let isHubScoped = false;
+    let staffHubId = '';
     let hubsLoaded = false;
 
     let assignPickupModalInstance = null;
@@ -40,7 +43,7 @@
         });
         tooltipInstances = [];
         if (!global.bootstrap || !global.bootstrap.Tooltip) return;
-        document.querySelectorAll('[data-ship-tooltip]').forEach(function (el) {
+        document.querySelectorAll('[data-ship-tooltip]:not([data-bs-toggle])').forEach(function (el) {
             tooltipInstances.push(new global.bootstrap.Tooltip(el, {
                 trigger: 'hover focus',
                 placement: 'top'
@@ -49,11 +52,7 @@
     }
 
     function showPageAlert(type, message) {
-        const el = document.getElementById('shipments-alert');
-        if (!el) return;
-        el.className = 'alert alert-' + type + ' alert-dismissible fade show mb-4';
-        el.innerHTML = global.opsCommon.escapeHtml(message) +
-            '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>';
+        global.opsCommon.showToast(message, type);
     }
 
     function setBoxError(id, msg) {
@@ -336,7 +335,10 @@
             : ('Trang ' + (totalPages > 0 ? (currentPage + 1) : 0) + ' / ' + totalPages));
 
         set('stat-ship-pickup', c.formatNumber(waitingPickup));
-        set('stat-ship-pickup-sub', 'Mới tạo: ' + createdCount + ' · Đã gán: ' + assignedPickupCount + ' · Đã lấy: ' + pickedUpCount);
+        set('stat-ship-pickup-sub', 'Mới tạo: ' + createdCount + ' · Đã gán: ' + assignedPickupCount + ' (trang này)');
+
+        set('stat-ship-pickedup', c.formatNumber(pickedUpCount));
+        set('stat-ship-pickedup-sub', 'Shipper đã lấy · Chờ quét nhập Hub gốc');
 
         set('stat-ship-transit', c.formatNumber(transitAndDelivering));
         set('stat-ship-transit-sub', 'Vận chuyển: ' + inTransitCount + ' · Đang giao: ' + deliveringCount + ' (trang này)');
@@ -420,8 +422,9 @@
             const weightText = s.chargeableWeightGram ? (c.formatNumber(s.chargeableWeightGram) + ' g') : '—';
             const stateMeta = describeShipmentState(s);
 
-            const showAssign = canAssign && s.currentStatus === 'CREATED';
-            const showIntake = canIntake && (s.currentStatus === 'CREATED' || s.currentStatus === 'PICKED_UP');
+            const actions = Array.isArray(s.allowedActions) ? s.allowedActions : [];
+            const showAssign = canAssign && actions.includes('ASSIGN_PICKUP');
+            const showIntake = canIntake && actions.includes('RECEIVE_AT_ORIGIN');
 
             // Primary inline action button (max 1 contextual action + detail + more dropdown)
             let quickOpBtn = '';
@@ -432,7 +435,7 @@
                 '</button>';
             } else if (showIntake) {
                 quickOpBtn = '<button type="button" class="le-btn-icon" data-action="intake" data-id="' + esc(s.id) + '" ' +
-                    'data-ship-tooltip="1" title="Cập nhật trạng thái · Tiếp nhận Hub" aria-label="Cập nhật trạng thái · Tiếp nhận Hub">' +
+                    'data-ship-tooltip="1" title="Tiếp nhận hàng từ khách" aria-label="Tiếp nhận hàng từ khách">' +
                     '<i data-lucide="package-check" style="width:15px;height:15px;" aria-hidden="true"></i>' +
                 '</button>';
             }
@@ -449,7 +452,7 @@
             }
             if (showIntake) {
                 if (!showAssign) extraMenuItems.push('<li><hr class="dropdown-divider my-1"></li>');
-                extraMenuItems.push('<li><button type="button" class="dropdown-item" data-action="intake" data-id="' + esc(s.id) + '"><i data-lucide="package-check" style="width:14px;height:14px;" aria-hidden="true"></i><span>Cập nhật trạng thái (Nhập Hub)</span></button></li>');
+                extraMenuItems.push('<li><button type="button" class="dropdown-item" data-action="intake" data-id="' + esc(s.id) + '"><i data-lucide="package-check" style="width:14px;height:14px;" aria-hidden="true"></i><span>Tiếp nhận hàng từ khách</span></button></li>');
             }
 
             // COD emphasis rule: neutral when 0; dark normal when >0; highlight red/wine only for large COD (>= 5tr) or problem/return orders
@@ -528,7 +531,7 @@
                         '</a>' +
                         '<div class="dropdown">' +
                             '<button type="button" class="le-btn-icon" data-bs-toggle="dropdown" aria-expanded="false" ' +
-                                    'data-ship-tooltip="1" title="Thao tác khác" aria-label="Thao tác khác">' +
+                                    'title="Thao tác khác" aria-label="Thao tác khác">' +
                                 '<i data-lucide="more-vertical" style="width:15px;height:15px;" aria-hidden="true"></i>' +
                             '</button>' +
                             '<ul class="dropdown-menu dropdown-menu-end le-dropdown-menu-compact">' +
@@ -646,10 +649,20 @@
             const esc = global.opsCommon.escapeHtml;
             const select = document.getElementById('in-hub-id');
             if (select && Array.isArray(hubs)) {
-                select.innerHTML = '<option value="">-- Tự động theo Hub mặc định của nhân viên / đơn --</option>' +
-                    hubs.map(function (h) {
+                if (isHubScoped && staffHubId) {
+                    const scoped = hubs.filter(function (h) { return h.id === staffHubId; });
+                    select.innerHTML = scoped.map(function (h) {
                         return '<option value="' + esc(h.id) + '">' + esc(h.name) + ' (' + esc(h.code) + ')</option>';
-                    }).join('');
+                    }).join('') || '<option value="' + esc(staffHubId) + '">Bưu cục trực thuộc</option>';
+                    select.value = staffHubId;
+                    select.disabled = true;
+                } else {
+                    select.innerHTML = '<option value="">-- Tự động theo Hub mặc định của nhân viên / đơn --</option>' +
+                        hubs.map(function (h) {
+                            return '<option value="' + esc(h.id) + '">' + esc(h.name) + ' (' + esc(h.code) + ')</option>';
+                        }).join('');
+                    select.disabled = false;
+                }
                 hubsLoaded = true;
             }
         } catch (_) { /* ignore */ }
@@ -738,7 +751,16 @@
         setBoxError('intake-form-error', '');
         await ensureHubsForIntake();
         document.getElementById('in-tracking-code').value = shipment ? shipment.trackingCode : '';
-        document.getElementById('in-hub-id').value = shipment && shipment.originHubId ? shipment.originHubId : '';
+        const hubSel = document.getElementById('in-hub-id');
+        if (hubSel) {
+            if (isHubScoped && staffHubId) {
+                hubSel.value = staffHubId;
+                hubSel.disabled = true;
+            } else {
+                hubSel.value = shipment && shipment.originHubId ? shipment.originHubId : '';
+                hubSel.disabled = false;
+            }
+        }
         document.getElementById('in-note').value = '';
         intakeModalInstance?.show();
     }
@@ -905,6 +927,9 @@
         const mainEl = document.getElementById('main-content');
         canAssign = mainEl?.getAttribute('data-can-assign') === 'true';
         canIntake = mainEl?.getAttribute('data-can-intake') === 'true';
+        isAdmin = mainEl?.getAttribute('data-is-admin') === 'true';
+        staffHubId = (mainEl?.getAttribute('data-staff-hub-id') || '').trim();
+        isHubScoped = !isAdmin && !!staffHubId;
 
         if (global.bootstrap) {
             const m1 = document.getElementById('assignPickupModal');

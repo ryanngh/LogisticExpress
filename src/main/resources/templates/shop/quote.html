@@ -55,30 +55,30 @@
                             <div class="row g-3 align-items-end">
                                 <div class="col-12 col-sm-6 col-xl-3">
                                     <label for="q-weight" class="le-shop-label">Khối lượng thực tế (g) <span class="text-danger">*</span></label>
-                                    <input id="q-weight" type="number" min="1" value="1200" class="le-shop-input le-tabular">
+                                    <input id="q-weight" type="number" min="1" placeholder="VD: 1000" class="le-shop-input le-tabular">
                                 </div>
                                 <div class="col-4 col-sm-2 col-xl-3">
                                     <label for="q-len" class="le-shop-label fw-medium">Chiều dài (cm)</label>
-                                    <input id="q-len" type="number" min="1" value="35" class="le-shop-input le-tabular">
+                                    <input id="q-len" type="number" min="1" placeholder="Dài" class="le-shop-input le-tabular">
                                 </div>
                                 <div class="col-4 col-sm-2 col-xl-3">
                                     <label for="q-wid" class="le-shop-label fw-medium">Chiều rộng (cm)</label>
-                                    <input id="q-wid" type="number" min="1" value="25" class="le-shop-input le-tabular">
+                                    <input id="q-wid" type="number" min="1" placeholder="Rộng" class="le-shop-input le-tabular">
                                 </div>
                                 <div class="col-4 col-sm-2 col-xl-3">
                                     <label for="q-hei" class="le-shop-label fw-medium">Chiều cao (cm)</label>
-                                    <input id="q-hei" type="number" min="1" value="20" class="le-shop-input le-tabular">
+                                    <input id="q-hei" type="number" min="1" placeholder="Cao" class="le-shop-input le-tabular">
                                 </div>
                             </div>
 
                             <div class="row g-3">
                                 <div class="col-12 col-sm-6">
                                     <label for="q-cod" class="le-shop-label">Tiền thu hộ COD (đ)</label>
-                                    <input id="q-cod" type="number" min="0" step="1000" value="1200000" class="le-shop-input le-tabular fw-semibold">
+                                    <input id="q-cod" type="number" min="0" step="1000" placeholder="0" class="le-shop-input le-tabular fw-semibold">
                                 </div>
                                 <div class="col-12 col-sm-6">
                                     <label for="q-declared" class="le-shop-label">Giá trị khai báo (đ)</label>
-                                    <input id="q-declared" type="number" min="0" step="1000" value="2000000" class="le-shop-input le-tabular">
+                                    <input id="q-declared" type="number" min="0" step="1000" placeholder="0" class="le-shop-input le-tabular">
                                     <span class="d-block mt-1" style="font-size:11px;color:var(--le-muted);">Miễn phí bảo hiểm nếu ≤ 1.000.000 đ; 0,5% nếu &gt; 1.000.000 đ.</span>
                                 </div>
                             </div>
@@ -94,8 +94,6 @@
                                     </div>
                                 </div>
                             </div>
-
-                            <div id="quote-api-error" class="alert alert-danger d-none mb-0" role="alert" style="font-size:13px;"></div>
 
                             <button id="btn-calc-quote" type="button" class="le-shop-btn le-shop-btn-primary w-100 py-2">
                                 Tính cước ngay
@@ -216,9 +214,9 @@
                             </thead>
                             <tbody id="rate-modal-tbody">
                                 <tr>
-                                    <td colspan="5" class="text-center py-4" style="color:var(--le-ink-nav);">
-                                        Chưa có API công khai / Shop lấy danh sách bảng giá chi tiết (<code>GET /api/ops/rate-cards</code> giới hạn Admin/Manager).
-                                        Vui lòng dùng biểu mẫu <strong>Ước tính cước</strong> (<code>POST /api/public/quote</code>) để tra cứu cước chính xác theo thời gian thực.
+                                    <td colspan="5" class="text-center py-4" style="color:var(--le-muted);">
+                                        <span class="spinner-border spinner-border-sm text-danger me-2" role="status" aria-hidden="true"></span>
+                                        Đang tải bảng giá hiện hành...
                                     </td>
                                 </tr>
                             </tbody>

@@ -2,6 +2,7 @@ package com.ryan.logisticexpress.dispatch.repository;
 
 import com.ryan.logisticexpress.dispatch.entity.DispatchRoute;
 import com.ryan.logisticexpress.dispatch.enums.RouteStatus;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -23,4 +24,10 @@ public interface DispatchRouteRepository extends JpaRepository<DispatchRoute, UU
             LocalDate routeDate,
             Collection<RouteStatus> statuses
     );
+
+    @EntityGraph(attributePaths = {"hub", "shipper"})
+    List<DispatchRoute> findByRouteDateOrderByIdAsc(LocalDate routeDate);
+
+    @EntityGraph(attributePaths = {"hub", "shipper"})
+    List<DispatchRoute> findByHubIdAndRouteDateOrderByIdAsc(UUID hubId, LocalDate routeDate);
 }

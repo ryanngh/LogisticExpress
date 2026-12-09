@@ -50,6 +50,11 @@
         const svc = serviceTypes.find(function (s) { return s.code === selectedServiceCode; });
         const divisor = (svc && svc.volumetricDivisor) || 6000;
         const vol = (l > 0 && wi > 0 && h > 0) ? Math.ceil((l * wi * h * 1000) / divisor) : 0;
+        if (w === 0 && vol === 0) {
+            document.getElementById('weight-helper').innerHTML =
+                'Quy đổi: — → Tính cước theo <strong style="color:var(--le-on-surface);">—</strong>';
+            return;
+        }
         const bill = Math.max(w, vol);
         document.getElementById('weight-helper').innerHTML =
             'Quy đổi: ' + global.shopCommon.formatNumber(vol) + 'g (÷' + global.shopCommon.formatNumber(divisor)
@@ -421,6 +426,170 @@
         }
     }
 
+    async function applyNormalizedAddress(provinceCode, wardCode, streetDetail) {
+        const recvProv = document.getElementById('recv-province');
+        const recvWard = document.getElementById('recv-ward');
+        const recvStreet = document.getElementById('recv-street');
+        if (!recvProv || !recvWard) return;
+
+        if (provinceCode) {
+            recvProv.value = provinceCode;
+            recvProv.classList.remove('is-invalid');
+            await loadWards(provinceCode, recvWard, wardCode || '');
+            if (wardCode) {
+                recvWard.value = wardCode;
+                recvWard.classList.remove('is-invalid');
+            }
+        }
+        if (streetDetail && streetDetail.trim() && recvStreet) {
+            recvStreet.value = streetDetail.trim();
+            recvStreet.classList.remove('is-invalid');
+        }
+        scheduleQuote();
+        global.shopCommon.showToast('Đã áp dụng địa chỉ chuẩn hóa 2 cấp.');
+    }
+
+    async function handleNormalizeAddress() {
+        const pasteInput = document.getElementById('smart-addr-paste');
+        const resultBox = document.getElementById('smart-addr-result');
+        const btn = document.getElementById('btn-normalize-addr');
+        if (!pasteInput || !resultBox || !btn) return;
+
+        const rawText = (pasteInput.value || '').trim();
+        const currentStreet = (document.getElementById('recv-street')?.value || '').trim();
+        const esc = global.shopCommon.escapeHtml;
+
+        if (!rawText) {
+            resultBox.innerHTML = '<div class="rounded-3 border px-3 py-2 small" style="background:var(--le-warning-container);border-color:var(--le-warning-border) !important;color:var(--le-on-warning-container);">Vui lòng nhập hoặc dán địa chỉ cần chuẩn hóa (VD: <em>45 Hai Bà Trưng, P. Bến Nghé, Q.1, TP.HCM</em>).</div>';
+            resultBox.hidden = false;
+            pasteInput.focus();
+            return;
+        }
+
+        const origText = btn.textContent;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Đang xử lý';
+        try {
+            const res = await global.shopCommon.apiMutation('/api/address/normalize', {
+                method: 'POST',
+                body: { rawText: rawText, streetDetail: currentStreet || null, queueUnverified: false }
+            });
+            const data = await res.json().catch(function () { return null; });
+            if (!res.ok || !data) {
+                const msg = (data && data.message) || 'Không thể chuẩn hóa địa chỉ lúc này. Vui lòng chọn thủ công bên dưới.';
+                resultBox.innerHTML = '<div class="rounded-3 border px-3 py-2 small" style="background:var(--le-rose);border-color:var(--le-rose-line) !important;color:var(--le-primary-hover);">' + esc(msg) + '</div>';
+                resultBox.hidden = false;
+                return;
+            }
+
+            const score = Number(data.matchScore || 0);
+            const pct = Math.round(score * 100);
+            const status = data.status || 'PENDING_REVIEW';
+            const isVerified = status === 'VERIFIED' && !data.ambiguousSplit && data.provinceCode && data.wardCode;
+            const badgeHtml = isVerified
+                ? '<span class="le-shop-badge le-badge-success">Độ tin cậy cao (' + pct + '%)</span>'
+                : (status === 'SUGGESTED'
+                    ? '<span class="le-shop-badge le-badge-info">Đề xuất cần xác nhận (' + pct + '%)</span>'
+                    : '<span class="le-shop-badge le-badge-warning">Cần kiểm tra thủ công (' + pct + '%)</span>');
+
+            const candidates = Array.isArray(data.candidates) ? data.candidates : [];
+            const hasPrimary = Boolean(data.provinceCode && data.wardCode && data.wardName);
+            const suggestedText = hasPrimary
+                ? ((data.streetDetail ? (data.streetDetail + ', ') : '') + data.wardName + ', ' + (data.provinceName || ''))
+                : '';
+
+            let actionsHtml = '';
+            if (isVerified) {
+                actionsHtml = '<div class="d-flex flex-wrap gap-2 mt-2">' +
+                    '<button type="button" id="btn-apply-norm-primary" class="le-shop-btn le-shop-btn-primary" style="min-height:32px;padding:4px 12px;font-size:12px;">Áp dụng địa chỉ này</button>' +
+                    '<button type="button" id="btn-dismiss-norm" class="le-shop-btn le-shop-btn-outline" style="min-height:32px;padding:4px 12px;font-size:12px;">Giữ nguyên để tự chọn</button>' +
+                    '</div>';
+            } else if (hasPrimary && !data.ambiguousSplit) {
+                actionsHtml = '<div class="d-flex flex-wrap gap-2 mt-2">' +
+                    '<button type="button" id="btn-apply-norm-primary" class="le-shop-btn le-shop-btn-outline" style="min-height:32px;padding:4px 12px;font-size:12px;">Áp dụng đề xuất này</button>' +
+                    '<button type="button" id="btn-queue-norm" class="le-shop-btn le-shop-btn-outline" style="min-height:32px;padding:4px 12px;font-size:12px;">Gửi duyệt ánh xạ</button>' +
+                    '</div>';
+            } else {
+                actionsHtml = '<div class="d-flex flex-wrap gap-2 mt-2">' +
+                    '<button type="button" id="btn-queue-norm" class="le-shop-btn le-shop-btn-outline" style="min-height:32px;padding:4px 12px;font-size:12px;">Gửi vào hàng đợi duyệt địa chỉ</button>' +
+                    '<button type="button" id="btn-dismiss-norm" class="le-shop-btn le-shop-btn-outline" style="min-height:32px;padding:4px 12px;font-size:12px;">Tự chọn thủ công</button>' +
+                    '</div>';
+            }
+
+            const candListHtml = (!isVerified && candidates.length > 0)
+                ? '<div class="mt-2 pt-2 border-top d-flex flex-column gap-1" style="border-color:var(--le-outline) !important;">' +
+                    '<div class="fw-semibold" style="font-size:12px;color:var(--le-ink-label);">Chọn đơn vị hành chính phù hợp:</div>' +
+                    candidates.map(function (c, idx) {
+                        const cPct = Math.round(Number(c.matchScore || 0) * 100);
+                        return '<div class="d-flex align-items-center justify-content-between gap-2 rounded px-2 py-1 bg-white border" style="border-color:var(--le-outline) !important;">' +
+                            '<span class="small">' + esc(c.wardName) + ', ' + esc(c.provinceName) + ' <span class="text-muted le-tabular">(' + cPct + '%)</span></span>' +
+                            '<button type="button" class="le-shop-btn le-shop-btn-outline" data-pick-cand="' + idx + '" style="min-height:28px;padding:2px 10px;font-size:11px;">Chọn</button>' +
+                            '</div>';
+                    }).join('') +
+                  '</div>'
+                : '';
+
+            const boxStyle = isVerified
+                ? 'background:var(--le-success-container);border-color:var(--le-success-border) !important;'
+                : 'background:var(--le-warning-container);border-color:var(--le-warning-border) !important;';
+
+            resultBox.innerHTML = '<div class="rounded-3 border p-3 small" style="' + boxStyle + '">' +
+                '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">' +
+                    badgeHtml +
+                    (data.ambiguousSplit ? '<span class="le-shop-badge le-badge-danger">Địa giới tách 1→nhiều</span>' : '') +
+                '</div>' +
+                (suggestedText
+                    ? '<div class="fw-semibold" style="color:var(--le-on-surface);">Địa chỉ đề xuất: ' + esc(suggestedText) + '</div>'
+                    : '<div class="fw-semibold" style="color:var(--le-on-warning-container);">Không tìm thấy Phường/Xã khớp đủ tin cậy — chưa tự động thay đổi biểu mẫu.</div>') +
+                (!isVerified && data.ambiguousSplit
+                    ? '<div class="mt-1" style="color:var(--le-on-warning-container);">Địa giới cũ được tách thành nhiều Phường/Xã mới, vui lòng chọn chính xác bên dưới hoặc tự chọn ở ô Tỉnh/Phường.</div>'
+                    : '') +
+                candListHtml +
+                actionsHtml +
+                '</div>';
+            resultBox.hidden = false;
+
+            document.getElementById('btn-apply-norm-primary')?.addEventListener('click', function () {
+                applyNormalizedAddress(data.provinceCode, data.wardCode, data.streetDetail);
+            });
+            document.getElementById('btn-dismiss-norm')?.addEventListener('click', function () {
+                resultBox.hidden = true;
+            });
+            document.getElementById('btn-queue-norm')?.addEventListener('click', async function () {
+                const qBtn = document.getElementById('btn-queue-norm');
+                if (qBtn) qBtn.disabled = true;
+                try {
+                    const qRes = await global.shopCommon.apiMutation('/api/address/normalize-and-save', {
+                        method: 'POST',
+                        body: { rawText: rawText, streetDetail: currentStreet || null, queueUnverified: true }
+                    });
+                    if (qRes.ok) {
+                        global.shopCommon.showToast('Đã gửi địa chỉ vào hàng đợi duyệt thủ công.');
+                    } else {
+                        global.shopCommon.showToast('Không thể gửi hàng đợi duyệt địa chỉ.', 'error');
+                    }
+                } finally {
+                    if (qBtn) qBtn.disabled = false;
+                }
+            });
+            resultBox.querySelectorAll('[data-pick-cand]').forEach(function (cBtn) {
+                cBtn.addEventListener('click', function () {
+                    const c = candidates[Number(cBtn.getAttribute('data-pick-cand'))];
+                    if (c) {
+                        applyNormalizedAddress(c.provinceCode, c.wardCode, data.streetDetail);
+                    }
+                });
+            });
+        } catch (_) {
+            resultBox.innerHTML = '<div class="rounded-3 border px-3 py-2 small" style="background:var(--le-rose);border-color:var(--le-rose-line) !important;color:var(--le-primary-hover);">Lỗi kết nối máy chủ khi chuẩn hóa địa chỉ. Vui lòng chọn thủ công bên dưới.</div>';
+            resultBox.hidden = false;
+        } finally {
+            btn.disabled = false;
+            btn.textContent = origText;
+            global.shopCommon.renderLucide();
+        }
+    }
+
     document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('btn-toggle-pickup').addEventListener('click', function () {
             const box = document.getElementById('pickup-edit-fields');
@@ -429,11 +598,7 @@
             scheduleQuote();
         });
 
-        document.getElementById('btn-normalize-addr').addEventListener('click', function () {
-            const notice = document.getElementById('smart-addr-notice');
-            notice.hidden = false;
-            global.shopCommon.renderLucide();
-        });
+        document.getElementById('btn-normalize-addr').addEventListener('click', handleNormalizeAddress);
 
         document.getElementById('pickup-province').addEventListener('change', function () {
             usePickupOverride = true;
@@ -479,11 +644,27 @@
             document.getElementById('create-form-workspace').classList.remove('d-none');
             document.getElementById('recv-name').value = '';
             document.getElementById('recv-phone').value = '';
+            document.getElementById('recv-province').value = '';
+            loadWards('', document.getElementById('recv-ward'), '');
             document.getElementById('recv-street').value = '';
-            document.getElementById('inp-cod').value = '0';
-            document.getElementById('inp-declared').value = '0';
+            const smartPaste = document.getElementById('smart-addr-paste');
+            if (smartPaste) smartPaste.value = '';
+            const smartResult = document.getElementById('smart-addr-result');
+            if (smartResult) {
+                smartResult.hidden = true;
+                smartResult.innerHTML = '';
+            }
+            document.getElementById('inp-weight').value = '';
+            document.getElementById('inp-len').value = '';
+            document.getElementById('inp-wid').value = '';
+            document.getElementById('inp-hei').value = '';
+            document.getElementById('inp-cod').value = '';
+            document.getElementById('inp-declared').value = '';
+            document.getElementById('deliv-date').value = '';
+            document.getElementById('deliv-from').value = '';
+            document.getElementById('deliv-to').value = '';
             clearErrors();
-            scheduleQuote();
+            refreshQuote();
         });
 
         init();

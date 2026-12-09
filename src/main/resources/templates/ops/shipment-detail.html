@@ -26,7 +26,16 @@
                        data-actual-weight=${shipment != null && shipment.actualWeightGram() != null ? shipment.actualWeightGram() : ''},
                        data-length-cm=${shipment != null && shipment.lengthCm() != null ? shipment.lengthCm() : ''},
                        data-width-cm=${shipment != null && shipment.widthCm() != null ? shipment.widthCm() : ''},
-                       data-height-cm=${shipment != null && shipment.heightCm() != null ? shipment.heightCm() : ''}">
+                       data-height-cm=${shipment != null && shipment.heightCm() != null ? shipment.heightCm() : ''},
+                       data-can-edit-coords=${isAdminRole ? 'true' : 'false'},
+                       data-pickup-addr-id=${shipment != null && shipment.pickupAddress() != null ? shipment.pickupAddress().id() : ''},
+                       data-pickup-lat=${shipment != null && shipment.pickupAddress() != null && shipment.pickupAddress().lat() != null ? shipment.pickupAddress().lat() : ''},
+                       data-pickup-lng=${shipment != null && shipment.pickupAddress() != null && shipment.pickupAddress().lng() != null ? shipment.pickupAddress().lng() : ''},
+                       data-pickup-addr-text=${pickupAddressText ?: ''},
+                       data-delivery-addr-id=${shipment != null && shipment.deliveryAddress() != null ? shipment.deliveryAddress().id() : ''},
+                       data-delivery-lat=${shipment != null && shipment.deliveryAddress() != null && shipment.deliveryAddress().lat() != null ? shipment.deliveryAddress().lat() : ''},
+                       data-delivery-lng=${shipment != null && shipment.deliveryAddress() != null && shipment.deliveryAddress().lng() != null ? shipment.deliveryAddress().lng() : ''},
+                       data-delivery-addr-text=${deliveryAddressText ?: ''}">
 
             <!-- Back Link -->
             <div class="mb-2 le-no-print">
@@ -82,27 +91,24 @@
                         </button>
 
                         <button type="button" id="btn-detail-assign-pickup" class="le-btn le-btn-primary"
-                                th:if="${shipment.currentStatus().name() == 'CREATED' && currentRoles != null && (currentRoles.contains('ADMIN') || currentRoles.contains('DISPATCHER'))}">
+                                th:if="${canAssignPickupAction}">
                             <i data-lucide="user-check" style="width:15px;height:15px;" aria-hidden="true"></i>
                             <span>Gán Shipper lấy hàng</span>
                         </button>
 
                         <button type="button" id="btn-detail-intake" class="le-btn le-btn-primary"
-                                th:if="${(shipment.currentStatus().name() == 'CREATED' || shipment.currentStatus().name() == 'PICKED_UP') && currentRoles != null && (currentRoles.contains('ADMIN') || currentRoles.contains('HUB_STAFF'))}">
+                                th:if="${canIntakeAction}">
                             <i data-lucide="package-check" style="width:15px;height:15px;" aria-hidden="true"></i>
-                            <span>Tiếp nhận tại Hub gốc</span>
+                            <span>Tiếp nhận hàng từ khách</span>
                         </button>
 
                         <button type="button" id="btn-detail-reweigh" class="le-btn le-btn-primary"
-                                th:if="${canReweigh && currentRoles != null && (currentRoles.contains('ADMIN') || currentRoles.contains('HUB_STAFF'))}">
+                                th:if="${canReweigh}">
                             <i data-lucide="scale" style="width:15px;height:15px;" aria-hidden="true"></i>
                             <span>Cân đo lại tại Hub</span>
                         </button>
                     </div>
                 </div>
-
-                <!-- Feedback Alert Banner (for operation results) -->
-                <div id="detail-alert" class="alert d-none mb-4 le-no-print" role="alert"></div>
 
                 <!-- Tab Switcher -->
                 <div class="le-segment mb-4 le-no-print" role="tablist" aria-label="Chế độ xem chi tiết vận đơn">
@@ -158,7 +164,7 @@
                                                 <span class="small fw-bold text-uppercase text-muted" style="font-size:11px;">Người gửi</span>
                                                 <span class="le-badge le-badge-neutral" style="font-size:10px;"
                                                       th:if="${shipment.pickupAddress() != null && shipment.pickupAddress().normalizationStatus() != null}"
-                                                      th:text="${shipment.pickupAddress().normalizationStatus().name()}">VERIFIED</span>
+                                                      th:text="${shipment.pickupAddress().normalizationStatus().name() == 'VERIFIED' ? 'Đã chuẩn hóa' : 'Chờ duyệt'}">Đã chuẩn hóa</span>
                                             </div>
                                             <div class="fw-bold mt-1" th:text="${shipment.senderName()}">—</div>
                                             <div class="d-inline-flex align-items-center gap-1 mt-1">
@@ -171,6 +177,10 @@
                                                 </button>
                                             </div>
                                             <div class="small mt-2 text-muted" th:text="${pickupAddressText}">—</div>
+                                            <div class="mt-2 d-flex flex-wrap align-items-center gap-2">
+                                                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" style="font-size:12px;color:var(--le-primary);" data-pin-focus="pickup">Xem ghim tại trang</button>
+                                                <a id="link-pickup-gmaps" href="#" target="_blank" rel="noopener" class="small fw-semibold text-decoration-none" style="color:var(--le-ink-nav);">Mở Google Maps &nearr;</a>
+                                            </div>
                                         </div>
                                     </div>
                                     <div class="col-12 col-sm-6">
@@ -179,7 +189,7 @@
                                                 <span class="small fw-bold text-uppercase text-muted" style="font-size:11px;">Người nhận</span>
                                                 <span class="le-badge le-badge-neutral" style="font-size:10px;"
                                                       th:if="${shipment.deliveryAddress() != null && shipment.deliveryAddress().normalizationStatus() != null}"
-                                                      th:text="${shipment.deliveryAddress().normalizationStatus().name()}">VERIFIED</span>
+                                                      th:text="${shipment.deliveryAddress().normalizationStatus().name() == 'VERIFIED' ? 'Đã chuẩn hóa' : 'Chờ duyệt'}">Đã chuẩn hóa</span>
                                             </div>
                                             <div class="fw-bold mt-1" th:text="${shipment.receiverName()}">—</div>
                                             <div class="d-inline-flex align-items-center gap-1 mt-1">
@@ -192,6 +202,10 @@
                                                 </button>
                                             </div>
                                             <div class="small mt-2 text-muted" th:text="${deliveryAddressText}">—</div>
+                                            <div class="mt-2 d-flex flex-wrap align-items-center gap-2">
+                                                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" style="font-size:12px;color:var(--le-primary);" data-pin-focus="delivery">Xem ghim tại trang</button>
+                                                <a id="link-delivery-gmaps" href="#" target="_blank" rel="noopener" class="small fw-semibold text-decoration-none" style="color:var(--le-ink-nav);">Mở Google Maps &nearr;</a>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
@@ -251,6 +265,56 @@
                             </section>
                         </div>
                     </div>
+
+                    <!-- Inline Pin Map: Pickup & Delivery Locations -->
+                    <section class="le-card p-4" aria-label="Bản đồ vị trí lấy hàng và giao hàng">
+                        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
+                            <div>
+                                <h2 class="h6 fw-bold mb-0">Bản đồ vị trí địa chỉ (Pin Map)</h2>
+                                <div class="small text-muted" id="shipment-pin-subtitle">Xem trực tiếp điểm lấy hàng, điểm giao hàng hoặc mở Google Maps để chỉ đường.</div>
+                            </div>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <div class="le-segment-subtle" role="group" aria-label="Chọn điểm hiển thị trên bản đồ">
+                                    <button type="button" class="le-segment-subtle-btn is-active" data-pin-mode="delivery">Điểm giao</button>
+                                    <button type="button" class="le-segment-subtle-btn" data-pin-mode="pickup">Điểm lấy</button>
+                                    <button type="button" class="le-segment-subtle-btn" data-pin-mode="both">Cả hai điểm</button>
+                                </div>
+                                <a id="btn-shipment-open-gmaps" href="#" target="_blank" rel="noopener" class="le-btn le-btn-tertiary text-decoration-none" style="min-height:32px;padding:4px 12px;font-size:12px;">
+                                    <i data-lucide="external-link" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                    <span>Mở Google Maps</span>
+                                </a>
+                            </div>
+                        </div>
+
+                        <div id="shipment-pin-map" class="rounded border overflow-hidden" style="height:260px;background:#F8FAFC;"></div>
+
+                        <!-- Coordinate assignment form when selected address has no GPS -->
+                        <div id="shipment-missing-coord-box" class="alert alert-warning mt-3 mb-0 d-none">
+                            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-2">
+                                <div>
+                                    <strong class="small" id="smc-title">Địa chỉ chưa có tọa độ GPS</strong>
+                                    <div class="small" id="smc-desc">Cần bổ sung Vĩ độ/Kinh độ để hiển thị ghim trên bản đồ và tối ưu tuyến VRPTW.</div>
+                                </div>
+                                <button type="button" id="btn-smc-use-ward" class="btn btn-sm btn-outline-dark d-none">Lấy theo tâm Phường/Xã</button>
+                            </div>
+                            <form id="smc-coord-form" class="row g-2 align-items-end">
+                                <input type="hidden" id="smc-address-id">
+                                <input type="hidden" id="smc-side">
+                                <div class="col-6 col-md-4">
+                                    <label for="smc-lat" class="form-label small fw-semibold mb-1">Vĩ độ (Lat)</label>
+                                    <input type="number" step="0.000001" min="-90" max="90" id="smc-lat" class="form-control form-control-sm le-tabular" placeholder="VD: 10.776889" required>
+                                </div>
+                                <div class="col-6 col-md-4">
+                                    <label for="smc-lng" class="form-label small fw-semibold mb-1">Kinh độ (Lng)</label>
+                                    <input type="number" step="0.000001" min="-180" max="180" id="smc-lng" class="form-control form-control-sm le-tabular" placeholder="VD: 106.700806" required>
+                                </div>
+                                <div class="col-12 col-md-4">
+                                    <button type="submit" id="btn-smc-save" class="le-btn le-btn-primary w-100" style="min-height:31px;padding:4px 12px;font-size:12px;">Lưu tọa độ GPS</button>
+                                </div>
+                            </form>
+                            <div id="smc-error" class="small text-danger mt-2 d-none"></div>
+                        </div>
+                    </section>
 
                     <!-- Financial Information (Primary Top Accent) -->
                     <section class="le-card le-card-accent-top p-4"
@@ -544,14 +608,6 @@
         </main>
     </div>
 
-    <!-- Floating Toast Notification (bottom-right) -->
-    <div id="detail-toast" class="le-ops-toast le-no-print" role="status" aria-live="polite" hidden>
-        <span id="detail-toast-icon-wrap" class="d-inline-flex align-items-center flex-shrink-0" aria-hidden="true">
-            <i data-lucide="check-circle-2" style="width:16px;height:16px;color:#BBF7D0;" aria-hidden="true"></i>
-        </span>
-        <span id="detail-toast-text">Đã sao chép.</span>
-    </div>
-
     <!-- Modal 1: Assign Pickup Shipper -->
     <div class="modal fade le-no-print" id="detailAssignModal" tabindex="-1" aria-labelledby="detailAssignModalTitle" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
@@ -679,6 +735,7 @@
 </th:block>
 
 <th:block th:fragment="extraScripts">
+    <script th:src="@{/js/map-provider.js}"></script>
     <script th:src="@{/js/ops/ops-common.js}"></script>
     <script th:src="@{/js/ops/shipment-detail.js}"></script>
 </th:block>

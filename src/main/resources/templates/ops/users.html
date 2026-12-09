@@ -16,14 +16,23 @@
         <th:block th:replace="~{ops/fragments/sidebar :: sidebar(${activeNav}, ${currentUsername}, ${currentRoles})}"></th:block>
 
         <main id="main-content" class="le-ops-main"
-              th:attr="data-is-admin=${currentRoles != null && currentRoles.contains('ADMIN') ? 'true' : 'false'}">
+              th:attr="data-is-admin=${currentRoles != null && currentRoles.contains('ADMIN') ? 'true' : 'false'},
+                       data-is-hub-scoped=${isHubScopedDispatcher != null && isHubScopedDispatcher ? 'true' : 'false'},
+                       data-staff-hub-id=${staffHubId ?: ''}">
 
             <!-- Page Header -->
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
                 <div>
-                    <h1 class="le-ops-page-title">Quản lý người dùng &amp; Nhân sự</h1>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <h1 class="le-ops-page-title mb-0">Quản lý người dùng &amp; Nhân sự</h1>
+                        <span class="le-badge le-badge-teal"
+                              th:if="${isHubScopedDispatcher != null && isHubScopedDispatcher && !#strings.isEmpty(staffHubLabel)}"
+                              th:text="'Phạm vi: ' + ${staffHubLabel}">
+                            Phạm vi: Bưu cục
+                        </span>
+                    </div>
                     <p class="le-ops-page-subtitle">
-                        Quản trị tài khoản nhân viên nội bộ, phân quyền RBAC và cấu hình Hub, phương tiện Shipper (J2).
+                        Quản trị tài khoản nhân viên nội bộ, phân quyền truy cập và cấu hình Hub, phương tiện Shipper.
                     </p>
                 </div>
                 <div class="d-flex flex-wrap align-items-center gap-2">
@@ -38,9 +47,6 @@
                     </button>
                 </div>
             </div>
-
-            <!-- Feedback Alert Banner -->
-            <div id="users-alert" class="alert d-none mb-4" role="alert"></div>
 
             <!-- 4 KPI Overview Cards -->
             <section aria-label="Tổng quan tài khoản" class="row g-3 mb-4">
@@ -108,12 +114,9 @@
                             <select id="filter-role" class="form-select" style="font-size:13px;" aria-label="Lọc theo vai trò">
                                 <option value="">Tất cả vai trò</option>
                                 <option value="ROLE_ADMIN">Admin</option>
-                                <option value="ROLE_MANAGER">Quản lý</option>
-                                <option value="ROLE_DISPATCHER">Điều phối viên</option>
-                                <option value="ROLE_HUB_STAFF">NV kho vận</option>
+                                <option value="ROLE_DISPATCHER">Điều phối &amp; Hub</option>
                                 <option value="ROLE_SHIPPER">Shipper</option>
-                                <option value="ROLE_ACCOUNTANT">Kế toán</option>
-                                <option value="ROLE_CSKH">CSKH</option>
+                                <option value="ROLE_ACCOUNTANT">Kế toán COD</option>
                             </select>
                         </div>
                         <div class="col-6 col-lg-3">
@@ -233,16 +236,8 @@
                                         <label class="form-check-label small fw-medium" for="role-admin">Admin</label>
                                     </div>
                                     <div class="form-check">
-                                        <input class="form-check-input staff-role-cb" type="checkbox" value="ROLE_MANAGER" id="role-manager">
-                                        <label class="form-check-label small fw-medium" for="role-manager">Quản lý</label>
-                                    </div>
-                                    <div class="form-check">
                                         <input class="form-check-input staff-role-cb" type="checkbox" value="ROLE_DISPATCHER" id="role-dispatcher">
-                                        <label class="form-check-label small fw-medium" for="role-dispatcher">Điều phối viên</label>
-                                    </div>
-                                    <div class="form-check">
-                                        <input class="form-check-input staff-role-cb" type="checkbox" value="ROLE_HUB_STAFF" id="role-hub-staff">
-                                        <label class="form-check-label small fw-medium" for="role-hub-staff">NV kho vận</label>
+                                        <label class="form-check-label small fw-medium" for="role-dispatcher">Điều phối &amp; Hub</label>
                                     </div>
                                     <div class="form-check">
                                         <input class="form-check-input staff-role-cb" type="checkbox" value="ROLE_SHIPPER" id="role-shipper">
@@ -250,11 +245,7 @@
                                     </div>
                                     <div class="form-check">
                                         <input class="form-check-input staff-role-cb" type="checkbox" value="ROLE_ACCOUNTANT" id="role-accountant">
-                                        <label class="form-check-label small fw-medium" for="role-accountant">Kế toán</label>
-                                    </div>
-                                    <div class="form-check">
-                                        <input class="form-check-input staff-role-cb" type="checkbox" value="ROLE_CSKH" id="role-cskh">
-                                        <label class="form-check-label small fw-medium" for="role-cskh">CSKH</label>
+                                        <label class="form-check-label small fw-medium" for="role-accountant">Kế toán COD</label>
                                     </div>
                                 </div>
                             </div>
@@ -264,7 +255,7 @@
                                 <div class="form-check form-switch mb-2">
                                     <input class="form-check-input" type="checkbox" id="toggle-staff-profile">
                                     <label class="form-check-label small fw-bold" for="toggle-staff-profile">
-                                        Gán hồ sơ Hub &amp; phương tiện (bắt buộc cho Shipper / NV Hub)
+                                        Gán hồ sơ Hub &amp; phương tiện (bắt buộc cho Shipper / Điều phối Hub)
                                     </label>
                                 </div>
                                 <div id="staff-profile-fields" class="row g-3 d-none mt-1">
@@ -276,17 +267,21 @@
                                         <label for="sp-employee-code" class="form-label small fw-semibold">Mã nhân viên <span class="text-danger">*</span></label>
                                         <input type="text" id="sp-employee-code" class="form-control" placeholder="vd: NV-HCM-01" maxlength="20">
                                     </div>
-                                    <div class="col-md-4">
-                                        <label for="sp-vehicle-plate" class="form-label small fw-semibold">Biển số xe</label>
-                                        <input type="text" id="sp-vehicle-plate" class="form-control" placeholder="vd: 59X1-123.45" maxlength="20">
-                                    </div>
-                                    <div class="col-md-4">
-                                        <label for="sp-max-capacity" class="form-label small fw-semibold">Tải trọng tối đa (gram)</label>
-                                        <input type="number" id="sp-max-capacity" class="form-control" value="50000" min="1">
-                                    </div>
-                                    <div class="col-md-4">
-                                        <label for="sp-max-orders" class="form-label small fw-semibold">Số đơn tối đa / ca</label>
-                                        <input type="number" id="sp-max-orders" class="form-control" value="35" min="1">
+                                    <div id="sp-vehicle-fields" class="col-12 d-none">
+                                        <div class="row g-3">
+                                            <div class="col-md-4">
+                                                <label for="sp-vehicle-plate" class="form-label small fw-semibold">Biển số xe</label>
+                                                <input type="text" id="sp-vehicle-plate" class="form-control" placeholder="vd: 59X1-123.45" maxlength="20">
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label for="sp-max-capacity" class="form-label small fw-semibold">Tải trọng tối đa (gram)</label>
+                                                <input type="number" id="sp-max-capacity" class="form-control" value="50000" min="1">
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label for="sp-max-orders" class="form-label small fw-semibold">Số đơn tối đa / ca</label>
+                                                <input type="number" id="sp-max-orders" class="form-control" value="35" min="1">
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -324,18 +319,20 @@
                             <label for="po-employee-code" class="form-label small fw-semibold">Mã nhân viên <span class="text-danger">*</span></label>
                             <input type="text" id="po-employee-code" class="form-control" maxlength="20" required>
                         </div>
-                        <div class="mb-3">
-                            <label for="po-vehicle-plate" class="form-label small fw-semibold">Biển số xe</label>
-                            <input type="text" id="po-vehicle-plate" class="form-control" maxlength="20" placeholder="vd: 59X1-123.45">
-                        </div>
-                        <div class="row g-3">
-                            <div class="col-6">
-                                <label for="po-max-capacity" class="form-label small fw-semibold">Tải trọng (gram)</label>
-                                <input type="number" id="po-max-capacity" class="form-control" min="1" value="50000">
+                        <div id="po-vehicle-fields" class="d-none">
+                            <div class="mb-3">
+                                <label for="po-vehicle-plate" class="form-label small fw-semibold">Biển số xe</label>
+                                <input type="text" id="po-vehicle-plate" class="form-control" maxlength="20" placeholder="vd: 59X1-123.45">
                             </div>
-                            <div class="col-6">
-                                <label for="po-max-orders" class="form-label small fw-semibold">Đơn tối đa / ca</label>
-                                <input type="number" id="po-max-orders" class="form-control" min="1" value="35">
+                            <div class="row g-3">
+                                <div class="col-6">
+                                    <label for="po-max-capacity" class="form-label small fw-semibold">Tải trọng (gram)</label>
+                                    <input type="number" id="po-max-capacity" class="form-control" min="1" value="50000">
+                                </div>
+                                <div class="col-6">
+                                    <label for="po-max-orders" class="form-label small fw-semibold">Đơn tối đa / ca</label>
+                                    <input type="number" id="po-max-orders" class="form-control" min="1" value="35">
+                                </div>
                             </div>
                         </div>
                     </div>

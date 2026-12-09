@@ -3,13 +3,13 @@
 
     const ROLE_META = {
         ROLE_ADMIN: { label: 'Admin', cls: 'le-badge-danger' },
-        ROLE_MANAGER: { label: 'Quản lý', cls: 'le-badge-info' },
-        ROLE_DISPATCHER: { label: 'Điều phối', cls: 'le-badge-info' },
-        ROLE_HUB_STAFF: { label: 'NV Hub', cls: 'le-badge-teal' },
+        ROLE_DISPATCHER: { label: 'Điều phối & Hub', cls: 'le-badge-info' },
         ROLE_SHIPPER: { label: 'Shipper', cls: 'le-badge-warning' },
-        ROLE_ACCOUNTANT: { label: 'Kế toán', cls: 'le-badge-neutral' },
-        ROLE_CSKH: { label: 'CSKH', cls: 'le-badge-neutral' },
-        ROLE_SHOP: { label: 'Shop', cls: 'le-badge-neutral' }
+        ROLE_ACCOUNTANT: { label: 'Kế toán COD', cls: 'le-badge-teal' },
+        ROLE_SHOP: { label: 'Shop', cls: 'le-badge-neutral' },
+        ROLE_MANAGER: { label: 'Quản lý (Cũ)', cls: 'le-badge-neutral' },
+        ROLE_HUB_STAFF: { label: 'Nhân viên Hub (Cũ)', cls: 'le-badge-neutral' },
+        ROLE_CSKH: { label: 'Chăm sóc khách hàng (Cũ)', cls: 'le-badge-neutral' }
     };
 
     const USER_STATUS_META = {
@@ -22,17 +22,15 @@
     let allHubs = [];
     let hubById = new Map();
     let isAdmin = false;
+    let isHubScoped = false;
+    let staffHubId = '';
 
     let staffModalInstance = null;
     let profileOnlyModalInstance = null;
     let disableModalInstance = null;
 
     function showPageAlert(type, message) {
-        const el = document.getElementById('users-alert');
-        if (!el) return;
-        el.className = 'alert alert-' + type + ' alert-dismissible fade show mb-4';
-        el.innerHTML = global.opsCommon.escapeHtml(message) +
-            '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>';
+        global.opsCommon.showToast(message, type);
     }
 
     function showFormError(elId, message) {
@@ -64,17 +62,35 @@
         const optionsHtml = allHubs.map(function (h) {
             return '<option value="' + esc(h.id) + '">' + esc(h.name) + ' (' + esc(h.code) + ')</option>';
         }).join('');
+        const scopedOptionsHtml = (isHubScoped ? allHubs.filter(function (h) { return h.id === staffHubId; }) : allHubs)
+            .map(function (h) {
+                return '<option value="' + esc(h.id) + '">' + esc(h.name) + ' (' + esc(h.code) + ')</option>';
+            }).join('');
 
         if (filterHub) {
-            const current = filterHub.value;
-            filterHub.innerHTML = '<option value="">Tất cả Hub / Bưu cục</option>' + optionsHtml;
-            filterHub.value = current;
+            if (isHubScoped) {
+                filterHub.innerHTML = scopedOptionsHtml || '<option value="' + esc(staffHubId) + '">Bưu cục trực thuộc</option>';
+                filterHub.value = staffHubId;
+                filterHub.disabled = true;
+            } else {
+                const current = filterHub.value;
+                filterHub.innerHTML = '<option value="">Tất cả Hub / Bưu cục</option>' + optionsHtml;
+                filterHub.value = current;
+                filterHub.disabled = false;
+            }
         }
         if (spHub) {
             spHub.innerHTML = '<option value="">-- Chọn Hub trực thuộc --</option>' + optionsHtml;
         }
         if (poHub) {
-            poHub.innerHTML = '<option value="">-- Chọn Hub trực thuộc --</option>' + optionsHtml;
+            if (isHubScoped) {
+                poHub.innerHTML = scopedOptionsHtml || '<option value="' + esc(staffHubId) + '">Bưu cục trực thuộc</option>';
+                poHub.value = staffHubId;
+                poHub.disabled = true;
+            } else {
+                poHub.innerHTML = '<option value="">-- Chọn Hub trực thuộc --</option>' + optionsHtml;
+                poHub.disabled = false;
+            }
         }
     }
 
@@ -140,14 +156,19 @@
         return '<span class="le-badge ' + meta.cls + '">' + global.opsCommon.escapeHtml(meta.label) + '</span>';
     }
 
-    function renderStaffProfileCell(sp) {
+    function renderStaffProfileCell(u) {
+        const sp = u && u.staffProfile;
         if (!sp) return '<span class="text-muted small">Chưa gán Hub</span>';
         const esc = global.opsCommon.escapeHtml;
         const hub = hubById.get(sp.hubId);
         const hubName = hub ? hub.name : 'Hub đã gán';
-        const capacityKg = sp.maxCapacityGram ? (sp.maxCapacityGram / 1000).toFixed(0) + ' kg' : '';
-        const vehicleInfo = [sp.vehiclePlate, capacityKg, sp.maxOrdersPerShift ? sp.maxOrdersPerShift + ' đơn/ca' : '']
-            .filter(Boolean).join(' · ');
+        const isShipper = Array.isArray(u.roles) && u.roles.includes('ROLE_SHIPPER');
+        let vehicleInfo = '';
+        if (isShipper) {
+            const capacityKg = sp.maxCapacityGram ? (sp.maxCapacityGram / 1000).toFixed(0) + ' kg' : '';
+            vehicleInfo = [sp.vehiclePlate, capacityKg, sp.maxOrdersPerShift ? sp.maxOrdersPerShift + ' đơn/ca' : '']
+                .filter(Boolean).join(' · ');
+        }
 
         return '<div class="small fw-semibold">' + esc(sp.employeeCode) + ' · ' + esc(hubName) + '</div>' +
             (vehicleInfo ? '<div class="text-muted" style="font-size:11px;">' + esc(vehicleInfo) + '</div>' : '');
@@ -183,6 +204,13 @@
                     : '')
                 : '';
 
+            const canEditProfile = isAdmin || (isHubScoped && Array.isArray(u.roles) && u.roles.includes('ROLE_SHIPPER'));
+            const profileBtn = canEditProfile
+                ? '<button type="button" class="btn btn-sm btn-outline-primary" data-action="profile" data-id="' + c.escapeHtml(u.id) + '" title="Cấu hình Hub & xe">' +
+                    '<i data-lucide="truck" style="width:14px;height:14px;"></i>' +
+                  '</button>'
+                : '';
+
             return '<tr>' +
                 '<td>' +
                     '<div class="d-flex align-items-center gap-2">' +
@@ -195,14 +223,12 @@
                 '</td>' +
                 '<td class="le-tabular">' + c.escapeHtml(u.phone || '—') + '</td>' +
                 '<td>' + renderRoleBadges(u.roles) + '</td>' +
-                '<td>' + renderStaffProfileCell(u.staffProfile) + '</td>' +
+                '<td>' + renderStaffProfileCell(u) + '</td>' +
                 '<td>' + renderStatusBadge(u.status) + '</td>' +
                 '<td class="le-tabular text-muted small">' + c.formatDateTime(u.lastLoginAt) + '</td>' +
                 '<td class="text-end">' +
                     '<div class="d-inline-flex gap-1">' +
-                        '<button type="button" class="btn btn-sm btn-outline-primary" data-action="profile" data-id="' + c.escapeHtml(u.id) + '" title="Cấu hình Hub & xe">' +
-                            '<i data-lucide="truck" style="width:14px;height:14px;"></i>' +
-                        '</button>' +
+                        profileBtn +
                         adminBtns +
                     '</div>' +
                 '</td>' +
@@ -238,11 +264,23 @@
         }
     }
 
+    function hasShipperRoleSelected() {
+        return Array.from(document.querySelectorAll('.staff-role-cb:checked')).some(function (cb) {
+            return cb.value === 'ROLE_SHIPPER';
+        });
+    }
+
+    function syncStaffVehicleFieldsVisibility() {
+        const box = document.getElementById('sp-vehicle-fields');
+        if (box) box.classList.toggle('d-none', !hasShipperRoleSelected());
+    }
+
     function toggleProfileFields(show) {
         const box = document.getElementById('staff-profile-fields');
         const toggle = document.getElementById('toggle-staff-profile');
         if (toggle) toggle.checked = Boolean(show);
         if (box) box.classList.toggle('d-none', !show);
+        syncStaffVehicleFieldsVisibility();
     }
 
     function openCreateModal() {
@@ -319,12 +357,16 @@
         document.getElementById('po-user-id').value = user.id;
         document.getElementById('profileOnlyUserLabel').textContent = (user.fullName || user.username) + ' (@' + user.username + ')';
 
+        const isShipperUser = Array.isArray(user.roles) && user.roles.includes('ROLE_SHIPPER');
+        const poVehBox = document.getElementById('po-vehicle-fields');
+        if (poVehBox) poVehBox.classList.toggle('d-none', !isShipperUser);
+
         const sp = user.staffProfile || {};
         document.getElementById('po-hub-id').value = sp.hubId || '';
         document.getElementById('po-employee-code').value = sp.employeeCode || '';
-        document.getElementById('po-vehicle-plate').value = sp.vehiclePlate || '';
-        document.getElementById('po-max-capacity').value = sp.maxCapacityGram || 50000;
-        document.getElementById('po-max-orders').value = sp.maxOrdersPerShift || 35;
+        document.getElementById('po-vehicle-plate').value = isShipperUser ? (sp.vehiclePlate || '') : '';
+        document.getElementById('po-max-capacity').value = isShipperUser ? (sp.maxCapacityGram || 50000) : '';
+        document.getElementById('po-max-orders').value = isShipperUser ? (sp.maxOrdersPerShift || 35) : '';
 
         profileOnlyModalInstance.show();
     }
@@ -358,12 +400,13 @@
                 showFormError('staffFormError', 'Khi gán hồ sơ Hub, vui lòng chọn Hub trực thuộc và nhập Mã nhân viên.');
                 return;
             }
+            const isShipper = roles.includes('ROLE_SHIPPER');
             staffProfile = {
                 hubId: hubId,
                 employeeCode: employeeCode,
-                vehiclePlate: document.getElementById('sp-vehicle-plate').value.trim() || null,
-                maxCapacityGram: Number(document.getElementById('sp-max-capacity').value) || 50000,
-                maxOrdersPerShift: Number(document.getElementById('sp-max-orders').value) || 35
+                vehiclePlate: isShipper ? (document.getElementById('sp-vehicle-plate').value.trim() || null) : null,
+                maxCapacityGram: isShipper ? (Number(document.getElementById('sp-max-capacity').value) || 50000) : null,
+                maxOrdersPerShift: isShipper ? (Number(document.getElementById('sp-max-orders').value) || 35) : null
             };
         }
 
@@ -427,6 +470,9 @@
             return;
         }
 
+        const user = allStaff.find(function (u) { return u.id === userId; });
+        const isShipper = user && Array.isArray(user.roles) && user.roles.includes('ROLE_SHIPPER');
+
         const btn = document.getElementById('btn-submit-profile-only');
         btn.disabled = true;
 
@@ -436,9 +482,9 @@
                 body: {
                     hubId: hubId,
                     employeeCode: employeeCode,
-                    vehiclePlate: document.getElementById('po-vehicle-plate').value.trim() || null,
-                    maxCapacityGram: Number(document.getElementById('po-max-capacity').value) || 50000,
-                    maxOrdersPerShift: Number(document.getElementById('po-max-orders').value) || 35
+                    vehiclePlate: isShipper ? (document.getElementById('po-vehicle-plate').value.trim() || null) : null,
+                    maxCapacityGram: isShipper ? (Number(document.getElementById('po-max-capacity').value) || 50000) : null,
+                    maxOrdersPerShift: isShipper ? (Number(document.getElementById('po-max-orders').value) || 35) : null
                 }
             });
 
@@ -515,6 +561,8 @@
     document.addEventListener('DOMContentLoaded', function () {
         const mainEl = document.getElementById('main-content');
         isAdmin = mainEl && mainEl.getAttribute('data-is-admin') === 'true';
+        staffHubId = (mainEl && mainEl.getAttribute('data-staff-hub-id')) || '';
+        isHubScoped = !isAdmin && mainEl && mainEl.getAttribute('data-is-hub-scoped') === 'true' && !!staffHubId;
 
         staffModalInstance = new global.bootstrap.Modal(document.getElementById('staffModal'));
         profileOnlyModalInstance = new global.bootstrap.Modal(document.getElementById('profileOnlyModal'));
@@ -526,7 +574,7 @@
         document.getElementById('btn-reset-filters')?.addEventListener('click', function () {
             document.getElementById('filter-search').value = '';
             document.getElementById('filter-role').value = '';
-            document.getElementById('filter-hub').value = '';
+            document.getElementById('filter-hub').value = isHubScoped ? staffHubId : '';
             document.getElementById('filter-status').value = '';
             renderTable();
         });
@@ -539,6 +587,9 @@
 
         document.getElementById('toggle-staff-profile')?.addEventListener('change', function (e) {
             toggleProfileFields(e.target.checked);
+        });
+        document.querySelectorAll('.staff-role-cb').forEach(function (cb) {
+            cb.addEventListener('change', syncStaffVehicleFieldsVisibility);
         });
 
         document.getElementById('staff-table-body')?.addEventListener('click', function (e) {

@@ -4,6 +4,7 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.UUID;
 
 public final class ShopActionDtos {
@@ -57,6 +58,16 @@ public final class ShopActionDtos {
             String note,
             BigDecimal lat,
             BigDecimal lng
+    ) {
+    }
+
+    public record RescheduleDeliveryRequest(
+            @NotNull(message = "Delivery time window start is required")
+            Integer deliveryTimeWindowStart,
+            @NotNull(message = "Delivery time window end is required")
+            Integer deliveryTimeWindowEnd,
+            LocalDate scheduledDeliveryDate,
+            String note
     ) {
     }
 }

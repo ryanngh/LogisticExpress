@@ -107,7 +107,7 @@
         if (state.unreturnedCodes.length > 0) {
             f9Badge.className = 'le-ship-badge le-badge-warning le-tabular';
             f9Badge.textContent = state.unreturnedCodes.length + ' kiện cần trả kho';
-            f9Desc.textContent = 'Đưa các mã vận đơn dưới đây cho Nhân viên kho vận quét đóng ca (F9):';
+            f9Desc.textContent = 'Đưa các mã vận đơn dưới đây cho Nhân viên kho vận quét đóng ca:';
             f9Codes.hidden = false;
             f9Codes.innerHTML = state.unreturnedCodes.map(function (c) {
                 return '<button type="button" class="le-ship-badge le-badge-neutral le-tabular border" style="cursor:pointer;" data-copy-f9="' + sc.escapeHtml(c) + '">' +

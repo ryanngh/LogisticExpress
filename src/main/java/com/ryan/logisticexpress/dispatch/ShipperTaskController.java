@@ -29,7 +29,7 @@ import java.util.UUID;
 public class ShipperTaskController {
 
     private static final Set<String> OPS_ROLES = Set.of(
-            "ROLE_ADMIN", "ROLE_DISPATCHER", "ROLE_HUB_STAFF", "ROLE_MANAGER", "ROLE_CSKH", "ROLE_ACCOUNTANT"
+            "ROLE_ADMIN", "ROLE_DISPATCHER", "ROLE_ACCOUNTANT"
     );
 
     private final DispatchService dispatchService;

@@ -49,9 +49,6 @@
                 </div>
             </div>
 
-            <!-- Alert Banner -->
-            <div id="addr-alert" class="alert d-none mb-4" role="alert"></div>
-
             <!-- 4 KPI Cards -->
             <section aria-label="Tổng quan địa giới và độ phủ Hub" class="row g-3 mb-4">
                 <div class="col-6 col-xl-3">
@@ -162,6 +159,11 @@
                                 </div>
                                 <div class="d-flex align-items-center gap-2"
                                      th:if="${currentRoles != null && currentRoles.contains('ADMIN')}">
+                                    <button type="button" id="btn-edit-selected-province" class="le-btn le-btn-tertiary d-none"
+                                            style="min-height:34px;padding:5px 12px;font-size:12px;">
+                                        <i data-lucide="pencil" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                        <span>Sửa Tỉnh/Thành</span>
+                                    </button>
                                     <button type="button" id="btn-bulk-assign-hub" class="le-btn le-btn-primary d-none"
                                             style="min-height:34px;padding:5px 12px;font-size:12px;">
                                         <i data-lucide="map-pin-plus" style="width:14px;height:14px;" aria-hidden="true"></i>
@@ -286,6 +288,16 @@
                                 <tr><td colspan="4" class="text-center py-4 text-muted">Chưa tải dữ liệu ánh xạ.</td></tr>
                             </tbody>
                         </table>
+                    </div>
+                    <div id="mapping-pagination-bar" class="px-3 py-2 border-top d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+                        <span class="text-muted le-tabular" id="mapping-pagination-info">Hiển thị 0 quy tắc</span>
+                        <div class="d-flex align-items-center gap-2">
+                            <button type="button" id="btn-mapping-prev" class="le-btn le-btn-tertiary"
+                                    style="min-height:30px;padding:3px 10px;font-size:12px;" disabled>Trang trước</button>
+                            <span class="fw-semibold le-tabular" id="mapping-page-label">Trang 1 / 1</span>
+                            <button type="button" id="btn-mapping-next" class="le-btn le-btn-tertiary"
+                                    style="min-height:30px;padding:3px 10px;font-size:12px;" disabled>Trang sau</button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -416,7 +428,7 @@
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
-                        <button type="submit" id="btn-confirm-verify-queue" class="le-btn le-btn-primary">Xác nhận VERIFIED</button>
+                        <button type="submit" id="btn-confirm-verify-queue" class="le-btn le-btn-primary">Xác nhận địa chỉ</button>
                     </div>
                 </form>
             </div>
@@ -596,7 +608,7 @@
                     <div class="modal-header">
                         <div>
                             <h2 class="modal-title h5 fw-bold" id="createAdminUnitModalTitle">Thêm đơn vị hành chính</h2>
-                            <div class="small text-muted">
+                            <div class="small text-muted" id="createAdminUnitModalSubtitle">
                                 Bổ sung Tỉnh/Thành phố hoặc Phường/Xã vào chuẩn địa giới hành chính 2 cấp.
                             </div>
                         </div>
@@ -606,7 +618,7 @@
                     <div class="modal-body d-flex flex-column gap-3">
                         <div id="cau-alert" class="alert d-none mb-0 py-2 small" role="alert" aria-live="polite"></div>
 
-                        <div>
+                        <div id="cau-unit-type-group">
                             <div class="small fw-semibold mb-1" id="cau-unit-type-label">Cấp đơn vị hành chính *</div>
                             <div class="le-segment w-100" role="tablist" aria-labelledby="cau-unit-type-label">
                                 <button type="button" role="tab" aria-selected="true"
@@ -697,7 +709,7 @@
                         <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
                         <button type="submit" id="btn-confirm-create-unit" class="le-btn le-btn-primary">
                             <i data-lucide="check" style="width:14px;height:14px;" aria-hidden="true"></i>
-                            <span>Lưu đơn vị hành chính</span>
+                            <span id="cau-submit-label">Lưu đơn vị hành chính</span>
                         </button>
                     </div>
                 </form>

@@ -76,14 +76,15 @@
   font-weight: 600;
   text-align: center;
   cursor: pointer;
-  transition: background-color var(--le-ease-state), color var(--le-ease-state);
+  transition: none;
 }
 
-.le-auth-tab:hover:not(.is-active) {
+.le-auth-tab:hover:not(.is-active):not([aria-selected="true"]) {
   color: var(--le-primary);
 }
 
-.le-auth-tab.is-active {
+.le-auth-tab.is-active,
+.le-auth-tab[aria-selected="true"] {
   background-color: var(--le-primary);
   color: var(--le-on-primary);
 }

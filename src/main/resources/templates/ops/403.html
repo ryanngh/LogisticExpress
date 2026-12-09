@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='Không có quyền truy cập — UTE EXPRESS',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/ops/ops.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div class="le-ops-wrapper">
+        <th:block th:replace="~{ops/fragments/sidebar :: sidebar(${activeNav}, ${currentUsername}, ${currentRoles})}"></th:block>
+
+        <main id="main-content" class="le-ops-main d-flex align-items-center justify-content-center" style="min-height:70vh;">
+            <section class="le-card p-4 p-lg-5 text-center" style="max-width:540px;width:100%;">
+                <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-3"
+                     style="width:60px;height:60px;background:var(--le-rose);color:var(--le-primary-hover);">
+                    <i data-lucide="shield-alert" style="width:28px;height:28px;" aria-hidden="true"></i>
+                </div>
+                <div class="small fw-bold text-uppercase text-muted mb-1">Lỗi 403 · Forbidden</div>
+                <h1 class="h4 fw-bold mb-2">Bạn không có quyền truy cập chức năng này</h1>
+                <p class="text-muted small mb-4" th:text="${ops403Message ?: 'Trang hoặc vận đơn bạn yêu cầu nằm ngoài phạm vi Hub hoặc vai trò được phân quyền.'}">
+                    Trang hoặc vận đơn bạn yêu cầu nằm ngoài phạm vi Hub hoặc vai trò được phân quyền.
+                </p>
+                <div class="d-flex flex-wrap justify-content-center gap-2">
+                    <a th:href="@{${opsLandingUrl ?: '/ops/dashboard'}}" class="le-btn le-btn-primary text-decoration-none">
+                        <i data-lucide="arrow-left" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Quay về trang chính</span>
+                    </a>
+                    <a th:href="@{/ops/shipments}" class="le-btn le-btn-tertiary text-decoration-none"
+                       th:if="${hasAssignedOpsScope == null || hasAssignedOpsScope}">
+                        <span>Danh sách vận đơn</span>
+                    </a>
+                </div>
+            </section>
+        </main>
+    </div>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script th:src="@{/js/ops/ops-common.js}"></script>
+</th:block>
+</html>

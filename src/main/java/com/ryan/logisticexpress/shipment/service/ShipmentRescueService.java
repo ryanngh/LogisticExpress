@@ -6,6 +6,8 @@ import com.ryan.logisticexpress.address.service.AddressService;
 import com.ryan.logisticexpress.common.exception.BadRequestException;
 import com.ryan.logisticexpress.common.exception.ForbiddenException;
 import com.ryan.logisticexpress.hub.entity.Hub;
+import com.ryan.logisticexpress.hub.enums.HubLevel;
+import com.ryan.logisticexpress.hub.service.HubScopeService;
 import com.ryan.logisticexpress.pricing.service.PricingEngineService;
 import com.ryan.logisticexpress.shipment.dto.ShipmentResponse;
 import com.ryan.logisticexpress.shipment.dto.ShopActionDtos.RescueActionType;
@@ -20,6 +22,7 @@ import com.ryan.logisticexpress.user.enums.Role;
 import com.ryan.logisticexpress.user.service.UserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +49,9 @@ public class ShipmentRescueService {
     private final UserService userService;
     private final TransactionTemplate transactionTemplate;
 
+    @Autowired(required = false)
+    private HubScopeService hubScopeService;
+
     @Transactional
     public ShipmentResponse rescueShipment(
             UUID shipmentId,
@@ -61,11 +67,21 @@ public class ShipmentRescueService {
             if (!shipment.getShop().getId().equals(actorUserId)) {
                 throw new ForbiddenException("ACCESS_DENIED", "You do not own this shipment");
             }
-        } else if (!actor.hasRole(Role.ROLE_ADMIN) && !actor.hasRole(Role.ROLE_CSKH)) {
+        } else if (!actor.hasRole(Role.ROLE_ADMIN)) {
             Hub activeHub = shipment.getCurrentHub() != null ? shipment.getCurrentHub() : shipment.getDestHub();
-            UUID staffHubId = actor.getStaffProfile() != null ? actor.getStaffProfile().getHubId() : null;
-            if (staffHubId != null && activeHub != null && !staffHubId.equals(activeHub.getId())) {
-                throw new ForbiddenException("HUB_ACCESS_DENIED", "You do not have access to this hub");
+            if (hubScopeService != null) {
+                hubScopeService.assertCanOperateLocalHub(actor, activeHub);
+            } else {
+                UUID staffHubId = actor.getStaffProfile() != null ? actor.getStaffProfile().getHubId() : null;
+                if (staffHubId == null) {
+                    throw new ForbiddenException("HUB_NOT_ASSIGNED", "Tài khoản điều phối chưa được gán Hub.");
+                }
+                if (activeHub == null || !staffHubId.equals(activeHub.getId())) {
+                    throw new ForbiddenException("HUB_ACCESS_DENIED", "You do not have access to this hub");
+                }
+                if (activeHub.getLevel() != HubLevel.LOCAL_POST_OFFICE) {
+                    throw new ForbiddenException("LOCAL_HUB_REQUIRED", "Chức năng cứu đơn chỉ áp dụng cho Bưu cục địa phương.");
+                }
             }
         }
 

@@ -25,4 +25,8 @@ public class Province {
     @Enumerated(EnumType.STRING)
     @Column(name = "region", nullable = false, length = 20)
     private Region region;
+
+    @Column(name = "is_active", nullable = false)
+    @Builder.Default
+    private Boolean isActive = true;
 }

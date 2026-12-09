@@ -40,13 +40,11 @@ public class StaffProfile {
     @Column(name = "vehicle_plate", length = 20)
     private String vehiclePlate;
 
-    @Column(name = "max_capacity_gram", nullable = false)
-    @Builder.Default
-    private Integer maxCapacityGram = 50000;
+    @Column(name = "max_capacity_gram")
+    private Integer maxCapacityGram;
 
-    @Column(name = "max_orders_per_shift", nullable = false)
-    @Builder.Default
-    private Integer maxOrdersPerShift = 35;
+    @Column(name = "max_orders_per_shift")
+    private Integer maxOrdersPerShift;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -62,12 +60,6 @@ public class StaffProfile {
         }
         if (this.updatedAt == null) {
             this.updatedAt = now;
-        }
-        if (this.maxCapacityGram == null) {
-            this.maxCapacityGram = 50000;
-        }
-        if (this.maxOrdersPerShift == null) {
-            this.maxOrdersPerShift = 35;
         }
     }
 

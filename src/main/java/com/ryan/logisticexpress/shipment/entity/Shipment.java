@@ -259,6 +259,14 @@ public class Shipment {
         this.deliveryAddress = deliveryAddress;
     }
 
+    public void updateDeliverySchedule(Integer startMin, Integer endMin, LocalDate scheduledDate) {
+        this.deliveryTimeWindowStart = startMin;
+        this.deliveryTimeWindowEnd = endMin;
+        if (scheduledDate != null) {
+            this.scheduledDeliveryDate = scheduledDate;
+        }
+    }
+
     public void applyReturnFee(BigDecimal returnFee) {
         this.returnFee = returnFee;
     }

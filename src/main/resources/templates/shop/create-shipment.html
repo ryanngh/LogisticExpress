@@ -100,22 +100,18 @@
                                     </div>
                                 </div>
 
-                                <!-- Smart Address Normalize Input (B6 Case 2 Pending Backend API) -->
+                                <!-- Smart Address Normalize Input -->
                                 <div>
-                                    <label for="smart-addr-paste" class="le-shop-label">Dán địa chỉ tự do để chuẩn hóa 2 cấp</label>
+                                    <label for="smart-addr-paste" class="le-shop-label">Dán địa chỉ tự do (địa chỉ cũ 3 cấp) để chuẩn hóa 2 cấp</label>
                                     <div class="input-group">
                                         <input id="smart-addr-paste" type="text" class="form-control le-shop-input" style="border-top-right-radius:0;border-bottom-right-radius:0;"
-                                               placeholder="VD: 45 Hai Bà Trưng, P. Bến Nghé, Q1, TP.HCM">
+                                               placeholder="VD: 45 Hai Bà Trưng, P. Bến Nghé, Q.1, TP.HCM">
                                         <button type="button" id="btn-normalize-addr" class="le-shop-btn le-shop-btn-outline"
                                                 style="border-top-left-radius:0;border-bottom-left-radius:0;">
                                             Chuẩn hóa
                                         </button>
                                     </div>
-                                    <div id="smart-addr-notice" hidden class="mt-2 rounded-3 border px-3 py-2 d-flex align-items-start gap-2"
-                                         style="background:var(--le-warning-container);border-color:var(--le-warning-border) !important;color:var(--le-on-warning-container);font-size:12px;">
-                                        <i data-lucide="alert-triangle" style="width:15px;height:15px;color:var(--le-warning);flex-shrink:0;margin-top:2px;" aria-hidden="true"></i>
-                                        <span>Chuẩn hóa địa chỉ tự động 2 cấp (<strong>B6 — Phase 6A</strong>) đang chờ Backend API <code>/api/address/normalize</code>. Vui lòng chọn Tỉnh/Thành phố và Phường/Xã thủ công bên dưới.</span>
-                                    </div>
+                                    <div id="smart-addr-result" hidden class="mt-2" aria-live="polite"></div>
                                 </div>
 
                                 <!-- 2-Tier Dependent Selects -->
@@ -155,19 +151,19 @@
                                     <div class="row g-3">
                                         <div class="col-6 col-sm-3">
                                             <label for="inp-weight" class="le-shop-label">Cân nặng thực (g) <span class="text-danger">*</span></label>
-                                            <input id="inp-weight" type="number" min="1" value="850" class="le-shop-input le-tabular">
+                                            <input id="inp-weight" type="number" min="1" placeholder="VD: 500" class="le-shop-input le-tabular">
                                         </div>
                                         <div class="col-6 col-sm-3">
                                             <label for="inp-len" class="le-shop-label fw-medium">Dài (cm)</label>
-                                            <input id="inp-len" type="number" min="1" value="30" class="le-shop-input le-tabular">
+                                            <input id="inp-len" type="number" min="1" placeholder="VD: 20" class="le-shop-input le-tabular">
                                         </div>
                                         <div class="col-6 col-sm-3">
                                             <label for="inp-wid" class="le-shop-label fw-medium">Rộng (cm)</label>
-                                            <input id="inp-wid" type="number" min="1" value="20" class="le-shop-input le-tabular">
+                                            <input id="inp-wid" type="number" min="1" placeholder="VD: 15" class="le-shop-input le-tabular">
                                         </div>
                                         <div class="col-6 col-sm-3">
                                             <label for="inp-hei" class="le-shop-label fw-medium">Cao (cm)</label>
-                                            <input id="inp-hei" type="number" min="1" value="15" class="le-shop-input le-tabular">
+                                            <input id="inp-hei" type="number" min="1" placeholder="VD: 10" class="le-shop-input le-tabular">
                                         </div>
                                     </div>
                                     <p id="weight-helper" class="mb-0 mt-2 le-tabular" style="font-size:12px;color:var(--le-muted);">
@@ -179,11 +175,11 @@
                                 <div class="row g-3">
                                     <div class="col-12 col-sm-6">
                                         <label for="inp-cod" class="le-shop-label">Tiền thu hộ COD (đ)</label>
-                                        <input id="inp-cod" type="number" min="0" step="1000" value="0" class="le-shop-input le-tabular fw-semibold">
+                                        <input id="inp-cod" type="number" min="0" step="1000" placeholder="0" class="le-shop-input le-tabular fw-semibold">
                                     </div>
                                     <div class="col-12 col-sm-6">
                                         <label for="inp-declared" class="le-shop-label">Giá trị khai báo (đ)</label>
-                                        <input id="inp-declared" type="number" min="0" step="1000" value="0" class="le-shop-input le-tabular">
+                                        <input id="inp-declared" type="number" min="0" step="1000" placeholder="0" class="le-shop-input le-tabular">
                                         <p class="mb-0 mt-1" style="font-size:11px;color:var(--le-muted);">Bảo hiểm 0,5% nếu &gt; 1.000.000 đ</p>
                                     </div>
                                 </div>
