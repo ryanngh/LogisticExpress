@@ -40,6 +40,9 @@
     let networkMapResizeObserver = null;
     let networkMapFitTimer = null;
     let drawerPinMapCtrl = null;
+    let hubPickerMapCtrl = null;
+    let hubPickerOpen = false;
+    let hubPickerInitSeq = 0;
     let hubsLoadFailed = false;
 
     function refreshIcons() {
@@ -115,6 +118,23 @@
     function formatWardDisplay(code) {
         const meta = wardMetaByCode.get(code);
         return meta ? (meta.name + ' (' + code + ')') : code;
+    }
+
+    function getChildLocalHubs(regionalHubId) {
+        return allHubs.filter(function (h) {
+            return h.parentHubId === regionalHubId && h.level === 'LOCAL_POST_OFFICE';
+        });
+    }
+
+    function getRegionalCoverageSummary(regionalHubId) {
+        const children = getChildLocalHubs(regionalHubId);
+        let wardCount = 0;
+        children.forEach(function (child) {
+            if (Array.isArray(child.assignedWardCodes)) {
+                wardCount += child.assignedWardCodes.length;
+            }
+        });
+        return { childCount: children.length, wardCount: wardCount };
     }
 
     function renderEmptyBox(iconName, title, desc, actionHtml) {
@@ -208,16 +228,17 @@
         let orphanLocals = 0;
 
         allHubs.forEach(function (h) {
-            if (h.level === 'REGIONAL_HUB') regional++;
-            else if (h.level === 'LOCAL_POST_OFFICE') {
+            const wc = Array.isArray(h.assignedWardCodes) ? h.assignedWardCodes.length : 0;
+            if (h.level === 'REGIONAL_HUB') {
+                regional++;
+            } else if (h.level === 'LOCAL_POST_OFFICE') {
                 local++;
                 if (!h.parentHubId || !hubById.has(h.parentHubId)) {
                     orphanLocals++;
                 }
+                totalWards += wc;
+                if (wc === 0) hubsWithoutWards++;
             }
-            const wc = Array.isArray(h.assignedWardCodes) ? h.assignedWardCodes.length : 0;
-            totalWards += wc;
-            if (wc === 0) hubsWithoutWards++;
         });
 
         const setText = function (id, txt) {
@@ -246,15 +267,15 @@
         const badgeEl = document.getElementById('stat-coverage-badge');
         if (hintEl && badgeEl) {
             if (hubsWithoutWards > 0) {
-                hintEl.textContent = hubsWithoutWards + ' Hub chưa gán Phường/Xã (nhấp để lọc)';
+                hintEl.textContent = hubsWithoutWards + ' bưu cục chưa gán Phường/Xã (nhấp để lọc)';
                 badgeEl.className = 'le-badge le-badge-warning';
                 badgeEl.textContent = 'Cần phân vùng';
-            } else if (total > 0) {
-                hintEl.textContent = 'Tất cả Hub đều đã có vùng phụ trách';
+            } else if (local > 0) {
+                hintEl.textContent = 'Tất cả bưu cục địa phương đều đã có vùng phụ trách';
                 badgeEl.className = 'le-badge le-badge-success';
                 badgeEl.textContent = 'Đầy đủ';
             } else {
-                hintEl.textContent = 'Chưa có điểm Hub nào trong hệ thống';
+                hintEl.textContent = 'Chưa có bưu cục địa phương để phân vùng';
                 badgeEl.className = 'le-badge le-badge-neutral';
                 badgeEl.textContent = 'Trống';
             }
@@ -301,7 +322,14 @@
             const hasChildren = editingHubId
                 ? allHubs.some(function (h) { return h.parentHubId === editingHubId; })
                 : false;
-            if (level === 'LOCAL_POST_OFFICE' && hasChildren) {
+            const editingHub = editingHubId ? hubById.get(editingHubId) : null;
+            const currentWardCount = editingHub && Array.isArray(editingHub.assignedWardCodes)
+                ? editingHub.assignedWardCodes.length
+                : 0;
+            if (level === 'REGIONAL_HUB' && currentWardCount > 0) {
+                hintEl.className = 'form-text text-danger fw-semibold';
+                hintEl.textContent = 'Cảnh báo: Điểm này đang có ' + currentWardCount + ' Phường/Xã phụ trách. Cần gỡ phân vùng trước khi chuyển sang Hub vùng.';
+            } else if (level === 'LOCAL_POST_OFFICE' && hasChildren) {
                 hintEl.className = 'form-text text-danger fw-semibold';
                 hintEl.textContent = 'Cảnh báo: Hub này đang có bưu cục con trực thuộc. Cần chuyển bưu cục con trước khi đổi cấp.';
             } else if (level === 'LOCAL_POST_OFFICE') {
@@ -326,8 +354,8 @@
             if (parentVal && parentVal !== '__ROOT__' && h.parentHubId !== parentVal) return false;
 
             const wc = Array.isArray(h.assignedWardCodes) ? h.assignedWardCodes.length : 0;
-            if (wardState === 'ASSIGNED' && wc === 0) return false;
-            if (wardState === 'UNASSIGNED' && wc > 0) return false;
+            if (wardState === 'ASSIGNED' && (h.level !== 'LOCAL_POST_OFFICE' || wc === 0)) return false;
+            if (wardState === 'UNASSIGNED' && (h.level !== 'LOCAL_POST_OFFICE' || wc > 0)) return false;
 
             if (q) {
                 const parent = h.parentHubId ? hubById.get(h.parentHubId) : null;
@@ -460,12 +488,22 @@
             const selectedCls = selectedDrawerHubId === h.id ? ' le-row-selected' : '';
             const isOrphanLocal = h.level === 'LOCAL_POST_OFFICE' && (!h.parentHubId || !parent);
 
-            let wardsHtml = '<span class="le-badge le-badge-warning">Chưa phân vùng</span>';
-            if (wardCodes.length > 0) {
+            const isRegional = h.level === 'REGIONAL_HUB';
+            const isLocal = h.level === 'LOCAL_POST_OFFICE';
+
+            let wardsHtml;
+            if (isRegional) {
+                const summary = getRegionalCoverageSummary(h.id);
+                wardsHtml = summary.childCount > 0
+                    ? '<span class="le-badge le-badge-neutral le-tabular" title="Tổng vùng phục vụ từ các bưu cục trực thuộc">' +
+                          summary.childCount + ' bưu cục · ' + summary.wardCount + ' phường</span>'
+                    : '<span class="le-badge le-badge-neutral" title="Hub vùng chỉ điều phối trung chuyển, không gán Phường/Xã trực tiếp">Không gán trực tiếp</span>';
+            } else if (wardCodes.length > 0) {
                 const preview = wardCodes.slice(0, 2).map(function (c) {
                     const meta = wardMetaByCode.get(c);
                     const label = meta ? meta.name : c;
-                    return '<span class="badge text-bg-light border" style="font-size:11px;" title="' + esc(c) + '">' + esc(label) + '</span>';
+                    const tip = meta ? (meta.name + ' (' + c + ')') : c;
+                    return '<span class="badge text-bg-light border" style="font-size:11px;" title="' + esc(tip) + '">' + esc(label) + '</span>';
                 }).join(' ');
                 const extra = wardCodes.length > 2
                     ? ' <span class="small text-muted fw-semibold">+' + (wardCodes.length - 2) + '</span>'
@@ -474,6 +512,8 @@
                     '<span class="le-badge le-badge-success le-tabular">' + wardCodes.length + ' phường</span>' +
                     preview + extra +
                     '</div>';
+            } else {
+                wardsHtml = '<span class="le-badge le-badge-warning">Chưa phân vùng</span>';
             }
 
             const parentHtml = parent
@@ -491,9 +531,13 @@
             ];
 
             if (isAdmin) {
+                if (isLocal) {
+                    actionMenuItems.push(
+                        '<li><button type="button" class="dropdown-item" data-action="wards" data-id="' + esc(h.id) + '">' +
+                            '<i data-lucide="map-pinned" style="width:14px;height:14px;" aria-hidden="true"></i> Phân vùng Phường/Xã</button></li>'
+                    );
+                }
                 actionMenuItems.push(
-                    '<li><button type="button" class="dropdown-item" data-action="wards" data-id="' + esc(h.id) + '">' +
-                        '<i data-lucide="map-pinned" style="width:14px;height:14px;" aria-hidden="true"></i> Phân vùng Phường/Xã</button></li>',
                     '<li><button type="button" class="dropdown-item" data-action="edit" data-id="' + esc(h.id) + '">' +
                         '<i data-lucide="pencil" style="width:14px;height:14px;" aria-hidden="true"></i> Chỉnh sửa Hub</button></li>',
                     '<li><hr class="dropdown-divider my-1"></li>',
@@ -523,7 +567,7 @@
                                 'data-hub-tooltip="1" title="Xem chi tiết Hub" aria-label="Xem chi tiết Hub">' +
                             '<i data-lucide="panel-right-open" style="width:15px;height:15px;" aria-hidden="true"></i>' +
                         '</button>' +
-                        (isAdmin
+                        ((isAdmin && isLocal)
                             ? '<button type="button" class="le-btn-icon" data-action="wards" data-id="' + esc(h.id) + '" ' +
                                       'data-hub-tooltip="1" title="Phân vùng Phường/Xã" aria-label="Phân vùng Phường/Xã">' +
                                   '<i data-lucide="map-pinned" style="width:15px;height:15px;" aria-hidden="true"></i>' +
@@ -654,7 +698,9 @@
         container.innerHTML = visibleRoots.map(function (root) {
             const allKids = childrenByParent.get(root.id) || [];
             const kids = q && !matchesSearch(root) ? allKids.filter(matchesSearch) : allKids;
-            const rootWards = Array.isArray(root.assignedWardCodes) ? root.assignedWardCodes.length : 0;
+            const regionWards = allKids.reduce(function (sum, kid) {
+                return sum + (Array.isArray(kid.assignedWardCodes) ? kid.assignedWardCodes.length : 0);
+            }, 0);
             const isCollapsed = !q && hierarchyCollapsedIds.has(root.id);
 
             const kidsHtml = isCollapsed
@@ -692,7 +738,7 @@
                     '</div>' +
                     '<div class="d-flex align-items-center gap-2">' +
                         '<span class="le-badge le-badge-neutral le-tabular">' + allKids.length + ' bưu cục con</span>' +
-                        '<span class="le-badge ' + (rootWards > 0 ? 'le-badge-success' : 'le-badge-neutral') + ' le-tabular">' + rootWards + ' phường</span>' +
+                        '<span class="le-badge le-badge-neutral le-tabular" title="Tổng Phường/Xã thuộc bưu cục con">' + regionWards + ' phường (gián tiếp)</span>' +
                         '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-action="detail" data-id="' + esc(root.id) + '">Chi tiết</button>' +
                     '</div>' +
                 '</div>' +
@@ -1003,6 +1049,7 @@
             const bg = isRegional ? '#DC2626' : '#0D9488';
             const wardCount = Array.isArray(h.assignedWardCodes) ? h.assignedWardCodes.length : 0;
             const childCount = childCountByRegional.get(h.id) || 0;
+            const regionWards = isRegional ? getRegionalCoverageSummary(h.id).wardCount : wardCount;
             const parent = h.parentHubId ? hubById.get(h.parentHubId) : null;
             const gmapsUrl = global.leMap.buildGoogleMapsPinUrl(h.lat, h.lng, h.name);
             const clusterGroup = isRegional
@@ -1015,8 +1062,10 @@
                 '<div class="text-muted mb-1" style="font-size:11px;">' + (isRegional ? 'Hub vùng' : 'Bưu cục địa phương') +
                 (parent ? ' · Thuộc ' + esc(parent.code) : '') + '</div>' +
                 '<div class="mb-2" style="font-size:11px;">' +
-                (isRegional ? ('Trực thuộc: <strong>' + childCount + '</strong> bưu cục · ') : '') +
-                'Phụ trách: <strong>' + wardCount + '</strong> Phường/Xã</div>' +
+                (isRegional
+                    ? ('Trực thuộc: <strong>' + childCount + '</strong> bưu cục · Phủ sóng: <strong>' + regionWards + '</strong> Phường/Xã')
+                    : ('Phụ trách: <strong>' + wardCount + '</strong> Phường/Xã')) +
+                '</div>' +
                 '<div class="d-flex gap-1">' +
                 '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 flex-fill" data-action="detail" data-id="' + esc(h.id) + '">Chi tiết Hub</button>' +
                 '<a href="' + esc(gmapsUrl) + '" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary py-0 px-2">Google Maps</a>' +
@@ -1104,7 +1153,15 @@
         document.getElementById('drawer-hub-parent').textContent = parent ? (parent.name + ' (' + parent.code + ')') : 'Không có (Cấp gốc)';
 
         const wards = Array.isArray(hub.assignedWardCodes) ? hub.assignedWardCodes : [];
-        document.getElementById('drawer-hub-ward-count').textContent = global.opsCommon.formatNumber(wards.length);
+        const isRegional = hub.level === 'REGIONAL_HUB';
+        const regionalSummary = isRegional ? getRegionalCoverageSummary(hub.id) : null;
+        const wardLabelEl = document.getElementById('drawer-hub-ward-label');
+        if (wardLabelEl) {
+            wardLabelEl.textContent = isRegional ? 'Phường thuộc bưu cục con' : 'Phường/Xã phụ trách';
+        }
+        document.getElementById('drawer-hub-ward-count').textContent = global.opsCommon.formatNumber(
+            isRegional ? regionalSummary.wardCount : wards.length
+        );
         document.getElementById('drawer-hub-coords').textContent = formatCoord(hub.lat, hub.lng);
 
         const mapLink = document.getElementById('drawer-hub-map-link');
@@ -1137,8 +1194,15 @@
             }).join('');
         }
 
+        const assignWardsBtn = document.getElementById('drawer-btn-assign-wards');
+        if (assignWardsBtn) {
+            assignWardsBtn.classList.toggle('d-none', isRegional);
+        }
+
         const wardsListEl = document.getElementById('drawer-wards-list');
-        if (wards.length === 0) {
+        if (isRegional) {
+            wardsListEl.innerHTML = '<span class="small text-muted">Hub vùng chỉ điều phối trung chuyển liên vùng và quản lý các bưu cục trực thuộc, không phụ trách Phường/Xã trực tiếp.</span>';
+        } else if (wards.length === 0) {
             wardsListEl.innerHTML = '<span class="small text-muted">Chưa gán Phường/Xã nào cho Hub này.</span>';
         } else {
             wardsListEl.innerHTML = wards.map(function (code) {
@@ -1180,6 +1244,179 @@
         });
     }
 
+    function parseHubFormCoords() {
+        const latRaw = (document.getElementById('hf-lat')?.value || '').trim();
+        const lngRaw = (document.getElementById('hf-lng')?.value || '').trim();
+        if (!latRaw || !lngRaw) return null;
+        const lat = Number(latRaw);
+        const lng = Number(lngRaw);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+            return null;
+        }
+        return { lat: lat, lng: lng };
+    }
+
+    function updatePickerReadout(coords) {
+        const readout = document.getElementById('hf-map-coords-readout');
+        if (!readout) return;
+        readout.textContent = coords ? (coords.lat.toFixed(6) + ', ' + coords.lng.toFixed(6)) : 'Chưa chọn tọa độ';
+    }
+
+    function renderPickerPin(lat, lng) {
+        if (!hubPickerMapCtrl) return;
+        hubPickerMapCtrl.clearGroup('picker');
+        const codeVal = (document.getElementById('hf-code')?.value || '').trim().toUpperCase();
+        const levelVal = document.getElementById('hf-level')?.value || 'REGIONAL_HUB';
+        hubPickerMapCtrl.addMarker({
+            id: 'hub-pick',
+            groupId: 'picker',
+            lat: Number(lat),
+            lng: Number(lng),
+            shape: 'depot',
+            label: codeVal || 'HUB',
+            title: 'Vị trí Hub đã chọn (kéo để chỉnh)',
+            color: levelVal === 'REGIONAL_HUB' ? '#DC2626' : '#0D9488',
+            draggable: true,
+            onDragEnd: function (newLat, newLng) {
+                applyPickedCoords(newLat, newLng, { pan: false });
+            }
+        });
+    }
+
+    function applyPickedCoords(lat, lng, opts) {
+        if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) return;
+        const latFixed = Number(lat).toFixed(6);
+        const lngFixed = Number(lng).toFixed(6);
+        const latEl = document.getElementById('hf-lat');
+        const lngEl = document.getElementById('hf-lng');
+        if (latEl) latEl.value = latFixed;
+        if (lngEl) lngEl.value = lngFixed;
+        setBoxError('hub-form-error', '');
+        const coords = { lat: Number(latFixed), lng: Number(lngFixed) };
+        updatePickerReadout(coords);
+        if (hubPickerMapCtrl) {
+            renderPickerPin(coords.lat, coords.lng);
+            if (opts && opts.pan && typeof hubPickerMapCtrl.setView === 'function') {
+                hubPickerMapCtrl.setView(coords.lat, coords.lng, opts.zoom || 15);
+            }
+        }
+    }
+
+    function renderExistingHubsOnPicker() {
+        if (!hubPickerMapCtrl) return;
+        hubPickerMapCtrl.clearGroup('existing');
+        const editingId = document.getElementById('hf-id')?.value || '';
+        const esc = global.opsCommon.escapeHtml;
+        allHubs.forEach(function (h) {
+            if (h.id === editingId || h.lat == null || h.lng == null) return;
+            hubPickerMapCtrl.addMarker({
+                id: 'ref-' + h.id,
+                groupId: 'existing',
+                lat: Number(h.lat),
+                lng: Number(h.lng),
+                shape: 'circle',
+                size: 10,
+                color: '#64748B',
+                title: h.code + ' — ' + h.name,
+                tooltip: esc(h.code + ' — ' + h.name)
+            });
+        });
+    }
+
+    async function openHubPickerMap() {
+        const wrap = document.getElementById('hf-map-picker-wrap');
+        const container = document.getElementById('hf-map-picker');
+        const toggleBtn = document.getElementById('btn-toggle-hf-map');
+        const labelEl = document.getElementById('btn-toggle-hf-map-label');
+        if (!wrap || !container) return;
+
+        wrap.classList.remove('d-none');
+        hubPickerOpen = true;
+        if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'true');
+        if (labelEl) labelEl.textContent = 'Ẩn bản đồ';
+
+        const coords = parseHubFormCoords();
+        updatePickerReadout(coords);
+
+        if (hubPickerMapCtrl) {
+            renderExistingHubsOnPicker();
+            if (coords) {
+                renderPickerPin(coords.lat, coords.lng);
+                if (typeof hubPickerMapCtrl.setView === 'function') {
+                    hubPickerMapCtrl.setView(coords.lat, coords.lng, 15);
+                }
+            }
+            global.requestAnimationFrame(function () {
+                if (hubPickerMapCtrl) hubPickerMapCtrl.resize();
+            });
+            setTimeout(function () {
+                if (hubPickerMapCtrl) hubPickerMapCtrl.resize();
+            }, 180);
+            wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            return;
+        }
+
+        if (!global.leMap) {
+            setBoxError('hub-form-error', 'Module bản đồ chưa sẵn sàng.');
+            return;
+        }
+
+        const seq = ++hubPickerInitSeq;
+        const center = coords ? [coords.lat, coords.lng] : [16.0, 106.5];
+        const zoom = coords ? 15 : 6;
+        const ctrl = await global.leMap.createMap(container, {
+            center: center,
+            zoom: zoom,
+            tileStyle: 'street',
+            minZoom: 4,
+            maxZoom: 19
+        });
+        if (seq !== hubPickerInitSeq || !hubPickerOpen) {
+            if (ctrl && typeof ctrl.destroy === 'function') ctrl.destroy();
+            return;
+        }
+        hubPickerMapCtrl = ctrl;
+        if (!hubPickerMapCtrl) return;
+
+        if (typeof hubPickerMapCtrl.onMapClick === 'function') {
+            hubPickerMapCtrl.onMapClick(function (lat, lng) {
+                applyPickedCoords(lat, lng, { pan: false });
+            });
+        }
+
+        renderExistingHubsOnPicker();
+        const latestCoords = parseHubFormCoords();
+        if (latestCoords) {
+            renderPickerPin(latestCoords.lat, latestCoords.lng);
+            updatePickerReadout(latestCoords);
+        }
+
+        global.requestAnimationFrame(function () {
+            if (hubPickerMapCtrl) hubPickerMapCtrl.resize();
+        });
+        setTimeout(function () {
+            if (hubPickerMapCtrl) hubPickerMapCtrl.resize();
+        }, 180);
+        wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function closeHubPickerMap(destroyMap) {
+        const wrap = document.getElementById('hf-map-picker-wrap');
+        const toggleBtn = document.getElementById('btn-toggle-hf-map');
+        const labelEl = document.getElementById('btn-toggle-hf-map-label');
+        if (wrap) wrap.classList.add('d-none');
+        hubPickerOpen = false;
+        if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
+        if (labelEl) labelEl.textContent = 'Chọn trên bản đồ';
+        if (destroyMap) {
+            hubPickerInitSeq++;
+            if (hubPickerMapCtrl && typeof hubPickerMapCtrl.destroy === 'function') {
+                hubPickerMapCtrl.destroy();
+            }
+            hubPickerMapCtrl = null;
+        }
+    }
+
     async function prepareHubModalCoordLookup() {
         await fetchProvincesIfNeeded();
         const provEl = document.getElementById('hf-coord-province');
@@ -1202,6 +1439,8 @@
         document.getElementById('hf-parent-id').value = '';
         document.getElementById('hf-lat').value = '';
         document.getElementById('hf-lng').value = '';
+        closeHubPickerMap(true);
+        updatePickerReadout(null);
         prepareHubModalCoordLookup();
         hubFormModalInstance?.show();
     }
@@ -1219,6 +1458,8 @@
         document.getElementById('hf-parent-id').value = hub.parentHubId || '';
         document.getElementById('hf-lat').value = hub.lat != null ? hub.lat : '';
         document.getElementById('hf-lng').value = hub.lng != null ? hub.lng : '';
+        closeHubPickerMap(true);
+        updatePickerReadout(parseHubFormCoords());
         prepareHubModalCoordLookup();
         hubFormModalInstance?.show();
     }
@@ -1500,6 +1741,8 @@
         const startIdx = covCurrentPage * covPageSize;
         const pageRows = filtered.slice(startIdx, startIdx + covPageSize);
 
+        const localHubCount = allHubs.filter(function (h) { return h.level === 'LOCAL_POST_OFFICE'; }).length;
+
         tbody.innerHTML = pageRows.map(function (w) {
             const hub = w.assignedHubId ? hubById.get(w.assignedHubId) : null;
             const hubCell = hub
@@ -1510,10 +1753,14 @@
             if (isAdmin) {
                 if (hub) {
                     actionBtn = '<div class="d-inline-flex align-items-center gap-1">' +
-                        '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-action="quick-assign-ward" data-ward="' + esc(w.code) + '">Đổi Hub</button>' +
-                        '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-action="wards" data-id="' + esc(hub.id) + '">Vùng Hub</button>' +
+                        (localHubCount > 0
+                            ? '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-action="quick-assign-ward" data-ward="' + esc(w.code) + '">Đổi Hub</button>'
+                            : '') +
+                        (hub.level === 'LOCAL_POST_OFFICE'
+                            ? '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-action="wards" data-id="' + esc(hub.id) + '">Vùng Hub</button>'
+                            : '') +
                     '</div>';
-                } else if (allHubs.length > 0) {
+                } else if (localHubCount > 0) {
                     actionBtn = '<button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" data-action="quick-assign-ward" data-ward="' + esc(w.code) + '">Gán Hub</button>';
                 }
             }
@@ -1534,8 +1781,9 @@
     function openQuickAssignWardModal(wardCode) {
         const ward = wardMetaByCode.get(wardCode) || currentCoverageWards.find(function (w) { return w.code === wardCode; });
         if (!ward) return;
-        if (allHubs.length === 0) {
-            showPageAlert('warning', 'Cần tạo ít nhất một điểm Hub trước khi phân vùng Phường/Xã.');
+        const localHubs = allHubs.filter(function (h) { return h.level === 'LOCAL_POST_OFFICE'; });
+        if (localHubs.length === 0) {
+            showPageAlert('warning', 'Cần tạo ít nhất một Bưu cục địa phương trước khi phân vùng Phường/Xã.');
             return;
         }
 
@@ -1548,33 +1796,29 @@
         const infoEl = document.getElementById('qaw-current-info');
         if (infoEl) {
             infoEl.innerHTML = currentHub
-                ? 'Hiện đang thuộc: <strong>' + esc(currentHub.name) + ' (' + esc(currentHub.code) + ')</strong>. Chọn Hub mới bên dưới nếu muốn chuyển vùng.'
-                : 'Phường/Xã này <strong>chưa có Hub phụ trách</strong>. Chọn một điểm Hub bên dưới để gán.';
+                ? 'Hiện đang thuộc: <strong>' + esc(currentHub.name) + ' (' + esc(currentHub.code) + ')</strong>. Chọn Bưu cục địa phương bên dưới nếu muốn chuyển vùng.'
+                : 'Phường/Xã này <strong>chưa có Bưu cục phụ trách</strong>. Chọn một Bưu cục địa phương bên dưới để gán.';
         }
 
-        // Sort hubs prioritizing LOCAL_POST_OFFICE and nearest distance if coordinates exist
-        const sortedHubs = allHubs.slice().sort(function (a, b) {
+        // Only LOCAL_POST_OFFICE hubs can be assigned wards; sort by nearest distance if coordinates exist
+        const sortedHubs = localHubs.slice().sort(function (a, b) {
             const distA = haversineKm(ward.centerLat, ward.centerLng, a.lat, a.lng);
             const distB = haversineKm(ward.centerLat, ward.centerLng, b.lat, b.lng);
             if (distA != null && distB != null && Math.abs(distA - distB) > 0.2) {
                 return distA - distB;
             }
-            if (a.level !== b.level) {
-                return a.level === 'LOCAL_POST_OFFICE' ? -1 : 1;
-            }
             return (a.code || '').localeCompare(b.code || '');
         });
 
         const select = document.getElementById('qaw-hub-id');
-        select.innerHTML = '<option value="">-- Chọn điểm Hub --</option>' +
+        select.innerHTML = '<option value="">-- Chọn Bưu cục địa phương --</option>' +
             sortedHubs.map(function (h) {
                 const dist = haversineKm(ward.centerLat, ward.centerLng, h.lat, h.lng);
                 const distLabel = dist != null ? ' · cách ~' + dist.toFixed(1) + ' km' : '';
-                const levelLabel = h.level === 'REGIONAL_HUB' ? 'Hub vùng' : 'Bưu cục';
-                return '<option value="' + esc(h.id) + '">' + esc(h.name) + ' (' + esc(h.code) + ' · ' + levelLabel + distLabel + ')</option>';
+                return '<option value="' + esc(h.id) + '">' + esc(h.name) + ' (' + esc(h.code) + ' · Bưu cục' + distLabel + ')</option>';
             }).join('');
 
-        if (currentHub) {
+        if (currentHub && currentHub.level === 'LOCAL_POST_OFFICE') {
             select.value = currentHub.id;
         }
         quickAssignWardModalInstance?.show();
@@ -1622,6 +1866,10 @@
     async function openAssignWardsModal(hubId, preselectWardCode) {
         const hub = hubById.get(hubId);
         if (!hub) return;
+        if (hub.level !== 'LOCAL_POST_OFFICE') {
+            showPageAlert('warning', 'Hub vùng không phụ trách Phường/Xã trực tiếp. Vui lòng phân vùng cho từng Bưu cục địa phương.');
+            return;
+        }
         setBoxError('aw-form-error', '');
         document.getElementById('aw-hub-id').value = hub.id;
         document.getElementById('aw-hub-label').textContent = hub.name + ' (' + hub.code + ')';
@@ -1791,8 +2039,11 @@
 
         rows.forEach(function (h) {
             const parent = h.parentHubId ? hubById.get(h.parentHubId) : null;
-            const wards = Array.isArray(h.assignedWardCodes) ? h.assignedWardCodes : [];
+            const wards = h.level === 'LOCAL_POST_OFFICE' && Array.isArray(h.assignedWardCodes) ? h.assignedWardCodes : [];
             const levelLabel = (LEVEL_META[h.level] && LEVEL_META[h.level].label) || h.level || '';
+            const wardNamesText = h.level === 'REGIONAL_HUB'
+                ? 'Không áp dụng (Hub vùng)'
+                : wards.map(function (c) { return formatWardDisplay(c); }).join('; ');
             const cols = [
                 h.code || '',
                 h.name || '',
@@ -1801,7 +2052,7 @@
                 h.lat != null ? h.lat : '',
                 h.lng != null ? h.lng : '',
                 wards.length,
-                wards.join(';')
+                wardNamesText
             ].map(function (v) {
                 return '"' + String(v).replace(/"/g, '""') + '"';
             });
@@ -1841,6 +2092,14 @@
             }
             const data = await res.json();
             allHubs = Array.isArray(data) ? data : [];
+            allHubs.forEach(function (h) {
+                if (!Array.isArray(h.assignedWards)) return;
+                h.assignedWards.forEach(function (w) {
+                    if (!w || !w.code) return;
+                    const prev = wardMetaByCode.get(w.code) || {};
+                    wardMetaByCode.set(w.code, Object.assign({}, prev, w));
+                });
+            });
             hubById = new Map(allHubs.map(function (h) { return [h.id, h]; }));
 
             updateStats();
@@ -1897,10 +2156,10 @@
             renderDirectoryTable();
         } else if (filterKey === 'COVERAGE') {
             const hasUnassigned = allHubs.some(function (h) {
-                return !Array.isArray(h.assignedWardCodes) || h.assignedWardCodes.length === 0;
+                return h.level === 'LOCAL_POST_OFFICE' && (!Array.isArray(h.assignedWardCodes) || h.assignedWardCodes.length === 0);
             });
             if (hasUnassigned) {
-                if (levelEl) levelEl.value = '';
+                if (levelEl) levelEl.value = 'LOCAL_POST_OFFICE';
                 if (parentEl) parentEl.value = '';
                 if (wardStateEl) wardStateEl.value = 'UNASSIGNED';
                 switchTab('panel-directory');
@@ -1971,6 +2230,12 @@
         // Hub form events
         document.getElementById('hf-level')?.addEventListener('change', function () {
             populateFormParentSelect(document.getElementById('hf-id').value || null);
+            const coords = parseHubFormCoords();
+            if (hubPickerMapCtrl && coords) renderPickerPin(coords.lat, coords.lng);
+        });
+        document.getElementById('hf-code')?.addEventListener('input', function () {
+            const coords = parseHubFormCoords();
+            if (hubPickerMapCtrl && coords) renderPickerPin(coords.lat, coords.lng);
         });
         document.getElementById('hf-coord-province')?.addEventListener('change', async function (e) {
             const code = e.target.value;
@@ -2002,16 +2267,55 @@
             if (!code) return;
             const w = wardMetaByCode.get(code);
             if (w && w.centerLat != null && w.centerLng != null) {
-                document.getElementById('hf-lat').value = w.centerLat;
-                document.getElementById('hf-lng').value = w.centerLng;
+                applyPickedCoords(Number(w.centerLat), Number(w.centerLng), { pan: true, zoom: 14 });
             }
         });
         document.querySelectorAll('[data-preset-coord]').forEach(function (btn) {
             btn.addEventListener('click', function () {
                 const parts = btn.getAttribute('data-preset-coord').split(',');
-                document.getElementById('hf-lat').value = parts[0];
-                document.getElementById('hf-lng').value = parts[1];
+                applyPickedCoords(Number(parts[0]), Number(parts[1]), { pan: true, zoom: 13 });
             });
+        });
+        let hfCoordTimer = null;
+        ['hf-lat', 'hf-lng'].forEach(function (id) {
+            document.getElementById(id)?.addEventListener('input', function () {
+                clearTimeout(hfCoordTimer);
+                hfCoordTimer = setTimeout(function () {
+                    const coords = parseHubFormCoords();
+                    updatePickerReadout(coords);
+                    if (hubPickerMapCtrl && coords) {
+                        renderPickerPin(coords.lat, coords.lng);
+                        if (typeof hubPickerMapCtrl.setView === 'function') {
+                            const curZoom = typeof hubPickerMapCtrl.getZoom === 'function' ? hubPickerMapCtrl.getZoom() : 13;
+                            hubPickerMapCtrl.setView(coords.lat, coords.lng, Math.max(curZoom || 13, 13));
+                        }
+                    }
+                }, 250);
+            });
+        });
+        document.getElementById('btn-toggle-hf-map')?.addEventListener('click', function () {
+            if (hubPickerOpen) closeHubPickerMap(false);
+            else openHubPickerMap();
+        });
+        document.getElementById('btn-hf-map-locate')?.addEventListener('click', function () {
+            setBoxError('hub-form-error', '');
+            if (!navigator.geolocation) {
+                setBoxError('hub-form-error', 'Trình duyệt không hỗ trợ lấy vị trí hiện tại.');
+                return;
+            }
+            const locBtn = document.getElementById('btn-hf-map-locate');
+            if (locBtn) locBtn.disabled = true;
+            navigator.geolocation.getCurrentPosition(
+                function (pos) {
+                    if (locBtn) locBtn.disabled = false;
+                    applyPickedCoords(pos.coords.latitude, pos.coords.longitude, { pan: true, zoom: 16 });
+                },
+                function () {
+                    if (locBtn) locBtn.disabled = false;
+                    setBoxError('hub-form-error', 'Không thể lấy vị trí hiện tại. Vui lòng nhấp trực tiếp lên bản đồ hoặc cấp quyền vị trí.');
+                },
+                { enableHighAccuracy: true, timeout: 8000 }
+            );
         });
         document.getElementById('hub-form')?.addEventListener('submit', handleSaveHub);
         document.getElementById('btn-confirm-delete-hub')?.addEventListener('click', handleConfirmDeleteHub);
@@ -2239,7 +2543,12 @@
             const m3 = document.getElementById('quickAssignWardModal');
             const m4 = document.getElementById('deleteHubModal');
             const d1 = document.getElementById('hubDetailDrawer');
-            if (m1) hubFormModalInstance = new global.bootstrap.Modal(m1);
+            if (m1) {
+                hubFormModalInstance = new global.bootstrap.Modal(m1);
+                m1.addEventListener('hidden.bs.modal', function () {
+                    closeHubPickerMap(true);
+                });
+            }
             if (m2) assignWardsModalInstance = new global.bootstrap.Modal(m2);
             if (m3) quickAssignWardModalInstance = new global.bootstrap.Modal(m3);
             if (m4) deleteHubModalInstance = new global.bootstrap.Modal(m4);

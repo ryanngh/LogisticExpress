@@ -43,7 +43,7 @@ public class CodController {
     @GetMapping("/api/shipper/cod/handovers")
     @PreAuthorize("hasRole('SHIPPER')")
     public ResponseEntity<Page<ShiftHandoverResponse>> listMyHandovers(
-            @PageableDefault(size = 20, sort = "shiftDate", direction = Sort.Direction.DESC) Pageable pageable,
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable,
             @AuthenticationPrincipal CustomUserDetails user
     ) {
         return ResponseEntity.ok(codLedgerService.listHandoversForShipper(user.getId(), pageable));
@@ -51,11 +51,11 @@ public class CodController {
 
     @GetMapping("/api/shipper/cod/handovers/{id}")
     @PreAuthorize("hasRole('SHIPPER')")
-    public ResponseEntity<ShiftHandoverResponse> getMyHandover(
+    public ResponseEntity<ShiftHandoverDetailResponse> getMyHandover(
             @PathVariable UUID id,
             @AuthenticationPrincipal CustomUserDetails user
     ) {
-        return ResponseEntity.ok(codLedgerService.getHandoverById(id, user.getId(), false));
+        return ResponseEntity.ok(codLedgerService.getHandoverDetailById(id, user.getId(), false));
     }
 
     @GetMapping("/api/shipper/cod/balance")
@@ -81,6 +81,15 @@ public class CodController {
         );
     }
 
+    @GetMapping("/api/ops/cod/summary")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
+    public ResponseEntity<CodFinanceSummaryResponse> getOpsFinanceSummary(
+            @RequestParam(required = false) UUID hubId,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(codLedgerService.getFinanceSummary(hubId, user.getId()));
+    }
+
     @GetMapping("/api/ops/cod/handovers")
     @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
     public ResponseEntity<Page<ShiftHandoverResponse>> listOpsHandovers(
@@ -98,11 +107,11 @@ public class CodController {
 
     @GetMapping("/api/ops/cod/handovers/{id}")
     @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
-    public ResponseEntity<ShiftHandoverResponse> getOpsHandover(
+    public ResponseEntity<ShiftHandoverDetailResponse> getOpsHandover(
             @PathVariable UUID id,
             @AuthenticationPrincipal CustomUserDetails user
     ) {
-        return ResponseEntity.ok(codLedgerService.getHandoverById(id, user.getId(), true));
+        return ResponseEntity.ok(codLedgerService.getHandoverDetailById(id, user.getId(), true));
     }
 
     @PostMapping("/api/ops/cod/handovers/{id}/confirm")
@@ -127,16 +136,20 @@ public class CodController {
     @GetMapping("/api/ops/cod/ledger")
     @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
     public ResponseEntity<Page<CodTransactionResponse>> searchOpsLedger(
+            @RequestParam(required = false) UUID hubId,
             @RequestParam(required = false) UUID shopId,
             @RequestParam(required = false) UUID shipperId,
             @RequestParam(required = false) UUID shipmentId,
             @RequestParam(required = false) CodTxType txType,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
-            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable,
+            @AuthenticationPrincipal CustomUserDetails user
     ) {
         return ResponseEntity.ok(
-                codLedgerService.searchLedger(shopId, shipperId, shipmentId, txType, fromDate, toDate, pageable)
+                codLedgerService.searchLedgerForOps(
+                        hubId, shopId, shipperId, shipmentId, txType, fromDate, toDate, user.getId(), pageable
+                )
         );
     }
 
@@ -197,9 +210,10 @@ public class CodController {
     public ResponseEntity<Page<SettlementBatchResponse>> listOpsSettlements(
             @RequestParam(required = false) UUID shopId,
             @RequestParam(required = false) SettlementStatus status,
-            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable,
+            @AuthenticationPrincipal CustomUserDetails user
     ) {
-        return ResponseEntity.ok(settlementService.listBatches(shopId, status, pageable));
+        return ResponseEntity.ok(settlementService.listBatchesForOps(shopId, status, user.getId(), pageable));
     }
 
     @GetMapping("/api/ops/cod/settlements/{id}")
@@ -213,15 +227,21 @@ public class CodController {
 
     @DeleteMapping("/api/ops/cod/settlements/{id}")
     @PreAuthorize("hasRole('ACCOUNTANT')")
-    public ResponseEntity<Void> cancelDraftSettlementBatch(@PathVariable UUID id) {
-        settlementService.cancelDraftBatch(id);
+    public ResponseEntity<Void> cancelDraftSettlementBatch(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        settlementService.cancelDraftBatch(id, user.getId());
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/api/ops/cod/settlements/{id}/confirm")
     @PreAuthorize("hasRole('ACCOUNTANT')")
-    public ResponseEntity<SettlementBatchDetailResponse> confirmSettlementBatch(@PathVariable UUID id) {
-        return ResponseEntity.ok(settlementService.confirmBatch(id));
+    public ResponseEntity<SettlementBatchDetailResponse> confirmSettlementBatch(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(settlementService.confirmBatch(id, user.getId()));
     }
 
     @PostMapping("/api/ops/cod/settlements/{id}/pay")

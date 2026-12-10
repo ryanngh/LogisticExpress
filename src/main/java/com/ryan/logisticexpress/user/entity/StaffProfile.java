@@ -1,5 +1,6 @@
 package com.ryan.logisticexpress.user.entity;
 
+import com.ryan.logisticexpress.user.enums.FinanceScope;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -31,8 +32,12 @@ public class StaffProfile {
     @JoinColumn(name = "user_id")
     private User user;
 
-    @Column(name = "hub_id", nullable = false)
+    @Column(name = "hub_id")
     private UUID hubId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "finance_scope", length = 20)
+    private FinanceScope financeScope;
 
     @Column(name = "employee_code", nullable = false, unique = true, length = 20)
     private String employeeCode;

@@ -1,5 +1,6 @@
 package com.ryan.logisticexpress.cod.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.ryan.logisticexpress.cod.entity.CodTransaction;
 import com.ryan.logisticexpress.cod.entity.SettlementBatch;
 import com.ryan.logisticexpress.cod.entity.SettlementBatchItem;
@@ -16,6 +17,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -33,6 +35,7 @@ public final class CodDtos {
     }
 
     public record ConfirmShiftHandoverRequest(
+            @JsonAlias("receivedAmount")
             @NotNull(message = "Total COD remitted is required")
             @DecimalMin(value = "0.00", message = "Total COD remitted must be >= 0")
             BigDecimal totalCodRemitted,
@@ -42,8 +45,18 @@ public final class CodDtos {
             Long version,
 
             @Min(value = 0, message = "Failed parcels returned must be >= 0")
-            Integer totalFailedParcelsReturned
+            Integer totalFailedParcelsReturned,
+
+            @Size(max = 500, message = "Discrepancy reason must be at most 500 characters")
+            String discrepancyReason
     ) {
+        public ConfirmShiftHandoverRequest(
+                BigDecimal totalCodRemitted,
+                Long version,
+                Integer totalFailedParcelsReturned
+        ) {
+            this(totalCodRemitted, version, totalFailedParcelsReturned, null);
+        }
     }
 
     public record CreateSettlementBatchRequest(
@@ -62,34 +75,114 @@ public final class CodDtos {
             UUID id,
             UUID shipperId,
             String shipperUsername,
+            String shipperFullName,
             UUID hubId,
             String hubCode,
+            String hubName,
             UUID receivedByStaffId,
             String receivedByStaffUsername,
+            String receivedByStaffFullName,
             LocalDate shiftDate,
             BigDecimal totalCodExpected,
             BigDecimal totalCodRemitted,
+            BigDecimal discrepancyAmount,
+            String discrepancyReason,
             Integer totalFailedParcelsReturned,
             ShiftHandoverStatus status,
             Long version,
-            Instant createdAt
+            Instant createdAt,
+            Instant confirmedAt
     ) {
         public static ShiftHandoverResponse from(ShiftHandover h) {
+            BigDecimal expected = moneyOrZero(h.getTotalCodExpected());
+            BigDecimal remitted = moneyOrZero(h.getTotalCodRemitted());
+            BigDecimal discrepancy = h.getStatus() == ShiftHandoverStatus.OPEN
+                    ? null
+                    : remitted.subtract(expected).setScale(2, RoundingMode.HALF_UP);
+            String shipperName = h.getShipper().getProfile() != null
+                    ? h.getShipper().getProfile().getFullName()
+                    : h.getShipper().getUsername();
+            String receiverName = h.getReceivedByStaff() != null
+                    ? (h.getReceivedByStaff().getProfile() != null
+                        ? h.getReceivedByStaff().getProfile().getFullName()
+                        : h.getReceivedByStaff().getUsername())
+                    : null;
             return new ShiftHandoverResponse(
                     h.getId(),
                     h.getShipper().getId(),
                     h.getShipper().getUsername(),
+                    shipperName,
                     h.getHub().getId(),
                     h.getHub().getCode(),
+                    h.getHub().getName(),
                     h.getReceivedByStaff() != null ? h.getReceivedByStaff().getId() : null,
                     h.getReceivedByStaff() != null ? h.getReceivedByStaff().getUsername() : null,
+                    receiverName,
                     h.getShiftDate(),
-                    h.getTotalCodExpected(),
-                    h.getTotalCodRemitted(),
+                    expected,
+                    h.getStatus() == ShiftHandoverStatus.OPEN ? null : remitted,
+                    discrepancy,
+                    h.getDiscrepancyReason(),
                     h.getTotalFailedParcelsReturned(),
                     h.getStatus(),
                     h.getVersion(),
-                    h.getCreatedAt()
+                    h.getCreatedAt(),
+                    h.getConfirmedAt()
+            );
+        }
+
+        private static BigDecimal moneyOrZero(BigDecimal v) {
+            return (v != null ? v : BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        }
+    }
+
+    public record ShiftHandoverDetailResponse(
+            UUID id,
+            UUID shipperId,
+            String shipperUsername,
+            String shipperFullName,
+            UUID hubId,
+            String hubCode,
+            String hubName,
+            UUID receivedByStaffId,
+            String receivedByStaffUsername,
+            String receivedByStaffFullName,
+            LocalDate shiftDate,
+            BigDecimal totalCodExpected,
+            BigDecimal totalCodRemitted,
+            BigDecimal discrepancyAmount,
+            String discrepancyReason,
+            Integer totalFailedParcelsReturned,
+            ShiftHandoverStatus status,
+            Long version,
+            Instant createdAt,
+            Instant confirmedAt,
+            List<CodTransactionResponse> items
+    ) {
+        public static ShiftHandoverDetailResponse from(ShiftHandover h, List<CodTransaction> transactions) {
+            ShiftHandoverResponse base = ShiftHandoverResponse.from(h);
+            return new ShiftHandoverDetailResponse(
+                    base.id(),
+                    base.shipperId(),
+                    base.shipperUsername(),
+                    base.shipperFullName(),
+                    base.hubId(),
+                    base.hubCode(),
+                    base.hubName(),
+                    base.receivedByStaffId(),
+                    base.receivedByStaffUsername(),
+                    base.receivedByStaffFullName(),
+                    base.shiftDate(),
+                    base.totalCodExpected(),
+                    base.totalCodRemitted(),
+                    base.discrepancyAmount(),
+                    base.discrepancyReason(),
+                    base.totalFailedParcelsReturned(),
+                    base.status(),
+                    base.version(),
+                    base.createdAt(),
+                    base.confirmedAt(),
+                    transactions.stream().map(CodTransactionResponse::from).toList()
             );
         }
     }
@@ -152,6 +245,57 @@ public final class CodDtos {
             BigDecimal pendingRemittanceGoodsCod,
             BigDecimal awaitingSettlementGoodsCod,
             BigDecimal currentDebtBalance
+    ) {
+    }
+
+    public record HubCodSummaryRow(
+            UUID hubId,
+            String hubCode,
+            String hubName,
+            long shipperCount,
+            BigDecimal totalCollected,
+            BigDecimal totalRemittedExpected,
+            BigDecimal totalReceivedAtHub,
+            BigDecimal pendingHandoverAmount,
+            long openHandoverCount,
+            long discrepancyHandoverCount,
+            BigDecimal netDiscrepancyAmount
+    ) {
+    }
+
+    public record ShipperCodSummaryRow(
+            UUID shipperId,
+            String shipperUsername,
+            String shipperFullName,
+            UUID hubId,
+            String hubCode,
+            BigDecimal totalCollected,
+            BigDecimal totalRemitted,
+            BigDecimal holdingBalance,
+            boolean hasOpenHandover,
+            UUID openHandoverId,
+            BigDecimal openHandoverExpected
+    ) {
+    }
+
+    public record CodFinanceSummaryResponse(
+            String scope,
+            UUID scopedHubId,
+            BigDecimal totalCodCollected,
+            BigDecimal totalCodRemittedExpected,
+            BigDecimal totalCashReceivedAtHub,
+            BigDecimal totalPendingHandover,
+            long openHandoverCount,
+            BigDecimal openHandoverAmount,
+            long confirmedHandoverCount,
+            long discrepancyHandoverCount,
+            BigDecimal discrepancyShortageAmount,
+            BigDecimal discrepancyOverageAmount,
+            BigDecimal totalSettledToShop,
+            long pendingSettlementBatchCount,
+            BigDecimal totalShopDebtBalance,
+            List<HubCodSummaryRow> hubSummaries,
+            List<ShipperCodSummaryRow> shipperSummaries
     ) {
     }
 

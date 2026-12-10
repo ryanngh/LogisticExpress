@@ -255,11 +255,19 @@
                                 <div class="form-check form-switch mb-2">
                                     <input class="form-check-input" type="checkbox" id="toggle-staff-profile">
                                     <label class="form-check-label small fw-bold" for="toggle-staff-profile">
-                                        Gán hồ sơ Hub &amp; phương tiện (bắt buộc cho Shipper / Điều phối Hub)
+                                        Gán hồ sơ Hub &amp; phạm vi tài chính (bắt buộc cho Shipper / Điều phối / Kế toán)
                                     </label>
                                 </div>
                                 <div id="staff-profile-fields" class="row g-3 d-none mt-1">
-                                    <div class="col-md-6">
+                                    <div id="sp-finance-scope-wrap" class="col-md-6 d-none">
+                                        <label for="sp-finance-scope" class="form-label small fw-semibold">Phạm vi Kế toán (FinanceScope) <span class="text-danger">*</span></label>
+                                        <select id="sp-finance-scope" class="form-select">
+                                            <option value="">-- Chọn phạm vi tài chính --</option>
+                                            <option value="HUB">Thu ngân / Kế toán tại Hub (HUB)</option>
+                                            <option value="CENTRAL">Kế toán Trung tâm toàn hệ thống (CENTRAL)</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-6" id="sp-hub-wrap">
                                         <label for="sp-hub-id" class="form-label small fw-semibold">Hub trực thuộc <span class="text-danger">*</span></label>
                                         <select id="sp-hub-id" class="form-select"></select>
                                     </div>
@@ -311,7 +319,15 @@
                     <div class="modal-body p-4">
                         <div id="profileOnlyError" class="alert alert-danger d-none py-2 small"></div>
                         <input type="hidden" id="po-user-id">
-                        <div class="mb-3">
+                        <div class="mb-3 d-none" id="po-finance-scope-wrap">
+                            <label for="po-finance-scope" class="form-label small fw-semibold">Phạm vi Kế toán (FinanceScope) <span class="text-danger">*</span></label>
+                            <select id="po-finance-scope" class="form-select">
+                                <option value="">-- Chọn phạm vi tài chính --</option>
+                                <option value="HUB">Thu ngân / Kế toán tại Hub (HUB)</option>
+                                <option value="CENTRAL">Kế toán Trung tâm toàn hệ thống (CENTRAL)</option>
+                            </select>
+                        </div>
+                        <div class="mb-3" id="po-hub-wrap">
                             <label for="po-hub-id" class="form-label small fw-semibold">Hub trực thuộc <span class="text-danger">*</span></label>
                             <select id="po-hub-id" class="form-select" required></select>
                         </div>

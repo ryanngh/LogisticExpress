@@ -6,6 +6,7 @@ import com.ryan.logisticexpress.address.dto.ProvinceResponse;
 import com.ryan.logisticexpress.address.dto.WardResponse;
 import com.ryan.logisticexpress.address.service.AddressNormalizerService;
 import com.ryan.logisticexpress.address.service.AddressService;
+import com.ryan.logisticexpress.hub.service.HubOperationService;
 import com.ryan.logisticexpress.security.CustomUserDetails;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +31,7 @@ public class AddressController {
 
     private final AddressService addressService;
     private final AddressNormalizerService addressNormalizerService;
+    private final HubOperationService hubOperationService;
 
     @GetMapping({"/api/public/provinces", "/api/address/provinces"})
     public ResponseEntity<List<ProvinceResponse>> listProvinces() {
@@ -79,6 +81,9 @@ public class AddressController {
     @PostMapping("/api/ops/addresses/wards")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<WardResponse> createWard(@Valid @RequestBody CreateWardRequest request) {
+        if (request.assignedHubId() != null) {
+            hubOperationService.assertLocalHubAssignableForWard(request.assignedHubId());
+        }
         return ResponseEntity.status(HttpStatus.CREATED).body(addressService.createWard(request));
     }
 
@@ -88,6 +93,9 @@ public class AddressController {
             @PathVariable String code,
             @Valid @RequestBody UpdateWardRequest request
     ) {
+        if (request.assignedHubId() != null) {
+            hubOperationService.assertLocalHubAssignableForWard(request.assignedHubId());
+        }
         return ResponseEntity.ok(addressService.updateWard(code, request));
     }
 

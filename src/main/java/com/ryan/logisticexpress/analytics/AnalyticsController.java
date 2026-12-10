@@ -6,6 +6,7 @@ import com.ryan.logisticexpress.analytics.service.KpiDashboardService;
 import com.ryan.logisticexpress.hub.service.HubScopeService;
 import com.ryan.logisticexpress.security.CustomUserDetails;
 import com.ryan.logisticexpress.user.entity.User;
+import com.ryan.logisticexpress.user.enums.Role;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
@@ -42,7 +43,7 @@ public class AnalyticsController {
         User actor = hubScopeService.getActorOrThrow(user != null ? user.getId() : null);
         Set<UUID> viewableHubIds = hubScopeService.resolveViewableHubIds(actor, hubId);
         AnalyticsOverviewResponse response = kpiDashboardService.getOverview(fromDate, toDate, viewableHubIds, serviceTypeCode);
-        if (!hubScopeService.isGlobalReadRole(actor) && response.kpi() != null) {
+        if (!hubScopeService.isGlobalReadRole(actor) && !actor.hasRole(Role.ROLE_ACCOUNTANT) && response.kpi() != null) {
             OperationalKpi kpi = response.kpi();
             BigDecimal zero = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
             OperationalKpi sanitized = new OperationalKpi(

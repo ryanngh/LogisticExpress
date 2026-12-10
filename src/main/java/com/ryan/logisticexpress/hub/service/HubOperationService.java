@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -45,8 +46,10 @@ public class HubOperationService {
                     ? hubRepository.findByLevelOrderByCodeAsc(level)
                     : hubRepository.findAllByOrderByCodeAsc();
         }
+        List<UUID> hubIds = hubs.stream().map(Hub::getId).toList();
+        Map<UUID, List<WardResponse>> wardsByHub = addressService.listWardsByAssignedHubIds(hubIds);
         return hubs.stream()
-                .map(h -> HubResponse.from(h, getAssignedWardCodes(h.getId())))
+                .map(h -> HubResponse.fromWards(h, wardsByHub.getOrDefault(h.getId(), List.of())))
                 .toList();
     }
 
@@ -61,7 +64,7 @@ public class HubOperationService {
     @Transactional(readOnly = true)
     public HubResponse getHubById(UUID id) {
         Hub hub = getHubOrThrow(id);
-        return HubResponse.from(hub, getAssignedWardCodes(id));
+        return HubResponse.fromWards(hub, addressService.listWardsByAssignedHub(id));
     }
 
     @Transactional(readOnly = true)
@@ -70,8 +73,30 @@ public class HubOperationService {
                 .orElseThrow(() -> new ResourceNotFoundException("HUB_NOT_FOUND", "Hub not found: " + id));
     }
 
+    @Transactional(readOnly = true)
+    public void assertLocalHubAssignableForWard(UUID hubId) {
+        if (hubId == null) {
+            return;
+        }
+        Hub hub = getHubOrThrow(hubId);
+        if (hub.getLevel() != HubLevel.LOCAL_POST_OFFICE) {
+            throw new BadRequestException(
+                    "LOCAL_HUB_REQUIRED_FOR_WARDS",
+                    "Chỉ Bưu cục địa phương (LOCAL_POST_OFFICE) mới được gán Phường/Xã phụ trách."
+            );
+        }
+    }
+
     @Transactional
     public HubResponse createHub(HubRequest request) {
+        if (request.level() != HubLevel.LOCAL_POST_OFFICE
+                && request.assignedWardCodes() != null
+                && !request.assignedWardCodes().isEmpty()) {
+            throw new BadRequestException(
+                    "LOCAL_HUB_REQUIRED_FOR_WARDS",
+                    "Chỉ Bưu cục địa phương (LOCAL_POST_OFFICE) mới được gán Phường/Xã phụ trách."
+            );
+        }
         String code = request.code().trim().toUpperCase();
         if (hubRepository.existsByCode(code)) {
             throw new ConflictException("HUB_CODE_EXISTS", "Hub code already exists: " + code);
@@ -95,12 +120,26 @@ public class HubOperationService {
             addressService.assignHubToWards(saved.getId(), request.assignedWardCodes());
         }
 
-        return HubResponse.from(saved, getAssignedWardCodes(saved.getId()));
+        return HubResponse.fromWards(saved, addressService.listWardsByAssignedHub(saved.getId()));
     }
 
     @Transactional
     public HubResponse updateHub(UUID id, HubRequest request) {
         Hub hub = getHubOrThrow(id);
+        if (request.level() != HubLevel.LOCAL_POST_OFFICE) {
+            if (request.assignedWardCodes() != null && !request.assignedWardCodes().isEmpty()) {
+                throw new BadRequestException(
+                        "LOCAL_HUB_REQUIRED_FOR_WARDS",
+                        "Chỉ Bưu cục địa phương (LOCAL_POST_OFFICE) mới được gán Phường/Xã phụ trách."
+                );
+            }
+            if (!addressService.listWardsByAssignedHub(id).isEmpty()) {
+                throw new ConflictException(
+                        "HUB_HAS_ASSIGNED_WARDS",
+                        "Không thể chuyển sang Hub vùng khi điểm này vẫn còn Phường/Xã phụ trách. Vui lòng gỡ phân vùng trước."
+                );
+            }
+        }
         String code = request.code().trim().toUpperCase();
 
         hubRepository.findByCode(code)
@@ -131,14 +170,20 @@ public class HubOperationService {
             }
         }
 
-        return HubResponse.from(saved, getAssignedWardCodes(id));
+        return HubResponse.fromWards(saved, addressService.listWardsByAssignedHub(id));
     }
 
     @Transactional
     public HubResponse assignWardsToHub(UUID hubId, List<String> wardCodes) {
         Hub hub = getHubOrThrow(hubId);
+        if (hub.getLevel() != HubLevel.LOCAL_POST_OFFICE) {
+            throw new BadRequestException(
+                    "LOCAL_HUB_REQUIRED_FOR_WARDS",
+                    "Chỉ Bưu cục địa phương (LOCAL_POST_OFFICE) mới được gán Phường/Xã phụ trách."
+            );
+        }
         addressService.assignHubToWards(hub.getId(), wardCodes);
-        return HubResponse.from(hub, getAssignedWardCodes(hub.getId()));
+        return HubResponse.fromWards(hub, addressService.listWardsByAssignedHub(hub.getId()));
     }
 
     @Transactional

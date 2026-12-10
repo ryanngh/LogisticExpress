@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="vi" xmlns:th="http://www.thymeleaf.org"
       th:replace="~{layout/base :: layout(
-          pageTitle='Ví COD &amp; Đóng ca — UTE Express Driver',
+          pageTitle='Ví COD &amp; Nộp tiền — UTE Express Driver',
           extraCss=~{::extraCss},
           content=~{::content},
           extraScripts=~{::extraScripts}
@@ -24,9 +24,9 @@
 
             <main id="main-content" class="le-ship-main">
                 <!-- Wine Wallet Balance Hero -->
-                <section class="le-ship-wallet-hero" aria-label="Số dư tiền thu hộ COD trên tay">
+                <section class="le-ship-wallet-hero" aria-label="Tổng quan tiền thu hộ COD">
                     <div class="d-flex align-items-center justify-content-between gap-2">
-                        <span style="font-size:12px;font-weight:600;color:rgba(255,255,255,0.82);">Tiền mặt COD đang giữ</span>
+                        <span style="font-size:12px;font-weight:600;color:rgba(255,255,255,0.82);">COD chưa nộp</span>
                         <span id="cod-hero-badge" class="le-ship-badge" style="background:rgba(255,255,255,0.18);color:#fff;">Đang tính...</span>
                     </div>
                     <div class="fw-bold le-tabular mt-1" style="font-size:28px;line-height:34px;letter-spacing:-0.02em;" id="cod-holding-amount">
@@ -35,35 +35,49 @@
 
                     <div class="row g-2 mt-3 pt-3 border-top" style="border-color:rgba(255,255,255,0.18) !important;">
                         <div class="col-6">
-                            <div style="font-size:11px;color:rgba(255,255,255,0.75);">Tổng lũy kế đã thu</div>
+                            <div style="font-size:11px;color:rgba(255,255,255,0.75);">Tổng COD đã thu</div>
                             <div class="fw-bold le-tabular" style="font-size:14px;" id="cod-total-collected">0 đ</div>
                         </div>
                         <div class="col-6">
-                            <div style="font-size:11px;color:rgba(255,255,255,0.75);">Đã nộp quỹ Bưu cục</div>
+                            <div style="font-size:11px;color:rgba(255,255,255,0.75);">Đã nộp tại Hub</div>
                             <div class="fw-bold le-tabular" style="font-size:14px;" id="cod-total-remitted">0 đ</div>
                         </div>
                     </div>
                 </section>
 
+                <!-- Error banner with retry -->
+                <div id="cod-error-banner" class="le-ship-lock-banner" style="background:var(--le-rose);border-color:var(--le-rose-line);color:var(--le-primary-hover);" role="alert" hidden>
+                    <i data-lucide="alert-circle" style="width:17px;height:17px;flex-shrink:0;" aria-hidden="true"></i>
+                    <div class="flex-grow-1">
+                        <div class="fw-bold" style="font-size:12.5px;">Không thể tải dữ liệu Ví COD</div>
+                        <div id="cod-error-text" style="font-size:12px;">Vui lòng kiểm tra kết nối và thử lại.</div>
+                    </div>
+                    <button type="button" id="btn-cod-retry" class="le-ship-btn le-ship-btn-outline" style="min-height:34px;padding:4px 10px;font-size:12px;">Thử lại</button>
+                </div>
+
                 <!-- Active OPEN Handover Ticket (shown when OPEN) -->
                 <section id="open-handover-ticket" class="le-ship-card" style="border:2px solid var(--le-warning);" hidden>
                     <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
-                        <span class="le-ship-badge le-badge-warning">Phiếu đang chờ Thu ngân xác nhận (OPEN)</span>
+                        <span class="le-ship-badge le-badge-warning">Chờ xác nhận</span>
                         <span class="le-tabular fw-semibold" style="font-size:12px;color:var(--le-muted);" id="open-ticket-date">—</span>
                     </div>
                     <p class="mb-2" style="font-size:12.5px;color:var(--le-ink-body);">
-                        Vui lòng nộp đúng số tiền mặt bên dưới cho Nhân viên kho / Thu ngân tại <strong id="open-ticket-hub">Hub</strong> để chốt ca (`CONFIRMED`):
+                        Mang tiền mặt đến thu ngân tại <strong id="open-ticket-hub">Bưu cục</strong> để kiểm đếm và xác nhận:
                     </p>
-                    <div class="le-ship-cod-box">
-                        <span class="fw-bold" style="font-size:12.5px;">Số tiền phải nộp quỹ:</span>
+                    <div class="le-ship-cod-box mb-2">
+                        <span class="fw-bold" style="font-size:12.5px;">Số tiền cần nộp:</span>
                         <span class="le-ship-cod-amount" id="open-ticket-expected">0 đ</span>
                     </div>
+                    <button type="button" id="btn-view-open-ticket" class="le-ship-btn le-ship-btn-outline w-100" style="min-height:38px;font-size:12.5px;">
+                        <i data-lucide="file-text" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Xem chi tiết phiếu nộp tiền</span>
+                    </button>
                 </section>
 
                 <!-- End-of-Shift 2-Step Operational Checklist (F9 + G1) -->
-                <section class="le-ship-card" aria-label="Quy trình đóng ca cuối ngày">
+                <section class="le-ship-card" aria-label="Quy trình nộp tiền tại Hub">
                     <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
-                        <h2 class="fw-bold mb-0" style="font-size:14.5px;">Quy trình đóng ca cuối ngày</h2>
+                        <h2 class="fw-bold mb-0" style="font-size:14.5px;">Nộp tiền COD tại Hub</h2>
                     </div>
 
                     <!-- Step 1: Return Undelivered Parcels to Hub -->
@@ -81,22 +95,22 @@
                     <!-- Step 2: Open Cash Handover -->
                     <div class="p-2 rounded-3" style="background:var(--le-surface-alt);border:1px solid var(--le-outline);">
                         <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
-                            <span class="fw-bold" style="font-size:12.5px;">Bước 2 · Khởi tạo phiếu nộp COD</span>
+                            <span class="fw-bold" style="font-size:12.5px;">Bước 2 · Tạo phiếu nộp tiền COD</span>
                         </div>
                         <p class="mb-2" style="font-size:12px;color:var(--le-ink-body);">
-                            Khi bấm mở phiếu bàn giao, hệ thống chốt số tiền COD chưa nộp và khóa xác nhận giao đơn mới.
+                            Tạo phiếu nộp tiền cho Bưu cục được phân công. Sau khi thu ngân Hub xác nhận, bạn có thể tiếp tục ca mới hoặc tạo phiếu tiếp theo.
                         </p>
                         <button type="button" id="btn-open-handover-sheet" class="le-ship-btn le-ship-btn-primary w-100">
                             <i data-lucide="hand-coins" style="width:17px;height:17px;" aria-hidden="true"></i>
-                            <span id="btn-open-handover-label">Mở phiếu bàn giao ca &amp; nộp COD</span>
+                            <span id="btn-open-handover-label">Tạo phiếu nộp tiền COD</span>
                         </button>
                     </div>
                 </section>
 
-                <!-- History Tabs: Shift Handovers vs COD Ledger -->
+                <!-- History Tabs: Handovers vs COD Ledger -->
                 <div class="le-ship-tabs" style="grid-template-columns:1fr 1fr;" role="tablist">
                     <button type="button" role="tab" class="le-ship-tab is-active" data-cod-tab="handovers">
-                        Phiếu bàn giao ca
+                        Lịch sử nộp tiền
                     </button>
                     <button type="button" role="tab" class="le-ship-tab" data-cod-tab="ledger">
                         Sổ cái thu / nộp
@@ -106,8 +120,9 @@
                 <!-- Ledger Filter Chips (only on ledger tab) -->
                 <div id="ledger-filter-bar" class="le-ship-chip-row" hidden>
                     <button type="button" class="le-ship-chip is-active" data-ledger-tx="">Tất cả</button>
-                    <button type="button" class="le-ship-chip" data-ledger-tx="COLLECTED_FROM_RECEIVER">Thu từ khách (+)</button>
+                    <button type="button" class="le-ship-chip" data-ledger-tx="COLLECTED_FROM_RECEIVER">Đã thu COD (+)</button>
                     <button type="button" class="le-ship-chip" data-ledger-tx="REMITTED_TO_HUB">Đã nộp Hub (−)</button>
+                    <button type="button" class="le-ship-chip" data-ledger-tx="ADJUSTMENT">Điều chỉnh</button>
                 </div>
 
                 <div id="cod-list-container" class="d-flex flex-column gap-2"></div>
@@ -122,27 +137,55 @@
         <div class="le-ship-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-handover-title">
             <div class="le-ship-sheet-handle"></div>
             <div class="le-ship-sheet-header">
-                <h2 id="sheet-handover-title" class="fw-bold mb-0" style="font-size:16px;">Xác nhận mở phiếu bàn giao ca</h2>
+                <h2 id="sheet-handover-title" class="fw-bold mb-0" style="font-size:16px;">Xác nhận tạo phiếu nộp tiền</h2>
                 <button type="button" class="le-btn-icon" id="btn-close-handover-sheet" aria-label="Đóng">
                     <i data-lucide="x" style="width:18px;height:18px;" aria-hidden="true"></i>
                 </button>
             </div>
             <div class="le-ship-sheet-body d-flex flex-column gap-3">
                 <div class="le-ship-cod-box">
-                    <span class="fw-bold" style="font-size:13px;">Dự kiến tiền mặt cần nộp:</span>
+                    <span class="fw-bold" style="font-size:13px;">Số tiền COD dự kiến nộp:</span>
                     <span class="le-ship-cod-amount" id="modal-expected-cod">0 đ</span>
+                </div>
+                <div class="p-2 rounded-3 small" style="background:var(--le-surface-alt);border:1px solid var(--le-outline);">
+                    <div class="d-flex justify-content-between">
+                        <span class="text-muted">Bưu cục nhận tiền:</span>
+                        <strong th:text="${hubName + ' (' + hubCode + ')'}">Bưu cục</strong>
+                    </div>
                 </div>
                 <div class="le-ship-lock-banner" style="font-size:12.5px;">
                     <i data-lucide="alert-circle" style="width:17px;height:17px;flex-shrink:0;" aria-hidden="true"></i>
-                    <span>Lưu ý: Sau khi mở phiếu (trạng thái <strong>OPEN</strong>), bạn sẽ không thể bấm "Giao xong" cho đơn mới cho đến khi Bưu cục xác nhận đã nhận tiền mặt.</span>
+                    <span>Trong thời gian phiếu ở trạng thái <strong>Chờ xác nhận</strong>, bạn không thể xác nhận giao thành công đơn mới cho đến khi thu ngân tại Hub kiểm đếm và xác nhận nhận tiền.</span>
                 </div>
             </div>
             <div class="le-ship-sheet-footer">
-                <button type="button" class="le-ship-btn le-ship-btn-outline" id="btn-cancel-handover-sheet">Chưa mở</button>
+                <button type="button" class="le-ship-btn le-ship-btn-outline" id="btn-cancel-handover-sheet">Hủy</button>
                 <button type="button" id="btn-confirm-open-handover" class="le-ship-btn le-ship-btn-primary flex-grow-1">
                     <i data-lucide="check" style="width:17px;height:17px;" aria-hidden="true"></i>
-                    <span>Xác nhận mở phiếu</span>
+                    <span>Xác nhận tạo phiếu</span>
                 </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Handover Detail Bottom Sheet -->
+    <div id="sheet-handover-detail" class="le-ship-sheet-backdrop" hidden>
+        <div class="le-ship-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-ho-detail-title">
+            <div class="le-ship-sheet-handle"></div>
+            <div class="le-ship-sheet-header">
+                <div>
+                    <h2 id="sheet-ho-detail-title" class="fw-bold mb-0" style="font-size:16px;">Chi tiết phiếu nộp tiền</h2>
+                    <div id="sheet-ho-detail-sub" style="font-size:12px;color:var(--le-muted);">—</div>
+                </div>
+                <button type="button" class="le-btn-icon" id="btn-close-ho-detail" aria-label="Đóng">
+                    <i data-lucide="x" style="width:18px;height:18px;" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div id="sheet-ho-detail-body" class="le-ship-sheet-body d-flex flex-column gap-3">
+                <div class="text-center py-4 text-muted small">Đang tải chi tiết phiếu...</div>
+            </div>
+            <div class="le-ship-sheet-footer">
+                <button type="button" class="le-ship-btn le-ship-btn-outline w-100" id="btn-done-ho-detail">Đóng</button>
             </div>
         </div>
     </div>

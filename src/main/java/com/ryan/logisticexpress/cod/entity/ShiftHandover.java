@@ -12,12 +12,7 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 @Entity
-@Table(
-        name = "shift_handovers",
-        uniqueConstraints = {
-                @UniqueConstraint(name = "uq_shift_handovers_shipper_date", columnNames = {"shipper_id", "shift_date"})
-        }
-)
+@Table(name = "shift_handovers")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
@@ -62,6 +57,12 @@ public class ShiftHandover {
     @Column(name = "status", nullable = false, length = 20)
     @Builder.Default
     private ShiftHandoverStatus status = ShiftHandoverStatus.OPEN;
+
+    @Column(name = "confirmed_at")
+    private Instant confirmedAt;
+
+    @Column(name = "discrepancy_reason", columnDefinition = "TEXT")
+    private String discrepancyReason;
 
     @Version
     @Column(name = "version", nullable = false)

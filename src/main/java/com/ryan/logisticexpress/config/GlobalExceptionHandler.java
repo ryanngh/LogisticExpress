@@ -166,10 +166,22 @@ public class GlobalExceptionHandler {
                     .toList();
             boolean isAdmin = roles.contains("ADMIN");
             boolean isDispatcher = roles.contains("DISPATCHER");
+            boolean isAccountant = roles.contains("ACCOUNTANT");
             boolean isRegionalDispatcher = false;
             boolean isLocalDispatcher = false;
-            boolean hasAssignedOpsScope = isAdmin || roles.contains("ACCOUNTANT");
-            if (!isAdmin && isDispatcher && auth.getPrincipal() instanceof CustomUserDetails cud
+            boolean isHubAccountant = false;
+            boolean isCentralAccountant = false;
+            boolean hasAssignedOpsScope = isAdmin;
+            if (!isAdmin && isAccountant && auth.getPrincipal() instanceof CustomUserDetails accCud && userService != null) {
+                try {
+                    UserService.FinanceAccess fa = userService.resolveFinanceAccess(accCud.getId());
+                    isHubAccountant = fa.isHub();
+                    isCentralAccountant = fa.isCentral();
+                    hasAssignedOpsScope = true;
+                } catch (Exception ignored) {
+                    hasAssignedOpsScope = false;
+                }
+            } else if (!isAdmin && isDispatcher && auth.getPrincipal() instanceof CustomUserDetails cud
                     && userService != null && hubScopeService != null) {
                 try {
                     User actor = userService.getUserEntityById(cud.getId());
@@ -181,9 +193,11 @@ public class GlobalExceptionHandler {
                     hasAssignedOpsScope = false;
                 }
             }
-            String opsLandingUrl = isAdmin || !isDispatcher
+            String opsLandingUrl = isAdmin
                     ? "/ops/dashboard"
-                    : (isRegionalDispatcher ? "/ops/hubs" : (isLocalDispatcher ? "/ops/fleet" : "/ops/403"));
+                    : (isAccountant
+                        ? (hasAssignedOpsScope ? "/ops/finance" : "/ops/403")
+                        : (isRegionalDispatcher ? "/ops/hubs" : (isLocalDispatcher ? "/ops/fleet" : "/ops/403")));
             ModelAndView mav = new ModelAndView("ops/403");
             mav.setStatus(HttpStatus.FORBIDDEN);
             mav.addObject("ops403Message", message);
@@ -191,6 +205,9 @@ public class GlobalExceptionHandler {
             mav.addObject("currentUsername", auth.getName());
             mav.addObject("currentRoles", roles);
             mav.addObject("isAdminRole", isAdmin);
+            mav.addObject("isAccountantRole", isAccountant);
+            mav.addObject("isHubAccountant", isHubAccountant);
+            mav.addObject("isCentralAccountant", isCentralAccountant);
             mav.addObject("isRegionalDispatcher", isRegionalDispatcher);
             mav.addObject("isLocalDispatcher", isLocalDispatcher);
             mav.addObject("opsLandingUrl", opsLandingUrl);

@@ -102,6 +102,7 @@ public class SettlementService {
 
     private SettlementBatchDetailResponse createDraftBatchInTx(UUID shopId, UUID actorUserId) {
         User actor = userService.getUserEntityById(actorUserId);
+        UserService.requireCentralFinanceAccess(actor);
         User shop = userService.getUserEntityById(shopId);
         if (!shop.hasRole(Role.ROLE_SHOP)) {
             throw new BadRequestException("INVALID_SHOP", "Target user does not have shop role");
@@ -191,6 +192,13 @@ public class SettlementService {
     }
 
     @Transactional
+    public void cancelDraftBatch(UUID batchId, UUID actorUserId) {
+        User actor = userService.getUserEntityById(actorUserId);
+        UserService.requireCentralFinanceAccess(actor);
+        cancelDraftBatch(batchId);
+    }
+
+    @Transactional
     public void cancelDraftBatch(UUID batchId) {
         SettlementBatch batch = getBatchWithDetailsOrThrow(batchId);
         if (batch.getStatus() != SettlementStatus.DRAFT) {
@@ -204,6 +212,12 @@ public class SettlementService {
         settlementBatchItemRepository.deleteAllBySettlementBatchId(batchId);
         settlementBatchRepository.delete(batch);
         settlementBatchRepository.flush();
+    }
+
+    public SettlementBatchDetailResponse confirmBatch(UUID batchId, UUID actorUserId) {
+        User actor = userService.getUserEntityById(actorUserId);
+        UserService.requireCentralFinanceAccess(actor);
+        return confirmBatch(batchId);
     }
 
     public SettlementBatchDetailResponse confirmBatch(UUID batchId) {
@@ -253,6 +267,9 @@ public class SettlementService {
     }
 
     private SettlementBatchDetailResponse payBatchInTx(UUID batchId, UUID actorUserId, String paymentReference) {
+        User actor = userService.getUserEntityById(actorUserId);
+        UserService.requireCentralFinanceAccess(actor);
+
         SettlementBatch batch = getBatchWithDetailsOrThrow(batchId);
         List<SettlementBatchItem> items = settlementBatchItemRepository.findBySettlementBatchIdOrderByCreatedAtAsc(batchId);
         if (batch.getStatus() == SettlementStatus.PAID) {
@@ -265,7 +282,6 @@ public class SettlementService {
             );
         }
 
-        User actor = userService.getUserEntityById(actorUserId);
         ShopProfile shopProfile = userService.getShopProfileForUpdateOrThrow(batch.getShop().getId());
 
         if (money(shopProfile.getDebtBalance()).compareTo(money(batch.getPreviousDebtDeducted())) != 0) {
@@ -337,12 +353,33 @@ public class SettlementService {
 
     @Transactional(readOnly = true)
     public SettlementBatchDetailResponse getBatchDetail(UUID batchId, UUID actorUserId, boolean isOps) {
+        if (isOps) {
+            assertCentralOrAdminRead(actorUserId);
+        }
         SettlementBatch batch = getBatchWithDetailsOrThrow(batchId);
         if (!isOps && !batch.getShop().getId().equals(actorUserId)) {
             throw new ForbiddenException("ACCESS_DENIED", "You do not have permission to view this settlement batch");
         }
         List<SettlementBatchItem> items = settlementBatchItemRepository.findBySettlementBatchIdOrderByCreatedAtAsc(batchId);
         return SettlementBatchDetailResponse.from(batch, items);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<SettlementBatchResponse> listBatchesForOps(
+            UUID shopId,
+            SettlementStatus status,
+            UUID actorUserId,
+            Pageable pageable
+    ) {
+        assertCentralOrAdminRead(actorUserId);
+        return listBatches(shopId, status, pageable);
+    }
+
+    private void assertCentralOrAdminRead(UUID actorUserId) {
+        User actor = userService.getUserEntityById(actorUserId);
+        if (!actor.hasRole(Role.ROLE_ADMIN)) {
+            UserService.requireCentralFinanceAccess(actor);
+        }
     }
 
     @Transactional(readOnly = true)

@@ -58,26 +58,27 @@
 
     function populateHubDropdowns() {
         const esc = global.opsCommon.escapeHtml;
-        const opts = state.hubs.map(function (h) {
+        const localHubs = state.hubs.filter(function (h) { return h.level === 'LOCAL_POST_OFFICE'; });
+        const opts = localHubs.map(function (h) {
             return '<option value="' + esc(h.id) + '">' + esc(h.name) + ' (' + esc(h.code) + ')</option>';
         }).join('');
 
         const filterSel = document.getElementById('ward-hub-filter');
         if (filterSel) {
             const prev = filterSel.value;
-            filterSel.innerHTML = '<option value="">Tất cả Hub phụ trách</option>' + opts;
+            filterSel.innerHTML = '<option value="">Tất cả Bưu cục phụ trách</option>' + opts;
             if (prev) filterSel.value = prev;
         }
 
         const modalSel = document.getElementById('awh-hub-id');
         if (modalSel) {
-            modalSel.innerHTML = '<option value="">-- Chọn Hub --</option>' + opts;
+            modalSel.innerHTML = '<option value="">-- Chọn Bưu cục địa phương --</option>' + opts;
         }
 
         const createWardHubSel = document.getElementById('cau-ward-hub');
         if (createWardHubSel) {
             const prevHub = createWardHubSel.value;
-            createWardHubSel.innerHTML = '<option value="">-- Chưa gán Hub --</option>' + opts;
+            createWardHubSel.innerHTML = '<option value="">-- Chưa gán Bưu cục --</option>' + opts;
             if (prevHub) createWardHubSel.value = prevHub;
         }
     }
@@ -105,14 +106,15 @@
             if (counts[p.region] !== undefined) counts[p.region]++;
         });
 
-        const totalAssignedWards = state.hubs.reduce(function (sum, h) {
+        const localHubs = state.hubs.filter(function (h) { return h.level === 'LOCAL_POST_OFFICE'; });
+        const totalAssignedWards = localHubs.reduce(function (sum, h) {
             return sum + (Array.isArray(h.assignedWardCodes) ? h.assignedWardCodes.length : 0);
         }, 0);
 
         document.getElementById('addr-kpi-provinces').textContent = c.formatNumber(state.provinces.length);
         document.getElementById('addr-kpi-regions-sub').textContent =
             'Bắc: ' + counts.NORTH + ' · Trung: ' + counts.CENTRAL + ' · Nam: ' + counts.SOUTH;
-        document.getElementById('addr-kpi-hub-count').textContent = state.hubs.length + ' Hub';
+        document.getElementById('addr-kpi-hub-count').textContent = localHubs.length + ' Bưu cục';
         document.getElementById('addr-kpi-global-wards').textContent = c.formatNumber(totalAssignedWards);
     }
 

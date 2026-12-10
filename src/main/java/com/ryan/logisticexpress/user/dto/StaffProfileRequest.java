@@ -1,14 +1,13 @@
 package com.ryan.logisticexpress.user.dto;
 
+import com.ryan.logisticexpress.user.enums.FinanceScope;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.util.UUID;
 
 public record StaffProfileRequest(
-        @NotNull(message = "Hub ID is required")
         UUID hubId,
 
         @NotBlank(message = "Employee code cannot be blank")
@@ -22,5 +21,17 @@ public record StaffProfileRequest(
         Integer maxCapacityGram,
 
         @Min(value = 1, message = "Max orders per shift must be positive")
-        Integer maxOrdersPerShift
-) {}
+        Integer maxOrdersPerShift,
+
+        FinanceScope financeScope
+) {
+    public StaffProfileRequest(
+            UUID hubId,
+            String employeeCode,
+            String vehiclePlate,
+            Integer maxCapacityGram,
+            Integer maxOrdersPerShift
+    ) {
+        this(hubId, employeeCode, vehiclePlate, maxCapacityGram, maxOrdersPerShift, null);
+    }
+}

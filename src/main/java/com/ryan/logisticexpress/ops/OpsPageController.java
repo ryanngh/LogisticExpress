@@ -188,13 +188,13 @@ public class OpsPageController {
     @GetMapping("/finance")
     @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
     public String finance(Authentication auth, Model model) {
-        return renderOpsPage("finance", "ops/finance", auth, model, false);
+        return renderOpsPage("finance", "ops/finance", auth, model, true);
     }
 
     @GetMapping("/reports")
     @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
     public String reports(Authentication auth, Model model) {
-        return renderOpsPage("reports", "ops/reports", auth, model, false);
+        return renderOpsPage("reports", "ops/reports", auth, model, true);
     }
 
     @GetMapping("/settings")
@@ -229,6 +229,30 @@ public class OpsPageController {
         boolean isDispatcher = roles.contains("DISPATCHER");
         boolean isAccountant = roles.contains("ACCOUNTANT");
 
+        String financeScope = "";
+        boolean isHubAccountant = false;
+        boolean isCentralAccountant = false;
+
+        if (!isAdmin && isAccountant && auth != null && auth.getPrincipal() instanceof CustomUserDetails accUser) {
+            if (enforceDispatcherHub) {
+                UserService.FinanceAccess fa = userService.resolveFinanceAccess(accUser.getId());
+                financeScope = fa.scope().name();
+                isHubAccountant = fa.isHub();
+                isCentralAccountant = fa.isCentral();
+                staffHubId = fa.hubId();
+            } else {
+                try {
+                    UserService.FinanceAccess fa = userService.resolveFinanceAccess(accUser.getId());
+                    financeScope = fa.scope().name();
+                    isHubAccountant = fa.isHub();
+                    isCentralAccountant = fa.isCentral();
+                    staffHubId = fa.hubId();
+                } catch (RuntimeException ignored) {
+                    // Fail-closed indicator only on /ops/403
+                }
+            }
+        }
+
         if (enforceDispatcherHub && isDispatcher && !isAdmin && staffHubId == null) {
             throw new ForbiddenException("HUB_NOT_ASSIGNED", "Tài khoản điều phối chưa được gán Hub.");
         }
@@ -247,7 +271,7 @@ public class OpsPageController {
                         ? staffHubName + " (" + staffHubCode + ")"
                         : (!staffHubName.isBlank() ? staffHubName : staffHubCode);
             } catch (RuntimeException ex) {
-                if (enforceDispatcherHub && isDispatcher && !isAdmin) {
+                if (enforceDispatcherHub && !isAdmin && (isDispatcher || isHubAccountant)) {
                     throw new ForbiddenException("HUB_NOT_FOUND", "Không tìm thấy Hub được gán cho tài khoản.");
                 }
             }
@@ -256,13 +280,15 @@ public class OpsPageController {
         boolean isHubScopedDispatcher = isDispatcher && !isAdmin && staffHubId != null;
         boolean isRegionalDispatcher = isHubScopedDispatcher && HubLevel.REGIONAL_HUB.name().equals(staffHubLevel);
         boolean isLocalDispatcher = isHubScopedDispatcher && HubLevel.LOCAL_POST_OFFICE.name().equals(staffHubLevel);
-        boolean hasAssignedOpsScope = !isDispatcher || isAdmin || staffHubId != null;
+        boolean hasAssignedOpsScope = isAdmin
+                || (isDispatcher && staffHubId != null)
+                || (isAccountant && (isCentralAccountant || (isHubAccountant && staffHubId != null)));
 
         String opsLandingUrl;
         if (isAdmin) {
             opsLandingUrl = "/ops/dashboard";
         } else if (isAccountant) {
-            opsLandingUrl = "/ops/finance";
+            opsLandingUrl = hasAssignedOpsScope ? "/ops/finance" : "/ops/403";
         } else if (isRegionalDispatcher) {
             opsLandingUrl = "/ops/hubs";
         } else if (isLocalDispatcher) {
@@ -276,9 +302,12 @@ public class OpsPageController {
         if (isAdmin) {
             dashboardHeading = "Trung tâm điều hành Quản trị";
             dashboardSubtitle = "Giám sát vận hành toàn trình, hiệu suất khu vực, dòng tiền COD và các vấn đề cần xử lý tức thời.";
+        } else if (isHubAccountant) {
+            dashboardHeading = "Trung tâm Thu ngân & COD tại Hub";
+            dashboardSubtitle = "Kiểm đếm tiền mặt, xác nhận phiếu bàn giao Shipper và đối chiếu sổ cái COD trong phạm vi Hub phụ trách.";
         } else if (isAccountant) {
-            dashboardHeading = "Trung tâm tổng quan Tài chính & COD";
-            dashboardSubtitle = "Theo dõi dòng tiền COD, doanh thu cước dịch vụ, hiệu quả giao hàng và trạng thái đối soát toàn trình.";
+            dashboardHeading = "Trung tâm Tài chính & Đối soát COD";
+            dashboardSubtitle = "Giám sát bàn giao tiền mặt toàn hệ thống, chênh lệch COD và quản lý đối soát thanh toán Shop.";
         } else if (isRegionalDispatcher) {
             dashboardHeading = "Trung tâm điều phối Hub vùng";
             dashboardSubtitle = "Giám sát luân chuyển liên vùng, nhận/đóng bao Linehaul và theo dõi bưu cục trực thuộc.";
@@ -294,6 +323,9 @@ public class OpsPageController {
         model.addAttribute("isAdminRole", isAdmin);
         model.addAttribute("isDispatcherRole", isDispatcher);
         model.addAttribute("isAccountantRole", isAccountant);
+        model.addAttribute("financeScope", financeScope);
+        model.addAttribute("isHubAccountant", isHubAccountant);
+        model.addAttribute("isCentralAccountant", isCentralAccountant);
         model.addAttribute("isHubScopedDispatcher", isHubScopedDispatcher);
         model.addAttribute("isRegionalDispatcher", isRegionalDispatcher);
         model.addAttribute("isLocalDispatcher", isLocalDispatcher);

@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -22,7 +23,11 @@ public interface WardRepository extends JpaRepository<Ward, String> {
 
     List<Ward> findByProvince_CodeOrderByCodeAsc(String provinceCode);
 
-    List<Ward> findByAssignedHubIdOrderByCodeAsc(UUID assignedHubId);
+    @Query("SELECT w FROM Ward w JOIN FETCH w.province WHERE w.assignedHubId = :assignedHubId ORDER BY w.code ASC")
+    List<Ward> findByAssignedHubIdOrderByCodeAsc(@Param("assignedHubId") UUID assignedHubId);
+
+    @Query("SELECT w FROM Ward w JOIN FETCH w.province WHERE w.assignedHubId IN :assignedHubIds ORDER BY w.code ASC")
+    List<Ward> findByAssignedHubIdInOrderByCodeAsc(@Param("assignedHubIds") Collection<UUID> assignedHubIds);
 
     @Query(value = """
             SELECT w.code AS code,

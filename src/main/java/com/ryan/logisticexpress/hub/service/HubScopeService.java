@@ -41,7 +41,13 @@ public class HubScopeService {
     }
 
     public boolean isGlobalReadRole(User actor) {
-        return actor != null && (actor.hasRole(Role.ROLE_ADMIN) || actor.hasRole(Role.ROLE_ACCOUNTANT));
+        if (isAdmin(actor)) {
+            return true;
+        }
+        if (actor != null && actor.hasRole(Role.ROLE_ACCOUNTANT) && !actor.hasRole(Role.ROLE_DISPATCHER)) {
+            return UserService.requireFinanceAccess(actor).isCentral();
+        }
+        return false;
     }
 
     @Transactional(readOnly = true)
@@ -88,8 +94,12 @@ public class HubScopeService {
      */
     @Transactional(readOnly = true)
     public Set<UUID> viewableHubIds(User actor) {
-        if (isGlobalReadRole(actor)) {
+        if (isAdmin(actor)) {
             return null;
+        }
+        if (actor != null && actor.hasRole(Role.ROLE_ACCOUNTANT) && !actor.hasRole(Role.ROLE_DISPATCHER)) {
+            UserService.FinanceAccess fa = UserService.requireFinanceAccess(actor);
+            return fa.isCentral() ? null : Set.of(fa.hubId());
         }
         Hub hub = requireAssignedHub(actor);
         Set<UUID> ids = new LinkedHashSet<>();
