@@ -4,6 +4,7 @@ import com.ryan.logisticexpress.analytics.service.OpsDashboardRealtimePublisher;
 import com.ryan.logisticexpress.cod.dto.CodDtos.*;
 import com.ryan.logisticexpress.cod.entity.CodTransaction;
 import com.ryan.logisticexpress.cod.entity.ShiftHandover;
+import com.ryan.logisticexpress.cod.enums.CodTxDirection;
 import com.ryan.logisticexpress.cod.enums.CodTxType;
 import com.ryan.logisticexpress.cod.enums.ShiftHandoverStatus;
 import com.ryan.logisticexpress.cod.repository.CodTransactionRepository;
@@ -21,13 +22,15 @@ import com.ryan.logisticexpress.user.entity.ShopProfile;
 import com.ryan.logisticexpress.user.entity.User;
 import com.ryan.logisticexpress.user.enums.Role;
 import com.ryan.logisticexpress.user.service.UserService;
+import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
-import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -53,6 +56,7 @@ public class CodLedgerService {
     private final HubOperationService hubOperationService;
     private final TransactionTemplate transactionTemplate;
     private final OpsDashboardRealtimePublisher realtimePublisher;
+    private final JdbcTemplate jdbcTemplate;
 
     public CodLedgerService(
             CodTransactionRepository codTransactionRepository,
@@ -61,7 +65,7 @@ public class CodLedgerService {
             HubOperationService hubOperationService,
             TransactionTemplate transactionTemplate
     ) {
-        this(codTransactionRepository, shiftHandoverRepository, userService, hubOperationService, transactionTemplate, null);
+        this(codTransactionRepository, shiftHandoverRepository, userService, hubOperationService, transactionTemplate, null, null);
     }
 
     @Autowired
@@ -71,7 +75,8 @@ public class CodLedgerService {
             UserService userService,
             HubOperationService hubOperationService,
             TransactionTemplate transactionTemplate,
-            @Autowired(required = false) OpsDashboardRealtimePublisher realtimePublisher
+            @Autowired(required = false) OpsDashboardRealtimePublisher realtimePublisher,
+            @Autowired(required = false) JdbcTemplate jdbcTemplate
     ) {
         this.codTransactionRepository = codTransactionRepository;
         this.shiftHandoverRepository = shiftHandoverRepository;
@@ -79,6 +84,7 @@ public class CodLedgerService {
         this.hubOperationService = hubOperationService;
         this.transactionTemplate = transactionTemplate;
         this.realtimePublisher = realtimePublisher;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @Transactional(readOnly = true)
@@ -136,7 +142,7 @@ public class CodLedgerService {
         } catch (DataIntegrityViolationException ex) {
             throw new ConflictException(
                     "SHIFT_HANDOVER_ALREADY_EXISTS",
-                    "An open shift handover or a handover for this shift date already exists"
+                    "Đang có phiếu bàn giao tiền mặt ở trạng thái chờ xác nhận"
             );
         }
     }
@@ -159,6 +165,12 @@ public class CodLedgerService {
                 ShipmentStatus.DELIVERED
         );
         BigDecimal totalExpected = sumAmounts(unremitted);
+        if (unremitted.isEmpty() || totalExpected.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BadRequestException(
+                    "NO_UNREMITTED_COD",
+                    "Không có đơn hàng COD nào chờ nộp tiền để tạo phiếu"
+            );
+        }
 
         ShiftHandover handover = ShiftHandover.builder()
                 .shipper(shipper)
@@ -169,6 +181,8 @@ public class CodLedgerService {
                 .totalCodRemitted(ZERO_MONEY)
                 .totalFailedParcelsReturned(0)
                 .status(ShiftHandoverStatus.OPEN)
+                .confirmedAt(null)
+                .discrepancyReason(null)
                 .build();
 
         ShiftHandover saved = shiftHandoverRepository.saveAndFlush(handover);
@@ -180,17 +194,17 @@ public class CodLedgerService {
             ConfirmShiftHandoverRequest request,
             UUID staffUserId
     ) {
+        if (request == null || request.totalCodRemitted() == null
+                || request.totalCodRemitted().compareTo(BigDecimal.ZERO) < 0) {
+            throw new BadRequestException("INVALID_REMITTED_AMOUNT", "Số tiền thực nhận phải >= 0");
+        }
         BigDecimal remitted = money(request.totalCodRemitted());
         try {
             return transactionTemplate.execute(status -> confirmShiftHandoverInTx(handoverId, request, remitted, staffUserId));
         } catch (DataIntegrityViolationException ex) {
-            ShiftHandoverResponse replayed = findConfirmedReplay(handoverId, remitted);
-            if (replayed != null) {
-                return replayed;
-            }
             throw new ConflictException(
                     "SHIFT_HANDOVER_CONFLICT",
-                    "Shift handover confirmation conflicted with a concurrent operation"
+                    "Xác nhận bàn giao tiền mặt bị xung đột đồng thời hoặc đã được xử lý"
             );
         }
     }
@@ -201,18 +215,27 @@ public class CodLedgerService {
             BigDecimal remitted,
             UUID staffUserId
     ) {
+        User staff = userService.getUserEntityById(staffUserId);
+        UserService.FinanceAccess access = UserService.requireHubFinanceAccess(staff);
+
         ShiftHandover handover = shiftHandoverRepository.findWithDetailsById(handoverId)
                 .orElseThrow(() -> new ResourceNotFoundException("SHIFT_HANDOVER_NOT_FOUND", "Shift handover not found: " + handoverId));
-        User staff = userService.getUserEntityById(staffUserId);
-        assertHandoverStaffAccess(staff, handover.getHub());
 
-        if (handover.getStatus() == ShiftHandoverStatus.CONFIRMED) {
-            if (money(handover.getTotalCodRemitted()).compareTo(remitted) == 0) {
-                return ShiftHandoverResponse.from(handover);
-            }
+        if (handover.getShipper().getId().equals(staffUserId)) {
+            throw new ForbiddenException("SELF_CONFIRMATION_FORBIDDEN", "Shipper không được tự xác nhận phiếu nộp tiền của mình");
+        }
+
+        if (!access.hubId().equals(handover.getHub().getId())) {
+            throw new ForbiddenException(
+                    "HUB_ACCESS_DENIED",
+                    "Thu ngân Hub không được xác nhận phiếu nộp tiền của Hub khác"
+            );
+        }
+
+        if (handover.getStatus() != ShiftHandoverStatus.OPEN) {
             throw new ConflictException(
                     "SHIFT_HANDOVER_ALREADY_CONFIRMED",
-                    "Shift handover was already confirmed with a different remitted amount"
+                    "Phiếu bàn giao tiền mặt này đã được xác nhận trước đó"
             );
         }
 
@@ -226,40 +249,49 @@ public class CodLedgerService {
         if (recalculatedExpected.compareTo(money(handover.getTotalCodExpected())) != 0) {
             throw new ConflictException(
                     "EXPECTED_COD_CHANGED",
-                    "Expected COD total changed since shift handover was opened"
+                    "Số tiền COD dự kiến đã thay đổi từ lúc mở phiếu"
             );
         }
-        if (remitted.compareTo(recalculatedExpected) != 0) {
-            throw new BadRequestException(
-                    "COD_REMITTED_MISMATCH",
-                    "Remitted COD amount (" + remitted + ") must equal expected COD amount (" + recalculatedExpected + ")"
-            );
+
+        BigDecimal diff = money(remitted.subtract(recalculatedExpected));
+        ShiftHandoverStatus targetStatus;
+        String cleanReason;
+        if (diff.compareTo(BigDecimal.ZERO) == 0) {
+            targetStatus = ShiftHandoverStatus.CONFIRMED;
+            cleanReason = null;
+        } else {
+            String rawReason = request.discrepancyReason();
+            if (rawReason == null || rawReason.trim().length() < 3) {
+                throw new BadRequestException(
+                        "DISCREPANCY_REASON_REQUIRED",
+                        "Bắt buộc nhập lý do chênh lệch (tối thiểu 3 ký tự) khi tiền thực nhận khác tiền dự kiến"
+                );
+            }
+            targetStatus = ShiftHandoverStatus.DISCREPANCY;
+            cleanReason = rawReason.trim();
         }
 
         int failedReturned = request.totalFailedParcelsReturned() != null
                 ? request.totalFailedParcelsReturned()
                 : 0;
+        Instant confirmedAt = Instant.now();
 
         int affected = shiftHandoverRepository.confirmOpenHandover(
                 handover.getId(),
                 ShiftHandoverStatus.OPEN,
-                ShiftHandoverStatus.CONFIRMED,
+                targetStatus,
                 request.version(),
                 remitted,
                 failedReturned,
-                staff
+                staff,
+                confirmedAt,
+                cleanReason
         );
 
         if (affected != 1) {
-            ShiftHandover latest = shiftHandoverRepository.findWithDetailsById(handoverId)
-                    .orElseThrow(() -> new ResourceNotFoundException("SHIFT_HANDOVER_NOT_FOUND", "Shift handover not found: " + handoverId));
-            if (latest.getStatus() == ShiftHandoverStatus.CONFIRMED
-                    && money(latest.getTotalCodRemitted()).compareTo(remitted) == 0) {
-                return ShiftHandoverResponse.from(latest);
-            }
             throw new ConflictException(
-                    "SHIFT_HANDOVER_CONFLICT",
-                    "Shift handover was modified concurrently or version does not match"
+                    "SHIFT_HANDOVER_ALREADY_CONFIRMED",
+                    "Phiếu bàn giao tiền mặt đã được xác nhận hoặc thay đổi đồng thời"
             );
         }
 
@@ -281,44 +313,77 @@ public class CodLedgerService {
                             .actor(confirmed.getReceivedByStaff())
                             .build())
                     .toList();
-            codTransactionRepository.saveAllAndFlush(remittedTxs);
+            List<CodTransaction> savedRemitted = codTransactionRepository.saveAllAndFlush(remittedTxs);
+
+            if (targetStatus == ShiftHandoverStatus.DISCREPANCY && !savedRemitted.isEmpty()) {
+                CodTransaction anchorTx = savedRemitted.get(0);
+                CodTransaction adjustmentTx = CodTransaction.builder()
+                        .shipment(anchorTx.getShipment())
+                        .shop(anchorTx.getShop())
+                        .shipper(confirmed.getShipper())
+                        .txType(CodTxType.ADJUSTMENT)
+                        .amount(diff.abs().setScale(2, RoundingMode.HALF_UP))
+                        .shippingFeeCollected(ZERO_MONEY)
+                        .direction(diff.compareTo(BigDecimal.ZERO) < 0 ? CodTxDirection.DECREASE : CodTxDirection.INCREASE)
+                        .shiftHandover(confirmed)
+                        .settlementBatch(null)
+                        .actor(confirmed.getReceivedByStaff())
+                        .reason(cleanReason)
+                        .relatedTx(anchorTx)
+                        .build();
+                codTransactionRepository.saveAndFlush(adjustmentTx);
+            }
         }
 
         if (realtimePublisher != null) {
+            String note = targetStatus == ShiftHandoverStatus.DISCREPANCY
+                    ? "Xác nhận nộp quỹ COD có chênh lệch (" + remitted + " đ / dự kiến " + recalculatedExpected + " đ)"
+                    : "Xác nhận nộp quỹ COD cuối ca (" + remitted + " đ)";
             realtimePublisher.publishCodUpdated(
-                    "COD_REMITTED",
+                    targetStatus == ShiftHandoverStatus.DISCREPANCY ? "COD_DISCREPANCY" : "COD_REMITTED",
                     null,
                     confirmed.getHub() != null ? confirmed.getHub().getId() : null,
                     remitted,
                     "ROLE_ACCOUNTANT",
-                    "Xác nhận nộp quỹ COD cuối ca (" + remitted + " đ)"
+                    note
             );
         }
 
         return ShiftHandoverResponse.from(confirmed);
     }
 
-    private ShiftHandoverResponse findConfirmedReplay(UUID handoverId, BigDecimal remitted) {
-        return transactionTemplate.execute(status -> shiftHandoverRepository.findWithDetailsById(handoverId)
-                .filter(h -> h.getStatus() == ShiftHandoverStatus.CONFIRMED
-                        && money(h.getTotalCodRemitted()).compareTo(remitted) == 0)
-                .map(ShiftHandoverResponse::from)
-                .orElse(null));
-    }
-
     @Transactional(readOnly = true)
-    public ShiftHandoverResponse getHandoverById(UUID handoverId, UUID actorUserId, boolean isOps) {
+    public ShiftHandoverDetailResponse getHandoverDetailById(UUID handoverId, UUID actorUserId, boolean isOps) {
+        OpsFinanceScope opsScope = null;
+        if (isOps) {
+            User actor = userService.getUserEntityById(actorUserId);
+            opsScope = resolveOpsHubFilter(actor, null);
+        }
         ShiftHandover handover = shiftHandoverRepository.findWithDetailsById(handoverId)
                 .orElseThrow(() -> new ResourceNotFoundException("SHIFT_HANDOVER_NOT_FOUND", "Shift handover not found: " + handoverId));
         if (!isOps) {
             if (!handover.getShipper().getId().equals(actorUserId)) {
                 throw new ForbiddenException("ACCESS_DENIED", "You do not have permission to view this shift handover");
             }
-        } else {
-            User actor = userService.getUserEntityById(actorUserId);
-            assertHandoverViewAccess(actor, handover.getHub());
+        } else if (opsScope.effectiveHubId() != null
+                && (handover.getHub() == null || !opsScope.effectiveHubId().equals(handover.getHub().getId()))) {
+            String code = handover.getHub() != null ? handover.getHub().getCode() : "UNKNOWN";
+            throw new ForbiddenException("HUB_ACCESS_DENIED", "Thu ngân Hub không được xem dữ liệu của Hub " + code);
         }
-        return ShiftHandoverResponse.from(handover);
+
+        List<CodTransaction> items;
+        if (handover.getStatus() == ShiftHandoverStatus.OPEN) {
+            items = codTransactionRepository.findUnremittedCollectedByShipperId(
+                    handover.getShipper().getId(),
+                    CodTxType.COLLECTED_FROM_RECEIVER,
+                    CodTxType.REMITTED_TO_HUB,
+                    ShipmentStatus.DELIVERED
+            );
+        } else {
+            items = codTransactionRepository.findByShiftHandoverIdOrderByCreatedAtAsc(handoverId);
+        }
+
+        return ShiftHandoverDetailResponse.from(handover, items);
     }
 
     @Transactional(readOnly = true)
@@ -337,7 +402,11 @@ public class CodLedgerService {
             Pageable pageable
     ) {
         User actor = userService.getUserEntityById(actorUserId);
-        UUID effectiveHubId = resolveReadableHubFilter(actor, hubId);
+        OpsFinanceScope resolved = resolveOpsHubFilter(actor, hubId);
+        if (resolved.isHubAccountant() && shipperId != null) {
+            assertShipperInHub(shipperId, resolved.effectiveHubId());
+        }
+        UUID effectiveHubId = resolved.effectiveHubId();
 
         Specification<ShiftHandover> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
@@ -364,14 +433,20 @@ public class CodLedgerService {
         if (!isOps && !shipperId.equals(actorUserId)) {
             throw new ForbiddenException("ACCESS_DENIED", "Shippers can only view their own COD balance");
         }
+        OpsFinanceScope opsScope = null;
+        if (isOps) {
+            User actor = userService.getUserEntityById(actorUserId);
+            opsScope = resolveOpsHubFilter(actor, null);
+        }
         User shipper = userService.getUserEntityById(shipperId);
         if (!shipper.hasRole(Role.ROLE_SHIPPER)) {
             throw new BadRequestException("INVALID_SHIPPER", "Target user is not a shipper");
         }
-        if (isOps && shipper.getStaffProfile() != null && shipper.getStaffProfile().getHubId() != null) {
-            User actor = userService.getUserEntityById(actorUserId);
-            Hub shipperHub = hubOperationService.getHubOrThrow(shipper.getStaffProfile().getHubId());
-            assertHandoverViewAccess(actor, shipperHub);
+        if (isOps && opsScope.effectiveHubId() != null) {
+            UUID shipperHubId = shipper.getStaffProfile() != null ? shipper.getStaffProfile().getHubId() : null;
+            if (!opsScope.effectiveHubId().equals(shipperHubId)) {
+                throw new ForbiddenException("HUB_ACCESS_DENIED", "Thu ngân Hub không được xem công nợ shipper của Hub khác");
+            }
         }
 
         BigDecimal totalCollected = money(codTransactionRepository.sumAmountByShipperIdAndTxType(
@@ -416,7 +491,51 @@ public class CodLedgerService {
     }
 
     @Transactional(readOnly = true)
+    public Page<CodTransactionResponse> searchLedgerForOps(
+            UUID hubId,
+            UUID shopId,
+            UUID shipperId,
+            UUID shipmentId,
+            CodTxType txType,
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID actorUserId,
+            Pageable pageable
+    ) {
+        User actor = userService.getUserEntityById(actorUserId);
+        OpsFinanceScope resolved = resolveOpsHubFilter(actor, hubId);
+        if (resolved.isHubAccountant() && shipperId != null) {
+            assertShipperInHub(shipperId, resolved.effectiveHubId());
+        }
+        return searchLedgerInternal(
+                resolved.effectiveHubId(),
+                resolved.isHubAccountant(),
+                shopId,
+                shipperId,
+                shipmentId,
+                txType,
+                fromDate,
+                toDate,
+                pageable
+        );
+    }
+
+    @Transactional(readOnly = true)
     public Page<CodTransactionResponse> searchLedger(
+            UUID shopId,
+            UUID shipperId,
+            UUID shipmentId,
+            CodTxType txType,
+            LocalDate fromDate,
+            LocalDate toDate,
+            Pageable pageable
+    ) {
+        return searchLedgerInternal(null, false, shopId, shipperId, shipmentId, txType, fromDate, toDate, pageable);
+    }
+
+    private Page<CodTransactionResponse> searchLedgerInternal(
+            UUID hubId,
+            boolean excludeShopSettlement,
             UUID shopId,
             UUID shipperId,
             UUID shipmentId,
@@ -427,6 +546,17 @@ public class CodLedgerService {
     ) {
         Specification<CodTransaction> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
+            if (excludeShopSettlement) {
+                predicates.add(cb.notEqual(root.get("txType"), CodTxType.SETTLED_TO_SHOP));
+            }
+            if (hubId != null) {
+                Join<CodTransaction, ShiftHandover> hoJoin = root.join("shiftHandover", JoinType.LEFT);
+                Join<CodTransaction, Shipment> shipJoin = root.join("shipment", JoinType.INNER);
+                predicates.add(cb.or(
+                        cb.equal(hoJoin.get("hub").get("id"), hubId),
+                        cb.and(cb.isNull(hoJoin.get("id")), cb.equal(shipJoin.get("destHub").get("id"), hubId))
+                ));
+            }
             if (shopId != null) {
                 predicates.add(cb.equal(root.get("shop").get("id"), shopId));
             }
@@ -453,47 +583,288 @@ public class CodLedgerService {
         return codTransactionRepository.findAll(spec, pageable).map(CodTransactionResponse::from);
     }
 
+    @Transactional(readOnly = true)
+    public CodFinanceSummaryResponse getFinanceSummary(UUID requestedHubId, UUID actorUserId) {
+        User actor = userService.getUserEntityById(actorUserId);
+        OpsFinanceScope resolved = resolveOpsHubFilter(actor, requestedHubId);
+        UUID effectiveHubId = resolved.effectiveHubId();
+
+        if (jdbcTemplate == null) {
+            return new CodFinanceSummaryResponse(
+                    resolved.scopeLabel(),
+                    effectiveHubId,
+                    ZERO_MONEY, ZERO_MONEY, ZERO_MONEY, ZERO_MONEY,
+                    0L, ZERO_MONEY, 0L, 0L, ZERO_MONEY, ZERO_MONEY,
+                    ZERO_MONEY, 0L, ZERO_MONEY,
+                    List.of(), List.of()
+            );
+        }
+
+        List<Object> txArgs = new ArrayList<>();
+        String txHubWhere = "";
+        if (effectiveHubId != null) {
+            txHubWhere = " AND COALESCE(sh.hub_id, sp.hub_id, s.dest_hub_id) = ? ";
+            txArgs.add(effectiveHubId);
+        }
+
+        BigDecimal[] txTotals = jdbcTemplate.queryForObject("""
+                SELECT COALESCE(SUM(CASE WHEN t.tx_type = 'COLLECTED_FROM_RECEIVER' THEN t.amount ELSE 0 END), 0) AS collected,
+                       COALESCE(SUM(CASE WHEN t.tx_type = 'REMITTED_TO_HUB' THEN t.amount ELSE 0 END), 0) AS remitted_expected
+                FROM cod_transactions t
+                JOIN shipments s ON s.id = t.shipment_id
+                LEFT JOIN shift_handovers sh ON sh.id = t.shift_handover_id
+                LEFT JOIN staff_profiles sp ON sp.user_id = t.shipper_id
+                WHERE t.tx_type IN ('COLLECTED_FROM_RECEIVER', 'REMITTED_TO_HUB')
+                """ + txHubWhere,
+                (rs, rowNum) -> new BigDecimal[]{
+                        money(rs.getBigDecimal("collected")),
+                        money(rs.getBigDecimal("remitted_expected"))
+                },
+                txArgs.toArray()
+        );
+        BigDecimal totalCollected = txTotals != null ? txTotals[0] : ZERO_MONEY;
+        BigDecimal totalRemittedExpected = txTotals != null ? txTotals[1] : ZERO_MONEY;
+        BigDecimal totalPendingHandover = money(totalCollected.subtract(totalRemittedExpected));
+
+        List<Object> hoArgs = new ArrayList<>();
+        String hoHubWhere = "";
+        if (effectiveHubId != null) {
+            hoHubWhere = " WHERE sh.hub_id = ? ";
+            hoArgs.add(effectiveHubId);
+        }
+
+        HandoverAggregate hoAgg = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FILTER (WHERE sh.status = 'OPEN') AS open_cnt,
+                       COALESCE(SUM(sh.total_cod_expected) FILTER (WHERE sh.status = 'OPEN'), 0) AS open_amt,
+                       COUNT(*) FILTER (WHERE sh.status = 'CONFIRMED') AS conf_cnt,
+                       COUNT(*) FILTER (WHERE sh.status = 'DISCREPANCY') AS disc_cnt,
+                       COALESCE(SUM(sh.total_cod_remitted) FILTER (WHERE sh.status IN ('CONFIRMED', 'DISCREPANCY')), 0) AS cash_received,
+                       COALESCE(SUM(sh.total_cod_expected - sh.total_cod_remitted) FILTER (WHERE sh.status = 'DISCREPANCY' AND sh.total_cod_remitted < sh.total_cod_expected), 0) AS shortage_amt,
+                       COALESCE(SUM(sh.total_cod_remitted - sh.total_cod_expected) FILTER (WHERE sh.status = 'DISCREPANCY' AND sh.total_cod_remitted > sh.total_cod_expected), 0) AS overage_amt
+                FROM shift_handovers sh
+                """ + hoHubWhere,
+                (rs, rowNum) -> new HandoverAggregate(
+                        rs.getLong("open_cnt"),
+                        money(rs.getBigDecimal("open_amt")),
+                        rs.getLong("conf_cnt"),
+                        rs.getLong("disc_cnt"),
+                        money(rs.getBigDecimal("cash_received")),
+                        money(rs.getBigDecimal("shortage_amt")),
+                        money(rs.getBigDecimal("overage_amt"))
+                ),
+                hoArgs.toArray()
+        );
+
+        BigDecimal totalSettledToShop = ZERO_MONEY;
+        long pendingSettlementBatchCount = 0L;
+        BigDecimal totalShopDebtBalance = ZERO_MONEY;
+        if (!resolved.isHubAccountant()) {
+            totalSettledToShop = money(jdbcTemplate.queryForObject(
+                    "SELECT COALESCE(SUM(amount), 0) FROM cod_transactions WHERE tx_type = 'SETTLED_TO_SHOP'",
+                    BigDecimal.class
+            ));
+            Long pendingStl = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM settlement_batches WHERE status IN ('DRAFT', 'CONFIRMED')",
+                    Long.class
+            );
+            pendingSettlementBatchCount = pendingStl != null ? pendingStl : 0L;
+            totalShopDebtBalance = money(jdbcTemplate.queryForObject(
+                    "SELECT COALESCE(SUM(debt_balance), 0) FROM shop_profiles",
+                    BigDecimal.class
+            ));
+        }
+
+        List<ShipperCodSummaryRow> shipperSummaries = queryShipperSummaries(effectiveHubId);
+        List<HubCodSummaryRow> hubSummaries = resolved.isHubAccountant()
+                ? queryHubSummaries(effectiveHubId)
+                : queryHubSummaries(effectiveHubId);
+
+        return new CodFinanceSummaryResponse(
+                resolved.scopeLabel(),
+                effectiveHubId,
+                totalCollected,
+                totalRemittedExpected,
+                hoAgg != null ? hoAgg.cashReceived() : ZERO_MONEY,
+                totalPendingHandover,
+                hoAgg != null ? hoAgg.openCount() : 0L,
+                hoAgg != null ? hoAgg.openAmount() : ZERO_MONEY,
+                hoAgg != null ? hoAgg.confirmedCount() : 0L,
+                hoAgg != null ? hoAgg.discrepancyCount() : 0L,
+                hoAgg != null ? hoAgg.shortageAmount() : ZERO_MONEY,
+                hoAgg != null ? hoAgg.overageAmount() : ZERO_MONEY,
+                totalSettledToShop,
+                pendingSettlementBatchCount,
+                totalShopDebtBalance,
+                hubSummaries,
+                shipperSummaries
+        );
+    }
+
+    private List<ShipperCodSummaryRow> queryShipperSummaries(UUID hubIdFilter) {
+        List<Object> args = new ArrayList<>();
+        String where = "";
+        if (hubIdFilter != null) {
+            where = " AND sp.hub_id = ? ";
+            args.add(hubIdFilter);
+        }
+        return jdbcTemplate.query("""
+                SELECT u.id AS shipper_id,
+                       u.username AS shipper_username,
+                       COALESCE(up.full_name, u.username) AS shipper_full_name,
+                       h.id AS hub_id,
+                       h.code AS hub_code,
+                       COALESCE(tx.collected, 0) AS total_collected,
+                       COALESCE(tx.remitted, 0) AS total_remitted,
+                       oh.id AS open_handover_id,
+                       oh.total_cod_expected AS open_handover_expected
+                FROM users u
+                JOIN user_app_roles r ON r.user_id = u.id AND r.role = 'ROLE_SHIPPER'
+                JOIN staff_profiles sp ON sp.user_id = u.id
+                JOIN hubs h ON h.id = sp.hub_id
+                LEFT JOIN user_profile up ON up.user_id = u.id
+                LEFT JOIN (
+                    SELECT t.shipper_id,
+                           SUM(CASE WHEN t.tx_type = 'COLLECTED_FROM_RECEIVER' THEN t.amount ELSE 0 END) AS collected,
+                           SUM(CASE WHEN t.tx_type = 'REMITTED_TO_HUB' THEN t.amount ELSE 0 END) AS remitted
+                    FROM cod_transactions t
+                    WHERE t.tx_type IN ('COLLECTED_FROM_RECEIVER', 'REMITTED_TO_HUB')
+                    GROUP BY t.shipper_id
+                ) tx ON tx.shipper_id = u.id
+                LEFT JOIN shift_handovers oh ON oh.shipper_id = u.id AND oh.status = 'OPEN'
+                WHERE u.status = 'ACTIVE'
+                """ + where + " ORDER BY (COALESCE(tx.collected, 0) - COALESCE(tx.remitted, 0)) DESC, u.username ASC",
+                (rs, rowNum) -> {
+                    BigDecimal col = money(rs.getBigDecimal("total_collected"));
+                    BigDecimal rem = money(rs.getBigDecimal("total_remitted"));
+                    BigDecimal holding = money(col.subtract(rem));
+                    String openIdStr = rs.getString("open_handover_id");
+                    UUID openId = openIdStr != null ? UUID.fromString(openIdStr) : null;
+                    BigDecimal openExp = rs.getBigDecimal("open_handover_expected") != null
+                            ? money(rs.getBigDecimal("open_handover_expected"))
+                            : null;
+                    return new ShipperCodSummaryRow(
+                            UUID.fromString(rs.getString("shipper_id")),
+                            rs.getString("shipper_username"),
+                            rs.getString("shipper_full_name"),
+                            UUID.fromString(rs.getString("hub_id")),
+                            rs.getString("hub_code"),
+                            col,
+                            rem,
+                            holding,
+                            openId != null,
+                            openId,
+                            openExp
+                    );
+                },
+                args.toArray()
+        );
+    }
+
+    private List<HubCodSummaryRow> queryHubSummaries(UUID hubIdFilter) {
+        List<Object> args = new ArrayList<>();
+        String where = " WHERE h.level = 'LOCAL_POST_OFFICE' ";
+        if (hubIdFilter != null) {
+            where += " AND h.id = ? ";
+            args.add(hubIdFilter);
+        }
+        return jdbcTemplate.query("""
+                SELECT h.id AS hub_id,
+                       h.code AS hub_code,
+                       h.name AS hub_name,
+                       COALESCE(sc.shipper_cnt, 0) AS shipper_cnt,
+                       COALESCE(tx.collected, 0) AS collected,
+                       COALESCE(tx.remitted_expected, 0) AS remitted_expected,
+                       COALESCE(ho.cash_received, 0) AS cash_received,
+                       COALESCE(ho.open_cnt, 0) AS open_cnt,
+                       COALESCE(ho.disc_cnt, 0) AS disc_cnt,
+                       COALESCE(ho.net_disc, 0) AS net_disc
+                FROM hubs h
+                LEFT JOIN (
+                    SELECT sp.hub_id, COUNT(DISTINCT u.id) AS shipper_cnt
+                    FROM staff_profiles sp
+                    JOIN users u ON u.id = sp.user_id AND u.status = 'ACTIVE'
+                    JOIN user_app_roles r ON r.user_id = u.id AND r.role = 'ROLE_SHIPPER'
+                    GROUP BY sp.hub_id
+                ) sc ON sc.hub_id = h.id
+                LEFT JOIN (
+                    SELECT COALESCE(sh.hub_id, sp.hub_id, s.dest_hub_id) AS hub_id,
+                           SUM(CASE WHEN t.tx_type = 'COLLECTED_FROM_RECEIVER' THEN t.amount ELSE 0 END) AS collected,
+                           SUM(CASE WHEN t.tx_type = 'REMITTED_TO_HUB' THEN t.amount ELSE 0 END) AS remitted_expected
+                    FROM cod_transactions t
+                    JOIN shipments s ON s.id = t.shipment_id
+                    LEFT JOIN shift_handovers sh ON sh.id = t.shift_handover_id
+                    LEFT JOIN staff_profiles sp ON sp.user_id = t.shipper_id
+                    WHERE t.tx_type IN ('COLLECTED_FROM_RECEIVER', 'REMITTED_TO_HUB')
+                    GROUP BY COALESCE(sh.hub_id, sp.hub_id, s.dest_hub_id)
+                ) tx ON tx.hub_id = h.id
+                LEFT JOIN (
+                    SELECT sh.hub_id,
+                           SUM(CASE WHEN sh.status IN ('CONFIRMED', 'DISCREPANCY') THEN sh.total_cod_remitted ELSE 0 END) AS cash_received,
+                           COUNT(*) FILTER (WHERE sh.status = 'OPEN') AS open_cnt,
+                           COUNT(*) FILTER (WHERE sh.status = 'DISCREPANCY') AS disc_cnt,
+                           SUM(CASE WHEN sh.status = 'DISCREPANCY' THEN (sh.total_cod_remitted - sh.total_cod_expected) ELSE 0 END) AS net_disc
+                    FROM shift_handovers sh
+                    GROUP BY sh.hub_id
+                ) ho ON ho.hub_id = h.id
+                """ + where + """
+                AND (COALESCE(sc.shipper_cnt, 0) > 0 OR COALESCE(tx.collected, 0) > 0 OR COALESCE(ho.open_cnt, 0) > 0 OR COALESCE(ho.cash_received, 0) > 0)
+                ORDER BY h.code ASC
+                """,
+                (rs, rowNum) -> {
+                    BigDecimal col = money(rs.getBigDecimal("collected"));
+                    BigDecimal remExp = money(rs.getBigDecimal("remitted_expected"));
+                    return new HubCodSummaryRow(
+                            UUID.fromString(rs.getString("hub_id")),
+                            rs.getString("hub_code"),
+                            rs.getString("hub_name"),
+                            rs.getLong("shipper_cnt"),
+                            col,
+                            remExp,
+                            money(rs.getBigDecimal("cash_received")),
+                            money(col.subtract(remExp)),
+                            rs.getLong("open_cnt"),
+                            rs.getLong("disc_cnt"),
+                            money(rs.getBigDecimal("net_disc"))
+                    );
+                },
+                args.toArray()
+        );
+    }
+
     private Hub resolveShipperHub(User shipper, UUID requestedHubId) {
         UUID assignedHubId = shipper.getStaffProfile() != null ? shipper.getStaffProfile().getHubId() : null;
-        if (assignedHubId != null) {
-            if (requestedHubId != null && !assignedHubId.equals(requestedHubId)) {
-                throw new ForbiddenException("HUB_ACCESS_DENIED", "Shipper can only open handover at their assigned hub");
-            }
-            return hubOperationService.getHubOrThrow(assignedHubId);
+        if (assignedHubId == null) {
+            throw new ForbiddenException("HUB_NOT_ASSIGNED", "Shipper chưa được gán Bưu cục phụ trách");
         }
-        if (requestedHubId == null) {
-            throw new BadRequestException("MISSING_HUB", "Hub ID is required to open shift handover");
+        if (requestedHubId != null && !assignedHubId.equals(requestedHubId)) {
+            throw new ForbiddenException("HUB_ACCESS_DENIED", "Shipper chỉ được tạo phiếu nộp tiền tại Bưu cục được phân công");
         }
-        return hubOperationService.getHubOrThrow(requestedHubId);
+        return hubOperationService.getHubOrThrow(assignedHubId);
     }
 
-    private void assertHandoverStaffAccess(User staff, Hub handoverHub) {
-        if (!staff.hasRole(Role.ROLE_ACCOUNTANT)) {
-            throw new ForbiddenException("SOD_ACCOUNTANT_REQUIRED", "Only ACCOUNTANT can confirm COD shift handovers");
-        }
-    }
-
-    private void assertHandoverViewAccess(User actor, Hub targetHub) {
-        if (actor.hasRole(Role.ROLE_ADMIN) || actor.hasRole(Role.ROLE_ACCOUNTANT)) {
-            return;
-        }
-        if (actor.getStaffProfile() == null || !targetHub.getId().equals(actor.getStaffProfile().getHubId())) {
-            throw new ForbiddenException("HUB_ACCESS_DENIED", "You do not have access to hub " + targetHub.getCode());
+    private void assertShipperInHub(UUID shipperId, UUID hubId) {
+        User shipper = userService.getUserEntityById(shipperId);
+        UUID shipperHubId = shipper.getStaffProfile() != null ? shipper.getStaffProfile().getHubId() : null;
+        if (shipperHubId == null || !hubId.equals(shipperHubId)) {
+            throw new ForbiddenException("HUB_ACCESS_DENIED", "Thu ngân Hub không được truy vấn dữ liệu shipper của Hub khác");
         }
     }
 
-    private UUID resolveReadableHubFilter(User actor, UUID requestedHubId) {
-        if (actor.hasRole(Role.ROLE_ADMIN) || actor.hasRole(Role.ROLE_ACCOUNTANT)) {
-            return requestedHubId;
+    private OpsFinanceScope resolveOpsHubFilter(User actor, UUID requestedHubId) {
+        if (actor == null) {
+            throw new ForbiddenException("UNAUTHORIZED", "User is unauthenticated");
         }
-        UUID staffHubId = actor.getStaffProfile() != null ? actor.getStaffProfile().getHubId() : null;
-        if (staffHubId == null) {
-            throw new ForbiddenException("HUB_ACCESS_DENIED", "Staff is not assigned to any hub");
+        if (actor.hasRole(Role.ROLE_ADMIN)) {
+            return new OpsFinanceScope("ADMIN", requestedHubId, false);
         }
-        if (requestedHubId != null && !requestedHubId.equals(staffHubId)) {
-            throw new ForbiddenException("HUB_ACCESS_DENIED", "Staff can only query handovers at their assigned hub");
+        UserService.FinanceAccess access = UserService.requireFinanceAccess(actor);
+        if (access.isCentral()) {
+            return new OpsFinanceScope("CENTRAL", requestedHubId, false);
         }
-        return staffHubId;
+        if (requestedHubId != null && !requestedHubId.equals(access.hubId())) {
+            throw new ForbiddenException("HUB_ACCESS_DENIED", "Thu ngân Hub chỉ được truy vấn dữ liệu tại Hub được phân công");
+        }
+        return new OpsFinanceScope("HUB", access.hubId(), true);
     }
 
     private BigDecimal sumAmounts(List<CodTransaction> transactions) {
@@ -506,5 +877,19 @@ public class CodLedgerService {
 
     private BigDecimal money(BigDecimal value) {
         return (value != null ? value : BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private record OpsFinanceScope(String scopeLabel, UUID effectiveHubId, boolean isHubAccountant) {
+    }
+
+    private record HandoverAggregate(
+            long openCount,
+            BigDecimal openAmount,
+            long confirmedCount,
+            long discrepancyCount,
+            BigDecimal cashReceived,
+            BigDecimal shortageAmount,
+            BigDecimal overageAmount
+    ) {
     }
 }

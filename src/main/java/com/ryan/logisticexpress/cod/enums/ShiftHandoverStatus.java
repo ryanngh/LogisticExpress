@@ -2,5 +2,6 @@ package com.ryan.logisticexpress.cod.enums;
 
 public enum ShiftHandoverStatus {
     OPEN,
-    CONFIRMED
+    CONFIRMED,
+    DISCREPANCY
 }

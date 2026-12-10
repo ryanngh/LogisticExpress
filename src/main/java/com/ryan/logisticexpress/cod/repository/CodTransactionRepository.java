@@ -69,5 +69,8 @@ public interface CodTransactionRepository
             @Param("txType") CodTxType txType
     );
 
+    @EntityGraph(attributePaths = {"shipment", "shop", "shipper", "shiftHandover", "settlementBatch", "actor"})
+    List<CodTransaction> findByShiftHandoverIdOrderByCreatedAtAsc(UUID shiftHandoverId);
+
     List<CodTransaction> findByShipmentIdOrderByCreatedAtAsc(UUID shipmentId);
 }

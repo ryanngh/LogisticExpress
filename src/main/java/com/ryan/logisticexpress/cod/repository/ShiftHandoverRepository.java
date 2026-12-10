@@ -15,6 +15,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -26,20 +27,22 @@ public interface ShiftHandoverRepository
 
     Optional<ShiftHandover> findByShipperIdAndStatus(UUID shipperId, ShiftHandoverStatus status);
 
-    @EntityGraph(attributePaths = {"shipper", "hub", "receivedByStaff"})
+    @EntityGraph(attributePaths = {"shipper", "shipper.profile", "hub", "receivedByStaff", "receivedByStaff.profile"})
     Optional<ShiftHandover> findWithDetailsById(UUID id);
 
     @Override
-    @EntityGraph(attributePaths = {"shipper", "hub", "receivedByStaff"})
+    @EntityGraph(attributePaths = {"shipper", "shipper.profile", "hub", "receivedByStaff", "receivedByStaff.profile"})
     Page<ShiftHandover> findAll(Specification<ShiftHandover> spec, Pageable pageable);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             UPDATE ShiftHandover sh
-            SET sh.status = :confirmedStatus,
+            SET sh.status = :targetStatus,
                 sh.totalCodRemitted = :totalCodRemitted,
                 sh.totalFailedParcelsReturned = :totalFailedParcelsReturned,
                 sh.receivedByStaff = :receivedByStaff,
+                sh.confirmedAt = :confirmedAt,
+                sh.discrepancyReason = :discrepancyReason,
                 sh.version = sh.version + 1
             WHERE sh.id = :id
               AND sh.status = :openStatus
@@ -48,10 +51,12 @@ public interface ShiftHandoverRepository
     int confirmOpenHandover(
             @Param("id") UUID id,
             @Param("openStatus") ShiftHandoverStatus openStatus,
-            @Param("confirmedStatus") ShiftHandoverStatus confirmedStatus,
+            @Param("targetStatus") ShiftHandoverStatus targetStatus,
             @Param("expectedVersion") Long expectedVersion,
             @Param("totalCodRemitted") BigDecimal totalCodRemitted,
             @Param("totalFailedParcelsReturned") Integer totalFailedParcelsReturned,
-            @Param("receivedByStaff") User receivedByStaff
+            @Param("receivedByStaff") User receivedByStaff,
+            @Param("confirmedAt") Instant confirmedAt,
+            @Param("discrepancyReason") String discrepancyReason
     );
 }
