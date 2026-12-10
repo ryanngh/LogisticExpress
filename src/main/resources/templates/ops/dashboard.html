@@ -26,9 +26,13 @@
                     <div class="d-flex flex-wrap align-items-center gap-2">
                         <h1 class="le-ops-page-title mb-0" th:text="${dashboardHeading ?: 'Trung tâm điều hành'}">Trung tâm điều hành</h1>
                         <span class="le-badge le-badge-teal"
-                              th:if="${isHubScopedDispatcher != null && isHubScopedDispatcher && !#strings.isEmpty(staffHubLabel)}"
+                              th:if="${((isHubScopedDispatcher != null && isHubScopedDispatcher) || (isHubAccountant != null && isHubAccountant)) && !#strings.isEmpty(staffHubLabel)}"
                               th:text="'Phạm vi: ' + ${staffHubLabel}">
                             Phạm vi: Bưu cục
+                        </span>
+                        <span class="le-badge le-badge-info"
+                              th:if="${isCentralAccountant != null && isCentralAccountant && !isAdminRole}">
+                            Phạm vi: Toàn hệ thống
                         </span>
                     </div>
                     <p class="le-ops-page-subtitle" th:text="${dashboardSubtitle ?: 'Giám sát vận hành toàn trình, hiệu suất khu vực, dòng tiền COD và các vấn đề cần xử lý tức thời.'}">

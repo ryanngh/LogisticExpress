@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="vi" xmlns:th="http://www.thymeleaf.org"
       th:replace="~{layout/base :: layout(
-          pageTitle='Tài chính & Bảng giá — UTE Express',
+          pageTitle='Tài chính &amp; Đối soát COD — UTE Express',
           extraCss=~{::extraCss},
           content=~{::content},
           extraScripts=~{::extraScripts}
@@ -17,16 +17,37 @@
 
         <main id="main-content" class="le-ops-main"
               th:with="isAdmin=${currentRoles != null && currentRoles.contains('ADMIN')},
-                       isAccountant=${currentRoles != null && currentRoles.contains('ACCOUNTANT')}"
+                       isAccountant=${currentRoles != null && currentRoles.contains('ACCOUNTANT')},
+                       hubAcc=${isHubAccountant != null && isHubAccountant && !isAdmin},
+                       centralAcc=${isCentralAccountant != null && isCentralAccountant && !isAdmin}"
               th:attr="data-is-admin=${isAdmin ? 'true' : 'false'},
                        data-is-accountant=${isAccountant ? 'true' : 'false'},
+                       data-finance-scope=${financeScope ?: ''},
+                       data-is-hub-accountant=${hubAcc ? 'true' : 'false'},
+                       data-is-central-accountant=${centralAcc ? 'true' : 'false'},
+                       data-staff-hub-id=${staffHubId ?: ''},
+                       data-staff-hub-label=${staffHubLabel ?: ''},
                        data-can-view-rates=${(isAdmin || isAccountant) ? 'true' : 'false'}">
 
             <!-- Page Header -->
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
                 <div>
-                    <h1 class="le-ops-page-title">Tài chính &amp; Đối soát COD</h1>
-                    <p class="le-ops-page-subtitle">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <h1 class="le-ops-page-title mb-0"
+                            th:text="${hubAcc ? 'Thu tiền &amp; Đối chiếu COD tại Hub' : (centralAcc ? 'Tài chính COD &amp; Đối soát Shop' : 'Tài chính &amp; Quản trị Biểu phí')}">
+                            Tài chính &amp; Đối soát COD
+                        </h1>
+                        <span class="le-badge le-badge-teal"
+                              th:if="${hubAcc && !#strings.isEmpty(staffHubLabel)}"
+                              th:text="'Phạm vi: ' + ${staffHubLabel}">
+                            Phạm vi: Hub
+                        </span>
+                        <span class="le-badge le-badge-info" th:if="${centralAcc}">
+                            Phạm vi: Toàn hệ thống
+                        </span>
+                    </div>
+                    <p class="le-ops-page-subtitle"
+                       th:text="${hubAcc ? 'Kiểm đếm tiền mặt Shipper nộp tại Hub, xác nhận thu quỹ, ghi nhận chênh lệch và theo dõi sổ cái Hub.' : (centralAcc ? 'Giám sát bàn giao tiền mặt toàn hệ thống theo từng Hub, theo dõi chênh lệch và đối soát thanh toán Shop.' : 'Giám sát dòng tiền COD, bàn giao tại các Hub, đối soát Shop và quản trị biểu phí vận chuyển.')}">
                         Xác nhận nộp quỹ Shipper, kiểm tra Sổ cái COD bất biến, chốt lô đối soát Shop và quản trị biểu phí vận chuyển.
                     </p>
                 </div>
@@ -35,7 +56,8 @@
                         <i data-lucide="refresh-cw" style="width:15px;height:15px;" aria-hidden="true"></i>
                         <span>Làm mới</span>
                     </button>
-                    <button type="button" id="btn-export-rates-csv" class="le-btn le-btn-tertiary">
+                    <button type="button" id="btn-export-rates-csv" class="le-btn le-btn-tertiary"
+                            th:if="${isAdmin || centralAcc}">
                         <i data-lucide="file-spreadsheet" style="width:15px;height:15px;" aria-hidden="true"></i>
                         <span>Xuất CSV biểu phí</span>
                     </button>
@@ -47,65 +69,68 @@
                 </div>
             </div>
 
-            <!-- 4 KPI Overview Cards -->
-            <section aria-label="Tổng quan tài chính và đối soát COD" class="row g-3 mb-4">
+            <!-- 4 Financial KPI Overview Cards -->
+            <section aria-label="Tổng quan tài chính COD" class="row g-3 mb-4">
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
                         <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Phiên nộp quỹ mở</span>
-                            <span class="le-badge le-badge-warning">Chờ xác nhận</span>
+                            <span class="le-kpi-label" th:text="${hubAcc ? 'COD đã thu tại Hub' : 'Tổng tiền COD đã thu'}">Tổng tiền COD đã thu</span>
+                            <span class="le-badge le-badge-info">Đã thu</span>
                         </div>
-                        <div class="le-kpi-value le-tabular" style="color:var(--le-wine);" id="fin-kpi-open-handovers">--</div>
-                        <div class="le-kpi-sub" id="fin-kpi-handover-sub">Tổng phiên đóng ca: --</div>
+                        <div class="le-kpi-value le-tabular" style="color:var(--le-on-surface);" id="fin-kpi-collected">--</div>
+                        <div class="le-kpi-sub le-tabular" id="fin-kpi-collected-sub">Đang tải số liệu...</div>
                     </div>
                 </div>
 
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
                         <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Lô đối soát Shop</span>
-                            <span class="le-badge le-badge-success">Đối soát</span>
+                            <span class="le-kpi-label" th:text="${hubAcc ? 'Đã nhận tiền tại Hub' : 'Đã bàn giao tại Hub'}">Đã bàn giao tại Hub</span>
+                            <span class="le-badge le-badge-success">Đã nhận tiền</span>
                         </div>
-                        <div class="le-kpi-value le-tabular" style="color:var(--le-on-success-container);" id="fin-kpi-settlements">--</div>
-                        <div class="le-kpi-sub" id="fin-kpi-settlements-sub">Chờ thanh toán: --</div>
+                        <div class="le-kpi-value le-tabular" style="color:var(--le-on-success-container);" id="fin-kpi-received">--</div>
+                        <div class="le-kpi-sub le-tabular" id="fin-kpi-received-sub">Phiếu đã xác nhận: --</div>
                     </div>
                 </div>
 
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
                         <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Biểu phí đang áp dụng</span>
-                            <span class="le-badge le-badge-info" id="fin-kpi-rate-badge">Đang áp dụng</span>
+                            <span class="le-kpi-label" th:text="${hubAcc ? 'COD chờ nộp tại Hub' : 'Tổng tiền chờ bàn giao'}">Tổng tiền chờ bàn giao</span>
+                            <span class="le-badge le-badge-warning">Chờ nộp tiền</span>
                         </div>
-                        <div class="le-kpi-value le-tabular" id="fin-kpi-active-rates">--</div>
-                        <div class="le-kpi-sub" id="fin-kpi-total-rates">Tổng phiên bản biểu phí: --</div>
+                        <div class="le-kpi-value le-tabular" style="color:var(--le-wine);" id="fin-kpi-pending">--</div>
+                        <div class="le-kpi-sub le-tabular" id="fin-kpi-pending-sub">Phiếu chờ xác nhận: --</div>
                     </div>
                 </div>
 
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
                         <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Gói dịch vụ vận chuyển</span>
-                            <span class="le-badge le-badge-teal">Dịch vụ</span>
+                            <span class="le-kpi-label" th:text="${hubAcc ? 'Chênh lệch kiểm đếm' : 'Chênh lệch &amp; Đối soát Shop'}">Chênh lệch &amp; Đối soát Shop</span>
+                            <span class="le-badge le-badge-danger" id="fin-kpi-fourth-badge">Chênh lệch</span>
                         </div>
-                        <div class="le-kpi-value le-tabular" id="fin-kpi-services">--</div>
-                        <div class="le-kpi-sub" id="fin-kpi-services-sub">Tiêu chuẩn &amp; Hỏa tốc</div>
+                        <div class="le-kpi-value le-tabular" id="fin-kpi-fourth">--</div>
+                        <div class="le-kpi-sub le-tabular" id="fin-kpi-fourth-sub">Đang tải số liệu...</div>
                     </div>
                 </div>
             </section>
 
-            <!-- 5 Underline Main Tabs -->
+            <!-- Navigation Tabs -->
             <div class="le-tabs mb-4" role="tablist" aria-label="Phân hệ tài chính và đối soát COD"
                  th:with="codDefault=${isAccountant && !isAdmin}">
                 <button type="button" role="tab" th:attr="aria-selected=${codDefault}" class="le-tab-btn"
                         th:classappend="${codDefault} ? ' is-active'" data-fin-tab="panel-handovers">
-                    Đóng ca &amp; Nộp quỹ (<span id="tab-handover-count" class="le-tabular">0</span>)
+                    <span th:text="${hubAcc ? 'Thu tiền tại Hub' : 'Bàn giao tiền tại Hub'}">Thu tiền tại Hub</span>
+                    (<span id="tab-handover-count" class="le-tabular">0</span>)
+                </button>
+                <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-fin-tab="panel-settlements"
+                        th:if="${isAdmin || centralAcc}">
+                    Đối soát Shop (<span id="tab-settlement-count" class="le-tabular">0</span>)
                 </button>
                 <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-fin-tab="panel-ledger">
-                    Sổ cái COD (<span id="tab-ledger-count" class="le-tabular">0</span>)
-                </button>
-                <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-fin-tab="panel-settlements">
-                    Đối soát Shop (<span id="tab-settlement-count" class="le-tabular">0</span>)
+                    <span th:text="${hubAcc ? 'Sổ cái COD Hub' : 'Sổ cái COD'}">Sổ cái COD</span>
+                    (<span id="tab-ledger-count" class="le-tabular">0</span>)
                 </button>
                 <button type="button" role="tab" th:attr="aria-selected=${!codDefault}" class="le-tab-btn"
                         th:classappend="${!codDefault} ? ' is-active'" data-fin-tab="panel-pricing">
@@ -116,11 +141,338 @@
                 </button>
             </div>
 
-            <!-- ================= TAB 1: PRICING & RATE CARDS ================= -->
+            <!-- ================= TAB: HUB HANDOVERS & CASH COLLECTION ================= -->
+            <section id="panel-handovers" role="tabpanel" class="d-flex flex-column gap-4"
+                     th:classappend="${!(isAccountant && !isAdmin)} ? ' d-none'">
+
+                <!-- Role boundary notice for Central / Admin -->
+                <div class="le-ops-list-item" th:if="${centralAcc || isAdmin}">
+                    <div class="d-flex align-items-center gap-2 small">
+                        <i data-lucide="shield-check" style="width:16px;height:16px;color:var(--le-info);flex-shrink:0;" aria-hidden="true"></i>
+                        <span>
+                            <strong>Phân tách quyền hạn:</strong> Chỉ Thu ngân phụ trách trực tiếp tại Hub mới được kiểm đếm và xác nhận nhận tiền mặt từ Shipper.
+                            Kế toán Trung tâm giám sát số liệu bàn giao giữa các Hub và xử lý đối soát Shop.
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Summary Error Banner with Retry -->
+                <div id="fin-summary-error" class="alert alert-danger d-none py-2 px-3 d-flex justify-content-between align-items-center small mb-0" role="alert">
+                    <span id="fin-summary-error-text">Không thể tải số liệu tổng hợp tài chính COD.</span>
+                    <button type="button" id="btn-retry-summary" class="btn btn-sm btn-outline-danger">Thử lại</button>
+                </div>
+
+                <!-- HUB ACCOUNTANT: Shipper Cash Duty Table -->
+                <div class="le-card" th:if="${hubAcc}">
+                    <div class="p-3 p-lg-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <h2 class="h6 fw-bold mb-0">Shipper cần nộp tiền tại Hub</h2>
+                            <p class="small text-muted mb-0">Theo dõi số dư COD Shipper đang giữ và các phiếu chờ kiểm đếm tiền mặt.</p>
+                        </div>
+                        <span class="small text-muted le-tabular" id="hub-shipper-count-label">Đang tải...</span>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table le-table">
+                            <thead>
+                                <tr>
+                                    <th>Shipper</th>
+                                    <th class="text-end">COD đã thu</th>
+                                    <th class="text-end">Đã nộp Hub</th>
+                                    <th class="text-end">Chờ nộp tiền</th>
+                                    <th>Trạng thái nộp quỹ</th>
+                                    <th class="text-end">Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody id="hub-shippers-table-body">
+                                <tr><td colspan="6" class="py-4"><div class="le-skeleton" style="height:24px;width:100%;"></div></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- CENTRAL / ADMIN: Hub-by-Hub Handover Overview Table -->
+                <div class="le-card" th:if="${centralAcc || isAdmin}">
+                    <div class="p-3 p-lg-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <h2 class="h6 fw-bold mb-0">Tình hình bàn giao tiền mặt theo Hub</h2>
+                            <p class="small text-muted mb-0">Tổng hợp tiền thu hộ, tiền đã thu ngân xác nhận tại Hub, số dư chờ bàn giao và chênh lệch.</p>
+                        </div>
+                        <button type="button" id="btn-clear-hub-drilldown" class="le-btn le-btn-tertiary d-none" style="min-height:32px;padding:4px 12px;font-size:12px;">
+                            Xem tất cả Hub
+                        </button>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table le-table">
+                            <thead>
+                                <tr>
+                                    <th>Hub / Bưu cục</th>
+                                    <th class="text-end">Shipper</th>
+                                    <th class="text-end">COD đã thu</th>
+                                    <th class="text-end">Đã nhận tại Hub</th>
+                                    <th class="text-end">Chờ bàn giao</th>
+                                    <th class="text-end">Phiếu chờ XN</th>
+                                    <th class="text-end">Chênh lệch</th>
+                                    <th class="text-end">Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody id="central-hubs-table-body">
+                                <tr><td colspan="8" class="py-4"><div class="le-skeleton" style="height:24px;width:100%;"></div></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Handover Tickets List -->
+                <div class="le-card">
+                    <div class="p-3 p-lg-4 border-bottom">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                            <h2 class="h6 fw-bold mb-0"
+                                th:text="${hubAcc ? 'Danh sách phiếu nộp tiền tại Hub' : 'Lịch sử phiếu bàn giao tiền mặt toàn hệ thống'}">
+                                Phiếu nộp tiền COD
+                            </h2>
+                            <span class="small text-muted le-tabular" id="ho-total-label">Đang tải...</span>
+                        </div>
+                        <div class="row g-2 align-items-end">
+                            <div class="col-12 col-md-3" th:if="${centralAcc || isAdmin}">
+                                <label for="ho-hub-filter" class="form-label small fw-semibold mb-1">Hub nhận tiền</label>
+                                <select id="ho-hub-filter" class="form-select form-select-sm">
+                                    <option value="">Tất cả Hub</option>
+                                </select>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <label for="ho-status-filter" class="form-label small fw-semibold mb-1">Trạng thái phiếu</label>
+                                <select id="ho-status-filter" class="form-select form-select-sm">
+                                    <option value="">Tất cả trạng thái</option>
+                                    <option value="OPEN">Chờ xác nhận</option>
+                                    <option value="CONFIRMED">Đã nhận tiền</option>
+                                    <option value="DISCREPANCY">Chênh lệch</option>
+                                </select>
+                            </div>
+                            <div class="col-6 col-md-2">
+                                <label for="ho-date-filter" class="form-label small fw-semibold mb-1">Ngày ca</label>
+                                <input type="date" id="ho-date-filter" class="form-control form-control-sm">
+                            </div>
+                            <div class="col-12 col-md-2">
+                                <label for="ho-search-filter" class="form-label small fw-semibold mb-1">Tìm Shipper</label>
+                                <input type="text" id="ho-search-filter" class="form-control form-control-sm" placeholder="Tên hoặc username...">
+                            </div>
+                            <div class="col-12 col-md-2 d-flex gap-2">
+                                <button type="button" id="btn-ho-filter" class="le-btn le-btn-primary flex-grow-1" style="min-height:32px;padding:4px 12px;font-size:12px;">Lọc</button>
+                                <button type="button" id="btn-ho-reset" class="le-btn le-btn-tertiary" style="min-height:32px;padding:4px 10px;font-size:12px;" title="Đặt lại">
+                                    <i data-lucide="rotate-ccw" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="ho-error-box" class="alert alert-danger m-3 d-none py-2 small d-flex justify-content-between align-items-center" role="alert">
+                        <span id="ho-error-text">Không thể tải danh sách phiếu nộp tiền.</span>
+                        <button type="button" id="btn-ho-retry" class="btn btn-sm btn-outline-danger">Thử lại</button>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table le-table">
+                            <thead>
+                                <tr>
+                                    <th>Ngày ca</th>
+                                    <th>Shipper</th>
+                                    <th>Hub nhận</th>
+                                    <th class="text-end">COD dự kiến</th>
+                                    <th class="text-end">Thực nhận</th>
+                                    <th class="text-end">Chênh lệch</th>
+                                    <th>Trạng thái</th>
+                                    <th>Xác nhận bởi</th>
+                                    <th class="text-end">Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody id="handovers-table-body">
+                                <tr>
+                                    <td colspan="9" class="py-4">
+                                        <div class="d-flex flex-column gap-2">
+                                            <div class="le-skeleton" style="height:24px;width:100%;"></div>
+                                            <div class="le-skeleton" style="height:24px;width:92%;"></div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="px-3 px-lg-4 py-3 border-top d-flex justify-content-between align-items-center small text-muted">
+                        <span id="ho-page-info" class="le-tabular">Trang 1 / 1</span>
+                        <div class="d-flex gap-2">
+                            <button type="button" id="btn-ho-prev" class="btn btn-outline-secondary btn-sm" disabled>Trước</button>
+                            <button type="button" id="btn-ho-next" class="btn btn-outline-secondary btn-sm" disabled>Sau</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ================= TAB: SETTLEMENT BATCHES (CENTRAL ACCOUNTANT & ADMIN) ================= -->
+            <section id="panel-settlements" role="tabpanel" class="d-none d-flex flex-column gap-4"
+                     th:if="${isAdmin || centralAcc}">
+                <div class="le-card p-3 p-lg-4" th:if="${centralAcc}">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-12 col-md-5">
+                            <label for="stl-create-shop-id" class="form-label small fw-semibold mb-1">Chọn Shop để tạo lô đối soát mới</label>
+                            <select id="stl-create-shop-id" class="form-select form-select-sm">
+                                <option value="">-- Chọn tài khoản Shop --</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-7 d-flex flex-column flex-md-row justify-content-md-between align-items-md-center gap-2">
+                            <span class="small text-muted">Chỉ gom đơn đã giao thành công <strong>đã xác nhận nộp quỹ tại Hub</strong> (hoặc không thu hộ) và đơn đã hoàn chưa đối soát.</span>
+                            <button type="button" id="btn-create-settlement" class="le-btn le-btn-primary flex-shrink-0" style="min-height:34px;padding:6px 14px;">
+                                <i data-lucide="file-plus" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                <span>Tạo lô đối soát nháp</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="le-card">
+                    <div class="p-3 p-lg-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <label for="stl-status-filter" class="small fw-semibold mb-0">Trạng thái:</label>
+                            <select id="stl-status-filter" class="form-select form-select-sm" style="width:auto;">
+                                <option value="">Tất cả lô đối soát</option>
+                                <option value="DRAFT">Bản nháp</option>
+                                <option value="CONFIRMED">Đã đối soát</option>
+                                <option value="PAID">Đã thanh toán</option>
+                            </select>
+                            <input type="text" id="stl-search-filter" class="form-control form-control-sm" style="width:200px;" placeholder="Tìm mã lô hoặc Shop...">
+                        </div>
+                        <span class="small text-muted" th:if="${!centralAcc}">Chế độ chỉ xem — Chỉ Kế toán Trung tâm được phép tạo, chốt lô và chi trả cho Shop.</span>
+                    </div>
+
+                    <div id="stl-error-box" class="alert alert-danger m-3 d-none py-2 small d-flex justify-content-between align-items-center" role="alert">
+                        <span id="stl-error-text">Không thể tải danh sách lô đối soát.</span>
+                        <button type="button" id="btn-stl-retry" class="btn btn-sm btn-outline-danger">Thử lại</button>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table le-table">
+                            <thead>
+                                <tr>
+                                    <th>Mã lô</th>
+                                    <th>Shop</th>
+                                    <th class="text-end">COD thu hộ</th>
+                                    <th class="text-end">Trừ cước</th>
+                                    <th class="text-end">Phí hoàn</th>
+                                    <th class="text-end">Nợ kỳ trước</th>
+                                    <th class="text-end">Thực trả cho Shop</th>
+                                    <th>Trạng thái</th>
+                                    <th class="text-end">Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody id="settlements-table-body">
+                                <tr><td colspan="9" class="py-4"><div class="le-skeleton" style="height:24px;width:100%;"></div></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="px-3 px-lg-4 py-3 border-top d-flex justify-content-between align-items-center small text-muted">
+                        <span id="stl-page-info" class="le-tabular">Trang 1 / 1</span>
+                        <div class="d-flex gap-2">
+                            <button type="button" id="btn-stl-prev" class="btn btn-outline-secondary btn-sm" disabled>Trước</button>
+                            <button type="button" id="btn-stl-next" class="btn btn-outline-secondary btn-sm" disabled>Sau</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ================= TAB: IMMUTABLE COD LEDGER ================= -->
+            <section id="panel-ledger" role="tabpanel" class="d-none d-flex flex-column gap-4">
+                <div class="le-card p-3 p-lg-4">
+                    <div class="row g-3 align-items-end">
+                        <div class="col-12 col-md-5">
+                            <label for="ledger-shipper-balance-select" class="form-label small fw-semibold mb-1">Tra cứu số dư giữ hộ Shipper</label>
+                            <select id="ledger-shipper-balance-select" class="form-select form-select-sm">
+                                <option value="">-- Chọn Shipper để tra cứu số dư động --</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-7">
+                            <div id="shipper-balance-card" class="row g-2 small d-none">
+                                <div class="col-4"><div class="le-metric-box p-2"><div class="text-muted">Đã thu</div><div class="fw-bold le-tabular" id="sb-collected">0 đ</div></div></div>
+                                <div class="col-4"><div class="le-metric-box p-2"><div class="text-muted">Đã nộp Hub</div><div class="fw-bold le-tabular" id="sb-remitted">0 đ</div></div></div>
+                                <div class="col-4"><div class="le-metric-box is-rose p-2"><div class="text-muted">Chờ nộp tiền</div><div class="fw-bold le-tabular" style="color:var(--le-primary-hover);" id="sb-holding">0 đ</div></div></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="le-card">
+                    <div class="p-3 p-lg-4 border-bottom">
+                        <div class="row g-2 align-items-end">
+                            <div class="col-6 col-md-2" th:if="${centralAcc || isAdmin}">
+                                <label for="ledger-hub-filter" class="form-label small fw-semibold mb-1">Hub</label>
+                                <select id="ledger-hub-filter" class="form-select form-select-sm">
+                                    <option value="">Tất cả Hub</option>
+                                </select>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <label for="ledger-tx-type" class="form-label small fw-semibold mb-1">Loại bút toán</label>
+                                <select id="ledger-tx-type" class="form-select form-select-sm">
+                                    <option value="">Tất cả bút toán</option>
+                                    <option value="COLLECTED_FROM_RECEIVER">Thu tại cửa</option>
+                                    <option value="REMITTED_TO_HUB">Nộp về Hub</option>
+                                    <option value="SETTLED_TO_SHOP" th:if="${centralAcc || isAdmin}">Quyết toán Shop</option>
+                                    <option value="ADJUSTMENT">Điều chỉnh</option>
+                                    <option value="REVERSAL">Đảo bút toán</option>
+                                </select>
+                            </div>
+                            <div class="col-6 col-md-2">
+                                <label for="ledger-from-date" class="form-label small fw-semibold mb-1">Từ ngày</label>
+                                <input type="date" id="ledger-from-date" class="form-control form-control-sm">
+                            </div>
+                            <div class="col-6 col-md-2">
+                                <label for="ledger-to-date" class="form-label small fw-semibold mb-1">Đến ngày</label>
+                                <input type="date" id="ledger-to-date" class="form-control form-control-sm">
+                            </div>
+                            <div class="col-12 col-md-3 d-flex justify-content-md-end gap-2">
+                                <button type="button" id="btn-ledger-filter" class="le-btn le-btn-primary" style="min-height:32px;padding:4px 12px;font-size:12px;">Truy vấn Sổ cái</button>
+                                <button type="button" id="btn-export-cod-csv" class="le-btn le-btn-tertiary" style="min-height:32px;padding:4px 12px;font-size:12px;">Xuất CSV</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="ledger-error-box" class="alert alert-danger m-3 d-none py-2 small d-flex justify-content-between align-items-center" role="alert">
+                        <span id="ledger-error-text">Không thể tải Sổ cái COD.</span>
+                        <button type="button" id="btn-ledger-retry" class="btn btn-sm btn-outline-danger">Thử lại</button>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table le-table">
+                            <thead>
+                                <tr>
+                                    <th>Thời gian ghi</th>
+                                    <th>Mã vận đơn</th>
+                                    <th>Loại bút toán</th>
+                                    <th class="text-end">Số tiền ghi sổ</th>
+                                    <th class="text-end">Cước thu hộ</th>
+                                    <th class="text-end">Tiền hàng COD</th>
+                                    <th>Ghi chú</th>
+                                </tr>
+                            </thead>
+                            <tbody id="cod-ledger-body">
+                                <tr><td colspan="7" class="py-4"><div class="le-skeleton" style="height:24px;width:100%;"></div></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="px-3 px-lg-4 py-3 border-top d-flex justify-content-between align-items-center small text-muted">
+                        <span id="ledger-page-info" class="le-tabular">Trang 1 / 1</span>
+                        <div class="d-flex gap-2">
+                            <button type="button" id="btn-ledger-prev" class="btn btn-outline-secondary btn-sm" disabled>Trước</button>
+                            <button type="button" id="btn-ledger-next" class="btn btn-outline-secondary btn-sm" disabled>Sau</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ================= TAB: PRICING & RATE CARDS ================= -->
             <section id="panel-pricing" role="tabpanel" class="d-flex flex-column gap-4"
                      th:classappend="${isAccountant && !isAdmin} ? ' d-none'">
 
-                <!-- 1A. Service Types Management -->
                 <div class="le-card p-4">
                     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                         <div>
@@ -129,22 +481,17 @@
                         </div>
                         <button type="button" id="btn-open-create-service" class="le-btn le-btn-tertiary"
                                 style="min-height:34px;padding:5px 12px;"
-                                th:if="${currentRoles != null && currentRoles.contains('ADMIN')}">
+                                th:if="${isAdmin}">
                             <i data-lucide="plus" style="width:14px;height:14px;" aria-hidden="true"></i>
                             <span>Thêm gói dịch vụ</span>
                         </button>
                     </div>
                     <div id="service-types-grid" class="row g-3">
-                        <div class="col-12 col-md-6">
-                            <div class="le-skeleton" style="height:92px;width:100%;"></div>
-                        </div>
-                        <div class="col-12 col-md-6">
-                            <div class="le-skeleton" style="height:92px;width:100%;"></div>
-                        </div>
+                        <div class="col-12 col-md-6"><div class="le-skeleton" style="height:92px;width:100%;"></div></div>
+                        <div class="col-12 col-md-6"><div class="le-skeleton" style="height:92px;width:100%;"></div></div>
                     </div>
                 </div>
 
-                <!-- 1B. Rate Cards Table -->
                 <div class="le-card">
                     <div class="p-3 p-lg-4 border-bottom">
                         <div class="row g-2 align-items-center">
@@ -168,9 +515,7 @@
                                     <option value="INACTIVE">Chỉ phiên bản cũ (Lịch sử)</option>
                                 </select>
                             </div>
-                            <div class="col-12 col-md-2 text-md-end small text-muted" id="rate-cards-count-label">
-                                Đang tải...
-                            </div>
+                            <div class="col-12 col-md-2 text-md-end small text-muted" id="rate-cards-count-label">Đang tải...</div>
                         </div>
                     </div>
 
@@ -203,15 +548,13 @@
                 </div>
             </section>
 
-            <!-- ================= TAB 2: LIVE QUOTE CALCULATOR ================= -->
+            <!-- ================= TAB: LIVE QUOTE CALCULATOR ================= -->
             <section id="panel-quote" role="tabpanel" class="d-none">
                 <div class="row g-4">
                     <div class="col-12 col-lg-7">
                         <div class="le-card p-4">
                             <h2 class="h6 fw-bold mb-1">Công cụ tính thử cước vận chuyển</h2>
-                            <p class="small text-muted mb-4">
-                                Kiểm tra nhanh cước vận chuyển trước khi áp dụng cho Shop.
-                            </p>
+                            <p class="small text-muted mb-4">Kiểm tra nhanh cước vận chuyển trước khi áp dụng cho Shop.</p>
                             <div id="quote-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
 
                             <form id="quote-form">
@@ -229,7 +572,6 @@
                                             <option value="RECEIVER">Người nhận trả (RECEIVER)</option>
                                         </select>
                                     </div>
-
                                     <div class="col-md-6">
                                         <label for="q-sender-prov" class="form-label small fw-semibold">Tỉnh / Thành gửi *</label>
                                         <select id="q-sender-prov" class="form-select" required>
@@ -242,7 +584,6 @@
                                             <option value="">-- Chọn Tỉnh / Thành nhận --</option>
                                         </select>
                                     </div>
-
                                     <div class="col-6 col-md-3">
                                         <label for="q-weight" class="form-label small fw-semibold">Cân nặng (g) *</label>
                                         <input type="number" id="q-weight" class="form-control le-tabular" min="1" value="1000" required>
@@ -259,7 +600,6 @@
                                         <label for="q-height" class="form-label small fw-semibold">Cao (cm)</label>
                                         <input type="number" id="q-height" class="form-control le-tabular" min="1" value="10">
                                     </div>
-
                                     <div class="col-md-6">
                                         <label for="q-declared" class="form-label small fw-semibold">Giá trị khai giá (VNĐ)</label>
                                         <input type="number" id="q-declared" class="form-control le-tabular" min="0" step="10000" value="0">
@@ -269,7 +609,6 @@
                                         <label for="q-cod" class="form-label small fw-semibold">Tiền thu hộ COD (VNĐ)</label>
                                         <input type="number" id="q-cod" class="form-control le-tabular" min="0" step="10000" value="350000">
                                     </div>
-
                                     <div class="col-12 d-flex justify-content-end gap-2 pt-2">
                                         <button type="submit" id="btn-calc-quote" class="le-btn le-btn-primary">
                                             <i data-lucide="calculator" style="width:15px;height:15px;" aria-hidden="true"></i>
@@ -287,239 +626,27 @@
                                 <h2 class="h6 fw-bold mb-0">Kết quả phân tích cước phí</h2>
                                 <span id="qr-zone-badge" class="le-badge le-badge-neutral">Chưa tính</span>
                             </div>
-
                             <div id="quote-result-empty" class="text-center py-5 text-muted small">
                                 Chọn tuyến gửi/nhận, khối lượng và bấm <strong>Tính cước ngay</strong> để xem chi tiết biểu phí áp dụng.
                             </div>
-
                             <div id="quote-result-body" class="d-none d-flex flex-column gap-3">
                                 <div class="row g-2 small">
-                                    <div class="col-4">
-                                        <div class="le-metric-box text-center p-2">
-                                            <div class="text-muted" style="font-size:11px;">Thực tế</div>
-                                            <div class="fw-bold le-tabular" id="qr-actual-w">—</div>
-                                        </div>
-                                    </div>
-                                    <div class="col-4">
-                                        <div class="le-metric-box text-center p-2">
-                                            <div class="text-muted" style="font-size:11px;">Quy đổi</div>
-                                            <div class="fw-bold le-tabular" id="qr-vol-w">—</div>
-                                        </div>
-                                    </div>
-                                    <div class="col-4">
-                                        <div class="le-metric-box is-rose text-center p-2">
-                                            <div style="font-size:11px;color:var(--le-wine);">Tính cước</div>
-                                            <div class="fw-bold le-tabular" style="color:var(--le-primary-hover);" id="qr-charge-w">—</div>
-                                        </div>
-                                    </div>
+                                    <div class="col-4"><div class="le-metric-box text-center p-2"><div class="text-muted" style="font-size:11px;">Thực tế</div><div class="fw-bold le-tabular" id="qr-actual-w">—</div></div></div>
+                                    <div class="col-4"><div class="le-metric-box text-center p-2"><div class="text-muted" style="font-size:11px;">Quy đổi</div><div class="fw-bold le-tabular" id="qr-vol-w">—</div></div></div>
+                                    <div class="col-4"><div class="le-metric-box is-rose text-center p-2"><div style="font-size:11px;color:var(--le-wine);">Tính cước</div><div class="fw-bold le-tabular" style="color:var(--le-primary-hover);" id="qr-charge-w">—</div></div></div>
                                 </div>
-
                                 <div class="d-flex flex-column gap-2 small">
-                                    <div class="le-ops-list-item">
-                                        <span class="text-muted">Cước vận chuyển cơ bản</span>
-                                        <strong class="le-tabular" id="qr-base-fee">0 đ</strong>
-                                    </div>
-                                    <div class="le-ops-list-item">
-                                        <span class="text-muted">Phí bảo hiểm / khai giá</span>
-                                        <strong class="le-tabular" id="qr-ins-fee">0 đ</strong>
-                                    </div>
-                                    <div class="le-ops-list-item">
-                                        <span class="fw-semibold">Tổng cước vận chuyển</span>
-                                        <strong class="le-tabular" id="qr-ship-fee">0 đ</strong>
-                                    </div>
-                                    <div class="le-ops-list-item">
-                                        <span class="text-muted">Phí hoàn hàng dự kiến</span>
-                                        <strong class="le-tabular" id="qr-return-fee">0 đ</strong>
-                                    </div>
+                                    <div class="le-ops-list-item"><span class="text-muted">Cước vận chuyển cơ bản</span><strong class="le-tabular" id="qr-base-fee">0 đ</strong></div>
+                                    <div class="le-ops-list-item"><span class="text-muted">Phí bảo hiểm / khai giá</span><strong class="le-tabular" id="qr-ins-fee">0 đ</strong></div>
+                                    <div class="le-ops-list-item"><span class="fw-semibold">Tổng cước vận chuyển</span><strong class="le-tabular" id="qr-ship-fee">0 đ</strong></div>
+                                    <div class="le-ops-list-item"><span class="text-muted">Phí hoàn hàng dự kiến</span><strong class="le-tabular" id="qr-return-fee">0 đ</strong></div>
                                 </div>
-
                                 <div class="row g-2">
-                                    <div class="col-6">
-                                        <div class="le-metric-box is-rose">
-                                            <div class="small fw-semibold" style="color:var(--le-wine);">Thu người nhận</div>
-                                            <div class="fw-bold fs-5 le-tabular mt-1" style="color:var(--le-primary-hover);" id="qr-collect">0 đ</div>
-                                        </div>
-                                    </div>
-                                    <div class="col-6">
-                                        <div class="le-metric-box is-success">
-                                            <div class="small fw-semibold" style="color:var(--le-on-success-container);">Đối soát Shop</div>
-                                            <div class="fw-bold fs-5 le-tabular mt-1" style="color:var(--le-on-success-container);" id="qr-net-payout">0 đ</div>
-                                        </div>
-                                    </div>
+                                    <div class="col-6"><div class="le-metric-box is-rose"><div class="small fw-semibold" style="color:var(--le-wine);">Thu người nhận</div><div class="fw-bold fs-5 le-tabular mt-1" style="color:var(--le-primary-hover);" id="qr-collect">0 đ</div></div></div>
+                                    <div class="col-6"><div class="le-metric-box is-success"><div class="small fw-semibold" style="color:var(--le-on-success-container);">Đối soát Shop</div><div class="fw-bold fs-5 le-tabular mt-1" style="color:var(--le-on-success-container);" id="qr-net-payout">0 đ</div></div></div>
                                 </div>
                             </div>
                         </div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- ================= TAB: SHIFT HANDOVERS (G1) ================= -->
-            <section id="panel-handovers" role="tabpanel" th:classappend="${!(isAccountant && !isAdmin)} ? ' d-none'">
-                <div class="le-card">
-                    <div class="p-3 p-lg-4 border-bottom">
-                        <div class="row g-2 align-items-end">
-                            <div class="col-6 col-md-3">
-                                <label for="ho-status-filter" class="form-label small fw-semibold mb-1">Trạng thái phiên</label>
-                                <select id="ho-status-filter" class="form-select form-select-sm">
-                                    <option value="">Tất cả trạng thái</option>
-                                    <option value="OPEN">Đang chờ xác nhận</option>
-                                    <option value="CONFIRMED">Đã xác nhận</option>
-                                </select>
-                            </div>
-                            <div class="col-6 col-md-3">
-                                <label for="ho-date-filter" class="form-label small fw-semibold mb-1">Ngày ca làm việc</label>
-                                <input type="date" id="ho-date-filter" class="form-control form-control-sm">
-                            </div>
-                            <div class="col-12 col-md-6 d-flex justify-content-md-end align-items-center gap-2">
-                                <span class="small text-muted" th:if="${!isAccountant}">Chế độ chỉ xem — Chỉ Kế toán COD được quyền xác nhận thu quỹ.</span>
-                                <button type="button" id="btn-ho-filter" class="le-btn le-btn-tertiary" style="min-height:32px;padding:4px 12px;">Lọc</button>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="table-responsive">
-                        <table class="table le-table">
-                            <thead>
-                                <tr>
-                                    <th>Ngày ca</th>
-                                    <th>Shipper</th>
-                                    <th>Hub</th>
-                                    <th class="text-end">COD dự kiến</th>
-                                    <th class="text-end">Thực nộp</th>
-                                    <th class="text-end">Chênh lệch</th>
-                                    <th>Trạng thái</th>
-                                    <th>Người xác nhận</th>
-                                    <th class="text-end">Thao tác</th>
-                                </tr>
-                            </thead>
-                            <tbody id="handovers-table-body">
-                                <tr><td colspan="9" class="text-center py-4 text-muted">Đang tải danh sách phiên đóng ca...</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </section>
-
-            <!-- ================= TAB: IMMUTABLE COD LEDGER (G2) ================= -->
-            <section id="panel-ledger" role="tabpanel" class="d-none d-flex flex-column gap-4">
-                <div class="le-card p-3 p-lg-4">
-                    <div class="row g-3 align-items-end">
-                        <div class="col-12 col-md-5">
-                            <label for="ledger-shipper-balance-select" class="form-label small fw-semibold mb-1">Kiểm tra số dư giữ hộ Shipper</label>
-                            <select id="ledger-shipper-balance-select" class="form-select form-select-sm">
-                                <option value="">-- Chọn Shipper để tra cứu số dư động --</option>
-                            </select>
-                        </div>
-                        <div class="col-12 col-md-7">
-                            <div id="shipper-balance-card" class="row g-2 small d-none">
-                                <div class="col-4"><div class="le-metric-box p-2"><div class="text-muted">Đã thu</div><div class="fw-bold le-tabular" id="sb-collected">0 đ</div></div></div>
-                                <div class="col-4"><div class="le-metric-box p-2"><div class="text-muted">Đã nộp Hub</div><div class="fw-bold le-tabular" id="sb-remitted">0 đ</div></div></div>
-                                <div class="col-4"><div class="le-metric-box is-rose p-2"><div class="text-muted">Đang giữ</div><div class="fw-bold le-tabular" style="color:var(--le-primary-hover);" id="sb-holding">0 đ</div></div></div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="le-card">
-                    <div class="p-3 p-lg-4 border-bottom">
-                        <div class="row g-2 align-items-end">
-                            <div class="col-6 col-md-3">
-                                <label for="ledger-tx-type" class="form-label small fw-semibold mb-1">Loại bút toán</label>
-                                <select id="ledger-tx-type" class="form-select form-select-sm">
-                                    <option value="">Tất cả bút toán</option>
-                                    <option value="COLLECTED_FROM_RECEIVER">Thu tại cửa</option>
-                                    <option value="REMITTED_TO_HUB">Nộp về Hub</option>
-                                    <option value="SETTLED_TO_SHOP">Quyết toán Shop</option>
-                                    <option value="ADJUSTMENT">Điều chỉnh</option>
-                                    <option value="REVERSAL">Đảo bút toán</option>
-                                </select>
-                            </div>
-                            <div class="col-6 col-md-3">
-                                <label for="ledger-from-date" class="form-label small fw-semibold mb-1">Từ ngày</label>
-                                <input type="date" id="ledger-from-date" class="form-control form-control-sm">
-                            </div>
-                            <div class="col-6 col-md-3">
-                                <label for="ledger-to-date" class="form-label small fw-semibold mb-1">Đến ngày</label>
-                                <input type="date" id="ledger-to-date" class="form-control form-control-sm">
-                            </div>
-                            <div class="col-6 col-md-3 d-flex justify-content-md-end gap-2">
-                                <button type="button" id="btn-ledger-filter" class="le-btn le-btn-primary" style="min-height:32px;padding:4px 12px;">Truy vấn Sổ cái</button>
-                                <button type="button" id="btn-export-cod-csv" class="le-btn le-btn-tertiary" style="min-height:32px;padding:4px 12px;">Xuất CSV</button>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="table-responsive">
-                        <table class="table le-table">
-                            <thead>
-                                <tr>
-                                    <th>Thời gian ghi</th>
-                                    <th>Mã vận đơn</th>
-                                    <th>Loại bút toán</th>
-                                    <th class="text-end">Số tiền ghi sổ</th>
-                                    <th class="text-end">Cước thu hộ</th>
-                                    <th class="text-end">Tiền hàng COD</th>
-                                    <th>Ghi chú</th>
-                                </tr>
-                            </thead>
-                            <tbody id="cod-ledger-body">
-                                <tr><td colspan="7" class="text-center py-4 text-muted">Đang tải Sổ cái COD bất biến...</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </section>
-
-            <!-- ================= TAB: SETTLEMENT BATCHES (G3 / G4) ================= -->
-            <section id="panel-settlements" role="tabpanel" class="d-none d-flex flex-column gap-4">
-                <div class="le-card p-3 p-lg-4" th:if="${isAccountant}">
-                    <div class="row g-2 align-items-end">
-                        <div class="col-12 col-md-5">
-                            <label for="stl-create-shop-id" class="form-label small fw-semibold mb-1">Chọn Shop để tạo lô đối soát mới</label>
-                            <select id="stl-create-shop-id" class="form-select form-select-sm">
-                                <option value="">-- Chọn tài khoản Shop --</option>
-                            </select>
-                        </div>
-                        <div class="col-12 col-md-7 d-flex justify-content-md-between align-items-center gap-2">
-                            <span class="small text-muted">Gom các đơn đã giao thành công (đã nộp quỹ hoặc không thu hộ) và đơn đã hoàn chưa thuộc lô đối soát.</span>
-                            <button type="button" id="btn-create-settlement" class="le-btn le-btn-primary flex-shrink-0" style="min-height:34px;padding:6px 14px;">
-                                <i data-lucide="file-plus" style="width:14px;height:14px;" aria-hidden="true"></i>
-                                <span>Tạo lô đối soát nháp</span>
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="le-card">
-                    <div class="p-3 p-lg-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
-                        <div class="d-flex align-items-center gap-2">
-                            <label for="stl-status-filter" class="small fw-semibold mb-0">Trạng thái lô:</label>
-                            <select id="stl-status-filter" class="form-select form-select-sm" style="width:auto;">
-                                <option value="">Tất cả lô đối soát</option>
-                                <option value="DRAFT">Bản nháp</option>
-                                <option value="CONFIRMED">Đã chốt</option>
-                                <option value="PAID">Đã thanh toán</option>
-                            </select>
-                        </div>
-                        <span class="small text-muted" th:if="${!isAccountant}">Chế độ chỉ xem — Chỉ Kế toán COD được quyền chốt lô và chi trả cho Shop.</span>
-                    </div>
-                    <div class="table-responsive">
-                        <table class="table le-table">
-                            <thead>
-                                <tr>
-                                    <th>Mã lô</th>
-                                    <th>Shop</th>
-                                    <th class="text-end">COD thu hộ</th>
-                                    <th class="text-end">Trừ cước</th>
-                                    <th class="text-end">Phí hoàn</th>
-                                    <th class="text-end">Nợ kỳ trước</th>
-                                    <th class="text-end">Thực trả cho Shop</th>
-                                    <th>Trạng thái</th>
-                                    <th class="text-end">Thao tác</th>
-                                </tr>
-                            </thead>
-                            <tbody id="settlements-table-body">
-                                <tr><td colspan="9" class="text-center py-4 text-muted">Đang tải danh sách lô đối soát...</td></tr>
-                            </tbody>
-                        </table>
                     </div>
                 </div>
             </section>
@@ -554,7 +681,6 @@
                                     <option value="INTER_REGION">Liên miền</option>
                                 </select>
                             </div>
-
                             <div class="col-md-6">
                                 <label for="rc-base-weight" class="form-label small fw-semibold">Khối lượng cơ bản (gram) *</label>
                                 <input type="number" id="rc-base-weight" class="form-control le-tabular" min="1" value="2000" required>
@@ -563,7 +689,6 @@
                                 <label for="rc-base-price" class="form-label small fw-semibold">Giá cơ bản (VNĐ) *</label>
                                 <input type="number" id="rc-base-price" class="form-control le-tabular" min="0" step="500" value="22000" required>
                             </div>
-
                             <div class="col-md-6">
                                 <label for="rc-step-weight" class="form-label small fw-semibold">Bước nhảy khối lượng (gram) *</label>
                                 <input type="number" id="rc-step-weight" class="form-control le-tabular" min="1" value="500" required>
@@ -572,7 +697,6 @@
                                 <label for="rc-step-price" class="form-label small fw-semibold">Phụ phí mỗi bước nhảy (VNĐ) *</label>
                                 <input type="number" id="rc-step-price" class="form-control le-tabular" min="0" step="500" value="3500" required>
                             </div>
-
                             <div class="col-md-6">
                                 <label for="rc-return-ratio" class="form-label small fw-semibold">Tỷ lệ phí hoàn (hệ số 0 – 1)</label>
                                 <input type="number" id="rc-return-ratio" class="form-control le-tabular" min="0" max="1" step="0.05" value="0.50">
@@ -601,14 +725,12 @@
                     <div class="modal-body">
                         <div id="st-form-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
                         <input type="hidden" id="st-id">
-
                         <div class="mb-3">
                             <label for="st-code" class="form-label small fw-semibold">Mã gói dịch vụ *</label>
                             <select id="st-code" class="form-select font-monospace" required>
                                 <option value="STANDARD">STANDARD</option>
                                 <option value="EXPRESS">EXPRESS</option>
                             </select>
-                            <div class="form-text">Hệ thống hỗ trợ 2 chuẩn mã dịch vụ: STANDARD và EXPRESS.</div>
                         </div>
                         <div class="mb-3">
                             <label for="st-name" class="form-label small fw-semibold">Tên gói dịch vụ *</label>
@@ -618,12 +740,10 @@
                             <div class="col-6">
                                 <label for="st-divisor" class="form-label small fw-semibold">Hệ số quy đổi thể tích *</label>
                                 <input type="number" id="st-divisor" class="form-control le-tabular" min="1" value="6000" required>
-                                <div class="form-text">VD: 6000 (Tiêu chuẩn), 5000 (Nhanh).</div>
                             </div>
                             <div class="col-6">
                                 <label for="st-sla" class="form-label small fw-semibold">Cam kết SLA (giờ) *</label>
                                 <input type="number" id="st-sla" class="form-control le-tabular" min="1" value="48" required>
-                                <div class="form-text">Thời gian toàn trình mục tiêu.</div>
                             </div>
                         </div>
                     </div>
@@ -635,46 +755,117 @@
             </div>
         </div>
     </div>
-    <!-- Modal 3: Confirm Shift Handover (ACCOUNTANT Only) -->
+
+    <!-- Modal 3: Hub Cash Handover Verification & Confirmation (HUB ACCOUNTANT ONLY) -->
     <div class="modal fade" id="confirmHandoverModal" tabindex="-1" aria-labelledby="confirmHandoverModalTitle" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
             <div class="modal-content">
                 <form id="confirm-handover-form" novalidate>
                     <div class="modal-header">
                         <div>
-                            <h2 class="modal-title h5 fw-bold" id="confirmHandoverModalTitle">Xác nhận nộp quỹ cuối ca</h2>
+                            <h2 class="modal-title h5 fw-bold" id="confirmHandoverModalTitle">Kiểm đếm &amp; Xác nhận nhận tiền tại Hub</h2>
                             <div class="small text-muted" id="ch-subtitle">—</div>
                         </div>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
                     </div>
                     <div class="modal-body">
-                        <div id="ch-form-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
+                        <div id="ch-form-error" class="alert alert-danger d-none py-2 small" role="alert" tabindex="-1"></div>
                         <input type="hidden" id="ch-id">
                         <input type="hidden" id="ch-version">
                         <input type="hidden" id="ch-expected-raw">
-                        <div class="p-3 rounded bg-light border mb-3 small">
-                            <div><span class="text-muted">COD dự kiến hệ thống:</span> <strong class="le-tabular" id="ch-expected-display">0 đ</strong></div>
-                            <div class="mt-1"><span class="text-muted">Chênh lệch thực nộp:</span> <strong class="le-tabular" id="ch-variance-display">0 đ</strong></div>
+
+                        <div class="row g-2 mb-3 small">
+                            <div class="col-6 col-md-4">
+                                <div class="le-metric-box p-2">
+                                    <div class="text-muted">COD dự kiến hệ thống</div>
+                                    <div class="fw-bold fs-6 le-tabular mt-1" id="ch-expected-display">0 đ</div>
+                                </div>
+                            </div>
+                            <div class="col-6 col-md-4">
+                                <div class="le-metric-box p-2" id="ch-variance-box">
+                                    <div class="text-muted">Chênh lệch kiểm đếm</div>
+                                    <div class="fw-bold fs-6 le-tabular mt-1" id="ch-variance-display">0 đ</div>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <div class="le-metric-box p-2">
+                                    <div class="text-muted">Số vận đơn COD</div>
+                                    <div class="fw-bold fs-6 le-tabular mt-1" id="ch-order-count">0 đơn</div>
+                                </div>
+                            </div>
                         </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-7">
+                                <label for="ch-remitted" class="form-label small fw-semibold">Tiền mặt thực nhận (VNĐ) *</label>
+                                <input type="number" id="ch-remitted" class="form-control le-tabular" min="0" step="1000" required aria-describedby="ch-remitted-error">
+                                <div id="ch-remitted-error" class="invalid-feedback">Vui lòng nhập số tiền thực nhận hợp lệ (>= 0).</div>
+                            </div>
+                            <div class="col-md-5">
+                                <label for="ch-failed-returned" class="form-label small fw-semibold">Số kiện thất bại/hoàn trả kho</label>
+                                <input type="number" id="ch-failed-returned" class="form-control le-tabular" min="0" value="0">
+                            </div>
+                        </div>
+
+                        <div id="ch-discrepancy-box" class="p-3 rounded border mb-3 d-none" style="background:var(--le-rose-soft);border-color:var(--le-rose-line) !important;">
+                            <div class="d-flex align-items-start gap-2 mb-2 small" style="color:var(--le-primary-hover);">
+                                <i data-lucide="alert-triangle" style="width:16px;height:16px;flex-shrink:0;" aria-hidden="true"></i>
+                                <span>
+                                    Số tiền thực nhận khác COD dự kiến. Hệ thống sẽ ghi nhận trạng thái <strong>Chênh lệch</strong> và tạo bút toán điều chỉnh đối chiếu (chưa tự động kết luận công nợ Shipper).
+                                </span>
+                            </div>
+                            <label for="ch-discrepancy-reason" class="form-label small fw-semibold">Lý do chênh lệch *</label>
+                            <textarea id="ch-discrepancy-reason" class="form-control form-control-sm" rows="2" maxlength="500"
+                                      placeholder="Ghi rõ nguyên nhân thiếu/thừa tiền mặt khi kiểm đếm tại quầy..." aria-describedby="ch-reason-error"></textarea>
+                            <div id="ch-reason-error" class="invalid-feedback">Bắt buộc nhập lý do chênh lệch (tối thiểu 3 ký tự).</div>
+                        </div>
+
                         <div class="mb-3">
-                            <label for="ch-remitted" class="form-label small fw-semibold">Tiền mặt thực nhận (VNĐ) *</label>
-                            <input type="number" id="ch-remitted" class="form-control le-tabular" min="0" step="1000" required>
+                            <div class="small fw-semibold mb-1">Chi tiết vận đơn trong phiếu</div>
+                            <div id="ch-items-preview" class="border rounded p-2 small" style="max-height:170px;overflow-y:auto;background:var(--le-surface-alt);">
+                                Đang tải danh sách vận đơn...
+                            </div>
                         </div>
-                        <div>
-                            <label for="ch-failed-returned" class="form-label small fw-semibold">Số kiện thất bại/hoàn trả kho</label>
-                            <input type="number" id="ch-failed-returned" class="form-control le-tabular" min="0" value="0">
+
+                        <div class="form-check p-2 px-3 rounded border bg-light small">
+                            <input class="form-check-input ms-0 me-2" type="checkbox" id="ch-confirm-ack" aria-describedby="ch-ack-error">
+                            <label class="form-check-label fw-medium" for="ch-confirm-ack">
+                                Tôi xác nhận đã kiểm đếm tiền mặt thực tế và hiểu thao tác xác nhận này sẽ khóa phiếu và ghi sổ cái COD bất biến.
+                            </label>
+                            <div id="ch-ack-error" class="invalid-feedback d-block d-none">Vui lòng tích xác nhận trước khi hoàn tất thu quỹ.</div>
                         </div>
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
-                        <button type="submit" id="btn-confirm-handover-submit" class="le-btn le-btn-primary">Xác nhận thu quỹ</button>
+                        <button type="submit" id="btn-confirm-handover-submit" class="le-btn le-btn-primary">Xác nhận nhận tiền</button>
                     </div>
                 </form>
             </div>
         </div>
     </div>
 
-    <!-- Modal 4: Settlement Batch Detail -->
+    <!-- Modal 4: Handover Detail Inspection (Read-only audit modal for Hub / Central / Admin) -->
+    <div class="modal fade" id="handoverDetailModal" tabindex="-1" aria-labelledby="handoverDetailModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div>
+                        <h2 class="modal-title h5 fw-bold" id="handoverDetailModalTitle">Chi tiết phiếu nộp tiền COD</h2>
+                        <div class="small text-muted" id="hod-subtitle">—</div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body" id="hod-body">
+                    <div class="text-center py-4 text-muted">Đang tải chi tiết phiếu...</div>
+                </div>
+                <div class="modal-footer" id="hod-footer">
+                    <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Đóng</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 5: Settlement Batch Detail -->
     <div class="modal fade" id="settlementDetailModal" tabindex="-1" aria-labelledby="settlementDetailModalTitle" aria-hidden="true">
         <div class="modal-dialog modal-xl modal-dialog-scrollable">
             <div class="modal-content">

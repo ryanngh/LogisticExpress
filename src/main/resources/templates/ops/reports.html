@@ -23,7 +23,7 @@
                     <div class="d-flex flex-wrap align-items-center gap-2">
                         <h1 class="le-ops-page-title mb-0">Báo cáo &amp; Phân tích chuyên sâu</h1>
                         <span class="le-badge le-badge-teal"
-                              th:if="${isHubScopedDispatcher != null && isHubScopedDispatcher && !#strings.isEmpty(staffHubLabel)}"
+                              th:if="${((isHubScopedDispatcher != null && isHubScopedDispatcher) || (isHubAccountant != null && isHubAccountant)) && !#strings.isEmpty(staffHubLabel)}"
                               th:text="'Phạm vi: ' + ${staffHubLabel}">
                             Phạm vi: Bưu cục
                         </span>

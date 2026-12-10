@@ -15,7 +15,7 @@
                      th:with="isAdmin=${currentRoles != null && currentRoles.contains('ADMIN')},
                               isAccountant=${currentRoles != null && currentRoles.contains('ACCOUNTANT')},
                               isDispatcher=${currentRoles != null && currentRoles.contains('DISPATCHER')}"
-                     th:text="${isAdmin ? 'Quản trị hệ thống' : (isAccountant ? 'Kế toán &amp; Đối soát COD' : ((isRegionalDispatcher != null && isRegionalDispatcher) ? 'Điều phối Hub vùng' : (isDispatcher ? 'Điều phối &amp; Bưu cục' : 'Trung tâm điều hành')))}">Trung tâm điều hành</div>
+                     th:text="${isAdmin ? 'Quản trị hệ thống' : (isAccountant ? ((isHubAccountant != null && isHubAccountant) ? ('Thu ngân Hub' + (staffHubCode != null && !#strings.isEmpty(staffHubCode) ? ' · ' + staffHubCode : '')) : 'Kế toán Trung tâm') : ((isRegionalDispatcher != null && isRegionalDispatcher) ? 'Điều phối Hub vùng' : (isDispatcher ? 'Điều phối &amp; Bưu cục' : 'Trung tâm điều hành')))}">Trung tâm điều hành</div>
             </div>
         </a>
 
@@ -129,7 +129,7 @@
                      th:text="${currentUsername ?: 'Admin'}">Admin</div>
                 <div class="text-truncate" style="font-size:11px;color:var(--le-muted);"
                      th:with="rawRole=${currentRoles != null && !currentRoles.isEmpty() ? currentRoles[0] : 'ADMIN'}"
-                     th:text="${rawRole == 'ADMIN' ? 'Quản trị viên' : (rawRole == 'DISPATCHER' ? 'Điều phối & Hub' : (rawRole == 'ACCOUNTANT' ? 'Kế toán COD' : rawRole))}">Quản trị viên</div>
+                     th:text="${rawRole == 'ADMIN' ? 'Quản trị viên' : (rawRole == 'DISPATCHER' ? 'Điều phối & Hub' : (rawRole == 'ACCOUNTANT' ? ((isHubAccountant != null && isHubAccountant) ? 'Thu ngân Hub' : 'Kế toán Trung tâm') : rawRole))}">Quản trị viên</div>
             </div>
         </div>
         <button type="button" data-ops-logout class="le-btn-icon" title="Đăng xuất" aria-label="Đăng xuất">

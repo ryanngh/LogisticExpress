@@ -158,8 +158,27 @@
 
     function renderStaffProfileCell(u) {
         const sp = u && u.staffProfile;
-        if (!sp) return '<span class="text-muted small">Chưa gán Hub</span>';
+        const isAccountant = Array.isArray(u?.roles) && u.roles.includes('ROLE_ACCOUNTANT');
+        if (!sp) {
+            return isAccountant
+                ? '<span class="le-badge le-badge-danger">Thiếu StaffProfile</span>'
+                : '<span class="text-muted small">Chưa gán Hub</span>';
+        }
         const esc = global.opsCommon.escapeHtml;
+        if (isAccountant) {
+            if (sp.financeScope === 'CENTRAL') {
+                return '<div class="small fw-semibold">' + esc(sp.employeeCode) + ' · Toàn hệ thống</div>' +
+                    '<div class="text-muted" style="font-size:11px;">Phạm vi: CENTRAL</div>';
+            }
+            if (sp.financeScope === 'HUB') {
+                const hub = sp.hubId ? hubById.get(sp.hubId) : null;
+                const hubName = hub ? hub.name : (sp.hubId ? 'Hub đã gán' : 'Chưa gán Hub');
+                return '<div class="small fw-semibold">' + esc(sp.employeeCode) + ' · ' + esc(hubName) + '</div>' +
+                    '<div class="text-muted" style="font-size:11px;">Phạm vi: HUB</div>';
+            }
+            return '<div class="small fw-semibold">' + esc(sp.employeeCode) + '</div>' +
+                '<span class="le-badge le-badge-warning">Thiếu FinanceScope</span>';
+        }
         const hub = hubById.get(sp.hubId);
         const hubName = hub ? hub.name : 'Hub đã gán';
         const isShipper = Array.isArray(u.roles) && u.roles.includes('ROLE_SHIPPER');
@@ -270,9 +289,42 @@
         });
     }
 
+    function hasAccountantRoleSelected() {
+        return Array.from(document.querySelectorAll('.staff-role-cb:checked')).some(function (cb) {
+            return cb.value === 'ROLE_ACCOUNTANT';
+        });
+    }
+
     function syncStaffVehicleFieldsVisibility() {
         const box = document.getElementById('sp-vehicle-fields');
         if (box) box.classList.toggle('d-none', !hasShipperRoleSelected());
+
+        const isAcc = hasAccountantRoleSelected();
+        const scopeWrap = document.getElementById('sp-finance-scope-wrap');
+        const scopeSel = document.getElementById('sp-finance-scope');
+        const hubWrap = document.getElementById('sp-hub-wrap');
+        const hubSel = document.getElementById('sp-hub-id');
+        if (scopeWrap) scopeWrap.classList.toggle('d-none', !isAcc);
+        if (isAcc && scopeSel && scopeSel.value === 'CENTRAL') {
+            if (hubWrap) hubWrap.classList.add('d-none');
+            if (hubSel) hubSel.value = '';
+        } else if (hubWrap) {
+            hubWrap.classList.remove('d-none');
+        }
+    }
+
+    function syncProfileOnlyFinanceVisibility(isAcc) {
+        const scopeWrap = document.getElementById('po-finance-scope-wrap');
+        const scopeSel = document.getElementById('po-finance-scope');
+        const hubWrap = document.getElementById('po-hub-wrap');
+        const hubSel = document.getElementById('po-hub-id');
+        if (scopeWrap) scopeWrap.classList.toggle('d-none', !isAcc);
+        const isCentral = isAcc && scopeSel && scopeSel.value === 'CENTRAL';
+        if (hubWrap) hubWrap.classList.toggle('d-none', isCentral);
+        if (hubSel) {
+            hubSel.required = !isCentral;
+            if (isCentral) hubSel.value = '';
+        }
     }
 
     function toggleProfileFields(show) {
@@ -332,6 +384,7 @@
 
         if (user.staffProfile) {
             toggleProfileFields(true);
+            document.getElementById('sp-finance-scope').value = user.staffProfile.financeScope || '';
             document.getElementById('sp-hub-id').value = user.staffProfile.hubId || '';
             document.getElementById('sp-employee-code').value = user.staffProfile.employeeCode || '';
             document.getElementById('sp-vehicle-plate').value = user.staffProfile.vehiclePlate || '';
@@ -339,12 +392,14 @@
             document.getElementById('sp-max-orders').value = user.staffProfile.maxOrdersPerShift || 35;
         } else {
             toggleProfileFields(false);
+            document.getElementById('sp-finance-scope').value = '';
             document.getElementById('sp-hub-id').value = '';
             document.getElementById('sp-employee-code').value = '';
             document.getElementById('sp-vehicle-plate').value = '';
             document.getElementById('sp-max-capacity').value = 50000;
             document.getElementById('sp-max-orders').value = 35;
         }
+        syncStaffVehicleFieldsVisibility();
 
         staffModalInstance.show();
     }
@@ -358,15 +413,19 @@
         document.getElementById('profileOnlyUserLabel').textContent = (user.fullName || user.username) + ' (@' + user.username + ')';
 
         const isShipperUser = Array.isArray(user.roles) && user.roles.includes('ROLE_SHIPPER');
+        const isAccUser = Array.isArray(user.roles) && user.roles.includes('ROLE_ACCOUNTANT');
         const poVehBox = document.getElementById('po-vehicle-fields');
         if (poVehBox) poVehBox.classList.toggle('d-none', !isShipperUser);
 
         const sp = user.staffProfile || {};
+        const poScopeSel = document.getElementById('po-finance-scope');
+        if (poScopeSel) poScopeSel.value = sp.financeScope || '';
         document.getElementById('po-hub-id').value = sp.hubId || '';
         document.getElementById('po-employee-code').value = sp.employeeCode || '';
         document.getElementById('po-vehicle-plate').value = isShipperUser ? (sp.vehiclePlate || '') : '';
         document.getElementById('po-max-capacity').value = isShipperUser ? (sp.maxCapacityGram || 50000) : '';
         document.getElementById('po-max-orders').value = isShipperUser ? (sp.maxOrdersPerShift || 35) : '';
+        syncProfileOnlyFinanceVisibility(isAccUser);
 
         profileOnlyModalInstance.show();
     }
@@ -393,16 +452,27 @@
         }
 
         let staffProfile = null;
+        const isAcc = roles.includes('ROLE_ACCOUNTANT');
         if (document.getElementById('toggle-staff-profile').checked) {
-            const hubId = document.getElementById('sp-hub-id').value;
+            const financeScope = isAcc ? (document.getElementById('sp-finance-scope')?.value || null) : null;
+            const hubId = document.getElementById('sp-hub-id').value || null;
             const employeeCode = document.getElementById('sp-employee-code').value.trim();
-            if (!hubId || !employeeCode) {
-                showFormError('staffFormError', 'Khi gán hồ sơ Hub, vui lòng chọn Hub trực thuộc và nhập Mã nhân viên.');
+            if (isAcc && !financeScope) {
+                showFormError('staffFormError', 'Tài khoản Kế toán bắt buộc phải chọn Phạm vi tài chính (HUB hoặc CENTRAL).');
+                return;
+            }
+            if ((!isAcc || financeScope === 'HUB') && !hubId) {
+                showFormError('staffFormError', 'Vui lòng chọn Hub trực thuộc.');
+                return;
+            }
+            if (!employeeCode) {
+                showFormError('staffFormError', 'Vui lòng nhập Mã nhân viên.');
                 return;
             }
             const isShipper = roles.includes('ROLE_SHIPPER');
             staffProfile = {
-                hubId: hubId,
+                hubId: (isAcc && financeScope === 'CENTRAL') ? null : hubId,
+                financeScope: financeScope,
                 employeeCode: employeeCode,
                 vehiclePlate: isShipper ? (document.getElementById('sp-vehicle-plate').value.trim() || null) : null,
                 maxCapacityGram: isShipper ? (Number(document.getElementById('sp-max-capacity').value) || 50000) : null,
@@ -462,15 +532,25 @@
         showFormError('profileOnlyError', '');
 
         const userId = document.getElementById('po-user-id').value;
-        const hubId = document.getElementById('po-hub-id').value;
+        const user = allStaff.find(function (u) { return u.id === userId; });
+        const isAcc = user && Array.isArray(user.roles) && user.roles.includes('ROLE_ACCOUNTANT');
+        const financeScope = isAcc ? (document.getElementById('po-finance-scope')?.value || null) : null;
+        const hubId = document.getElementById('po-hub-id').value || null;
         const employeeCode = document.getElementById('po-employee-code').value.trim();
 
-        if (!hubId || !employeeCode) {
-            showFormError('profileOnlyError', 'Vui lòng chọn Hub trực thuộc và nhập Mã nhân viên.');
+        if (isAcc && !financeScope) {
+            showFormError('profileOnlyError', 'Tài khoản Kế toán bắt buộc phải chọn Phạm vi tài chính (HUB hoặc CENTRAL).');
+            return;
+        }
+        if ((!isAcc || financeScope === 'HUB') && !hubId) {
+            showFormError('profileOnlyError', 'Vui lòng chọn Hub trực thuộc.');
+            return;
+        }
+        if (!employeeCode) {
+            showFormError('profileOnlyError', 'Vui lòng nhập Mã nhân viên.');
             return;
         }
 
-        const user = allStaff.find(function (u) { return u.id === userId; });
         const isShipper = user && Array.isArray(user.roles) && user.roles.includes('ROLE_SHIPPER');
 
         const btn = document.getElementById('btn-submit-profile-only');
@@ -480,7 +560,8 @@
             const res = await global.apiFetch('/api/ops/users/' + encodeURIComponent(userId) + '/staff-profile', {
                 method: 'PUT',
                 body: {
-                    hubId: hubId,
+                    hubId: (isAcc && financeScope === 'CENTRAL') ? null : hubId,
+                    financeScope: financeScope,
                     employeeCode: employeeCode,
                     vehiclePlate: isShipper ? (document.getElementById('po-vehicle-plate').value.trim() || null) : null,
                     maxCapacityGram: isShipper ? (Number(document.getElementById('po-max-capacity').value) || 50000) : null,
@@ -590,6 +671,10 @@
         });
         document.querySelectorAll('.staff-role-cb').forEach(function (cb) {
             cb.addEventListener('change', syncStaffVehicleFieldsVisibility);
+        });
+        document.getElementById('sp-finance-scope')?.addEventListener('change', syncStaffVehicleFieldsVisibility);
+        document.getElementById('po-finance-scope')?.addEventListener('change', function () {
+            syncProfileOnlyFinanceVisibility(true);
         });
 
         document.getElementById('staff-table-body')?.addEventListener('click', function (e) {
