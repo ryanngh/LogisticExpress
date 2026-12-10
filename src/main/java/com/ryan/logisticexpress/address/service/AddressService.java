@@ -32,7 +32,9 @@ import java.io.InputStreamReader;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -111,6 +113,21 @@ public class AddressService {
         return wardRepository.findByAssignedHubIdOrderByCodeAsc(hubId).stream()
                 .map(WardResponse::from)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Map<UUID, List<WardResponse>> listWardsByAssignedHubIds(Collection<UUID> hubIds) {
+        if (hubIds == null || hubIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, List<WardResponse>> grouped = new LinkedHashMap<>();
+        for (Ward ward : wardRepository.findByAssignedHubIdInOrderByCodeAsc(hubIds)) {
+            if (ward.getAssignedHubId() != null) {
+                grouped.computeIfAbsent(ward.getAssignedHubId(), k -> new ArrayList<>())
+                        .add(WardResponse.from(ward));
+            }
+        }
+        return grouped;
     }
 
     @Transactional

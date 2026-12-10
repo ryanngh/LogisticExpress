@@ -4,6 +4,8 @@
     const DEFAULT_CENTER = [10.7769, 106.7009];
     const MINIMAL_TILE_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}';
     const MINIMAL_ATTRIBUTION = 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ';
+    const STREET_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+    const STREET_ATTRIBUTION = '&copy; OpenStreetMap contributors';
     let googleMapsPromise = null;
     let mapLibrePromise = null;
     let leafletPromise = null;
@@ -172,10 +174,11 @@
             zoomControl: true
         });
 
-        L.tileLayer(MINIMAL_TILE_URL, {
-            attribution: MINIMAL_ATTRIBUTION,
+        const useStreetTiles = opts.tileStyle === 'street';
+        L.tileLayer(useStreetTiles ? STREET_TILE_URL : MINIMAL_TILE_URL, {
+            attribution: useStreetTiles ? STREET_ATTRIBUTION : MINIMAL_ATTRIBUTION,
             minZoom: minZoom,
-            maxNativeZoom: 16,
+            maxNativeZoom: useStreetTiles ? 19 : 16,
             maxZoom: maxZoom
         }).addTo(map);
 
@@ -232,8 +235,15 @@
                 const marker = L.marker([Number(opts.lat), Number(opts.lng)], {
                     icon: buildLeafletIcon(opts),
                     title: opts.title || '',
-                    zIndexOffset: zOffset
+                    zIndexOffset: zOffset,
+                    draggable: !!opts.draggable
                 });
+                if (opts.draggable && typeof opts.onDragEnd === 'function') {
+                    marker.on('dragend', function () {
+                        const pos = marker.getLatLng();
+                        opts.onDragEnd(pos.lat, pos.lng);
+                    });
+                }
                 if (opts.popupHtml) {
                     marker.bindPopup(opts.popupHtml, { maxWidth: 280 });
                 }
@@ -371,6 +381,15 @@
                     map.on('zoomend', function () { fn(map.getZoom()); });
                 }
             },
+            onMapClick: function (fn) {
+                if (typeof fn === 'function') {
+                    map.on('click', function (e) { fn(e.latlng.lat, e.latlng.lng); });
+                }
+            },
+            setView: function (lat, lng, zoom) {
+                const targetZoom = zoom != null ? Math.max(minZoom, Math.min(maxZoom, Number(zoom))) : map.getZoom();
+                map.setView([Number(lat), Number(lng)], targetZoom, { animate: true });
+            },
             resize: function () {
                 map.invalidateSize();
             },
@@ -464,6 +483,7 @@
                     position: { lat: Number(opts.lat), lng: Number(opts.lng) },
                     map: group.visible ? map : null,
                     title: opts.title || '',
+                    draggable: !!opts.draggable,
                     icon: {
                         url: iconMeta.url,
                         scaledSize: new gmaps.Size(iconMeta.w, iconMeta.h),
@@ -471,6 +491,12 @@
                     },
                     zIndex: opts.shape === 'depot' ? 200 : (opts.shape === 'live' ? 300 : 100)
                 });
+                if (opts.draggable && typeof opts.onDragEnd === 'function') {
+                    marker.addListener('dragend', function () {
+                        const pos = marker.getPosition();
+                        opts.onDragEnd(pos.lat(), pos.lng());
+                    });
+                }
                 const entry = { marker: marker, opts: opts, groupId: opts.groupId || '__default__' };
                 group.markers.push(entry);
                 if (opts.id) markersById.set(String(opts.id), entry);
@@ -583,6 +609,17 @@
                     map.addListener('zoom_changed', function () { fn(map.getZoom()); });
                 }
             },
+            onMapClick: function (fn) {
+                if (typeof fn === 'function') {
+                    map.addListener('click', function (e) {
+                        if (e && e.latLng) fn(e.latLng.lat(), e.latLng.lng());
+                    });
+                }
+            },
+            setView: function (lat, lng, zoom) {
+                map.panTo({ lat: Number(lat), lng: Number(lng) });
+                if (zoom != null) map.setZoom(Number(zoom));
+            },
             resize: function () {
                 gmaps.event.trigger(map, 'resize');
             },
@@ -661,8 +698,14 @@
             addMarker: function (opts) {
                 const group = ensureGroup(opts.groupId);
                 const dom = createPinDomElement(opts);
-                const marker = new maplibregl.Marker({ element: dom })
+                const marker = new maplibregl.Marker({ element: dom, draggable: !!opts.draggable })
                     .setLngLat([Number(opts.lng), Number(opts.lat)]);
+                if (opts.draggable && typeof opts.onDragEnd === 'function') {
+                    marker.on('dragend', function () {
+                        const pos = marker.getLngLat();
+                        opts.onDragEnd(pos.lat, pos.lng);
+                    });
+                }
                 if (group.visible) marker.addTo(map);
                 const entry = { marker: marker, dom: dom, opts: opts, groupId: opts.groupId || '__default__' };
                 group.markers.push(entry);
@@ -766,6 +809,18 @@
                 if (typeof fn === 'function') {
                     map.on('zoomend', function () { fn(map.getZoom()); });
                 }
+            },
+            onMapClick: function (fn) {
+                if (typeof fn === 'function') {
+                    map.on('click', function (e) {
+                        if (e && e.lngLat) fn(e.lngLat.lat, e.lngLat.lng);
+                    });
+                }
+            },
+            setView: function (lat, lng, zoom) {
+                const flyOpts = { center: [Number(lng), Number(lat)] };
+                if (zoom != null) flyOpts.zoom = Number(zoom);
+                map.flyTo(flyOpts);
             },
             resize: function () { map.resize(); },
             destroy: function () {
@@ -972,6 +1027,8 @@
             },
             getZoom: function () { return 6; },
             onZoom: function () {},
+            onMapClick: function () {},
+            setView: function () { redraw(); },
             resize: function () { redraw(); },
             destroy: function () {
                 groups.clear();

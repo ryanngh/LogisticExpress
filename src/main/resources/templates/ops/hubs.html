@@ -162,7 +162,7 @@
                                         <i data-lucide="search" style="width:15px;height:15px;" aria-hidden="true"></i>
                                     </span>
                                     <input type="text" id="filter-hub-search" class="form-control border-start-0 ps-0"
-                                           placeholder="Mã Hub, tên Hub hoặc mã Phường/Xã..." style="font-size:13px;">
+                                           placeholder="Mã Hub, tên Hub hoặc tên/mã Phường/Xã..." style="font-size:13px;">
                                 </div>
                             </div>
                             <div class="col-6 col-lg-2">
@@ -589,7 +589,7 @@
                 </div>
                 <div class="col-6">
                     <div class="le-metric-box">
-                        <div class="small text-muted">Phường/Xã phụ trách</div>
+                        <div class="small text-muted" id="drawer-hub-ward-label">Phường/Xã phụ trách</div>
                         <div class="fw-bold fs-5 le-tabular mt-1" id="drawer-hub-ward-count">0</div>
                     </div>
                 </div>
@@ -656,9 +656,8 @@
 
     <!-- Modal 1: Create / Edit Hub (ADMIN) -->
     <div class="modal fade" id="hubFormModal" tabindex="-1" aria-labelledby="hubFormModalTitle" aria-hidden="true">
-        <div class="modal-dialog modal-lg modal-dialog-centered">
-            <div class="modal-content">
-                <form id="hub-form" novalidate>
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <form id="hub-form" class="modal-content" novalidate>
                     <div class="modal-header">
                         <h2 class="modal-title h5 fw-bold" id="hubFormModalTitle">Tạo điểm Hub mới</h2>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
@@ -730,12 +729,36 @@
                             </div>
 
                             <div class="col-12">
-                                <div class="d-flex flex-wrap align-items-center gap-2">
-                                    <span class="small text-muted">Chọn nhanh khu vực:</span>
-                                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-preset-coord="10.8506,106.7719">TP.HCM (Thủ Đức)</button>
-                                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-preset-coord="21.0285,105.8542">Hà Nội</button>
-                                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-preset-coord="16.0544,108.2022">Đà Nẵng</button>
-                                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-preset-coord="10.0452,105.7469">Cần Thơ</button>
+                                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                                    <div class="d-flex flex-wrap align-items-center gap-2">
+                                        <span class="small text-muted">Chọn nhanh khu vực:</span>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-preset-coord="10.8506,106.7719">TP.HCM (Thủ Đức)</button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-preset-coord="21.0285,105.8542">Hà Nội</button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-preset-coord="16.0544,108.2022">Đà Nẵng</button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-preset-coord="10.0452,105.7469">Cần Thơ</button>
+                                    </div>
+                                    <button type="button" id="btn-toggle-hf-map"
+                                            class="btn btn-outline-danger btn-sm d-inline-flex align-items-center gap-1"
+                                            aria-expanded="false" aria-controls="hf-map-picker-wrap">
+                                        <i data-lucide="map-pin" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                        <span id="btn-toggle-hf-map-label">Chọn trên bản đồ</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="col-12 d-none" id="hf-map-picker-wrap">
+                                <div class="rounded border bg-light overflow-hidden">
+                                    <div class="px-3 py-2 border-bottom bg-white d-flex flex-wrap align-items-center justify-content-between gap-2">
+                                        <span class="small text-muted">Nhấp lên bản đồ hoặc kéo ghim để chọn tọa độ Hub</span>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <span id="hf-map-coords-readout" class="font-monospace small fw-semibold text-dark le-tabular">Chưa chọn tọa độ</span>
+                                            <button type="button" id="btn-hf-map-locate" class="btn btn-outline-secondary btn-sm py-0 px-2 d-inline-flex align-items-center gap-1" title="Lấy tọa độ hiện tại từ trình duyệt">
+                                                <i data-lucide="locate-fixed" style="width:13px;height:13px;" aria-hidden="true"></i>
+                                                <span>Vị trí hiện tại</span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div id="hf-map-picker" style="height:280px;width:100%;cursor:crosshair;"></div>
                                 </div>
                             </div>
                         </div>
@@ -744,8 +767,7 @@
                         <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
                         <button type="submit" id="btn-save-hub" class="le-btn le-btn-primary">Lưu thông tin Hub</button>
                     </div>
-                </form>
-            </div>
+            </form>
         </div>
     </div>
 
