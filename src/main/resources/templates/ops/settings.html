@@ -23,23 +23,17 @@
 
             <!-- Page Header -->
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
-                <div>
-                    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-                        <h1 class="le-ops-page-title">Cấu hình hệ thống &amp; Nhật ký Audit</h1>
-                        <span class="le-badge le-badge-teal">Luật 91/2025/QH15</span>
-                    </div>
-                    <p class="le-ops-page-subtitle">
-                        Quản lý hồ sơ bảo mật tài khoản, tham số quy chuẩn vận hành, ma trận phân quyền RBAC và nhật ký kiểm toán truy cập.
-                    </p>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <h1 class="le-ops-page-title">Cấu hình &amp; Nhật ký</h1>
+                    <span class="le-dash-scope-tag">Luật 91/2025/QH15</span>
                 </div>
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                    <button type="button" id="btn-refresh-settings" class="le-btn le-btn-tertiary">
+                    <button type="button" id="btn-refresh-settings" class="le-btn le-btn-tertiary le-dash-btn-icon" title="Làm mới" aria-label="Làm mới">
                         <i data-lucide="refresh-cw" style="width:15px;height:15px;" aria-hidden="true"></i>
-                        <span>Làm mới</span>
                     </button>
                     <button type="button" id="btn-settings-logout" class="le-btn le-btn-tertiary" style="color:var(--le-primary-hover);">
                         <i data-lucide="log-out" style="width:15px;height:15px;" aria-hidden="true"></i>
-                        <span>Đăng xuất phiên</span>
+                        <span>Đăng xuất</span>
                     </button>
                 </div>
             </div>
@@ -47,13 +41,13 @@
             <!-- 3 Underline Tabs -->
             <div class="le-tabs mb-4" role="tablist" aria-label="Nhóm cấu hình và kiểm toán">
                 <button type="button" role="tab" aria-selected="true" class="le-tab-btn is-active" data-set-tab="panel-account">
-                    Tài khoản &amp; Bảo mật
+                    Tài khoản
                 </button>
                 <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-set-tab="panel-system">
-                    Tham số vận hành &amp; RBAC
+                    Tham số &amp; Phân quyền
                 </button>
                 <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-set-tab="panel-audit">
-                    Nhật ký hoạt động (<span id="tab-audit-count">0</span>)
+                    Nhật ký (<span id="tab-audit-count" class="le-tabular">0</span>)
                 </button>
             </div>
 
@@ -120,9 +114,8 @@
 
                     <!-- Change Password & Session Security -->
                     <div class="col-12 col-lg-5 d-flex flex-column gap-4">
-                        <div class="le-card le-card-accent-top p-4">
-                            <h2 class="h6 fw-bold mb-1">Đổi mật khẩu đăng nhập</h2>
-                            <p class="small text-muted mb-3">Mật khẩu mới tối thiểu 6 ký tự; nên kết hợp chữ hoa, chữ thường, số và ký tự đặc biệt.</p>
+                        <div class="le-card p-4">
+                            <h2 class="le-section-title-md mb-3">Đổi mật khẩu</h2>
 
                             <div id="pwd-form-msg" class="alert d-none py-2 small" role="alert"></div>
 
@@ -182,8 +175,7 @@
                     <!-- Operational Constants -->
                     <div class="col-12 col-lg-6">
                         <div class="le-card p-4 h-100">
-                            <h2 class="h6 fw-bold mb-1">Quy chuẩn vận hành</h2>
-                            <p class="small text-muted mb-3">Các quy tắc tính cước và xử lý vận đơn đang áp dụng toàn hệ thống.</p>
+                            <h2 class="le-section-title-md mb-3">Quy chuẩn vận hành</h2>
 
                             <div class="d-flex flex-column gap-2 small">
                                 <div class="le-ops-list-item">
@@ -213,8 +205,7 @@
                     <!-- Local Console Preferences -->
                     <div class="col-12 col-lg-6">
                         <div class="le-card p-4 h-100">
-                            <h2 class="h6 fw-bold mb-1">Tùy chọn hiển thị &amp; Bảo vệ thông tin cá nhân</h2>
-                            <p class="small text-muted mb-3">Lưu riêng trên trình duyệt của bạn, hỗ trợ che số điện thoại khách hàng khi làm việc nơi công cộng.</p>
+                            <h2 class="le-section-title-md mb-3">Tùy chọn hiển thị</h2>
 
                             <div class="d-flex flex-column gap-3">
                                 <div class="form-check form-switch">
@@ -251,8 +242,7 @@
                 <!-- RBAC Matrix -->
                 <div class="le-card">
                     <div class="p-3 p-lg-4 border-bottom">
-                        <h2 class="h6 fw-bold mb-0">Ma trận phân quyền nội bộ (RBAC &amp; Separation of Duties)</h2>
-                        <div class="small text-muted">Đối chiếu quyền truy cập của 3 vai trò vận hành nội bộ (ADMIN, DISPATCHER, ACCOUNTANT) trên cổng Ops.</div>
+                        <h2 class="le-section-title-md">Ma trận phân quyền</h2>
                     </div>
                     <div class="table-responsive">
                         <table class="table le-table text-center">

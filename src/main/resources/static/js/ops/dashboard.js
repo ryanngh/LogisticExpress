@@ -204,15 +204,14 @@
 
     function setLoadingState() {
         showErrorBanner(null);
-        const barSkel = '<div class="le-skeleton" style="height:176px;width:100%;"></div>';
         const chartOv = document.getElementById('chart-shipment-overview');
         const chartRev = document.getElementById('chart-revenue-analytics');
         const chartPerf = document.getElementById('chart-delivery-performance');
         const hubList = document.getElementById('ops-hub-list');
-        if (chartOv) chartOv.innerHTML = barSkel;
+        if (chartOv) chartOv.innerHTML = '<div class="le-skeleton" style="height:220px;width:100%;"></div>';
         if (chartRev) chartRev.innerHTML = '<div class="le-skeleton" style="height:160px;width:100%;"></div>';
-        if (chartPerf) chartPerf.innerHTML = '<div class="le-skeleton" style="height:56px;width:100%;"></div><div class="le-skeleton" style="height:56px;width:100%;"></div><div class="le-skeleton" style="height:56px;width:100%;"></div>';
-        if (hubList) hubList.innerHTML = '<div class="le-skeleton" style="height:52px;width:100%;"></div><div class="le-skeleton" style="height:52px;width:100%;"></div>';
+        if (chartPerf) chartPerf.innerHTML = '<div class="le-skeleton mb-2" style="height:40px;width:100%;"></div><div class="le-skeleton mb-2" style="height:40px;width:100%;"></div><div class="le-skeleton" style="height:40px;width:100%;"></div>';
+        if (hubList) hubList.innerHTML = '<div class="le-skeleton" style="height:38px;width:100%;"></div><div class="le-skeleton" style="height:38px;width:100%;"></div>';
     }
 
     function deriveStatusGroups() {
@@ -283,10 +282,10 @@
 
     function computePendingCodFromLedger() {
         if (state.codLedgerForbidden) {
-            return { available: false, reason: 'Chỉ hiển thị với Quản trị viên hoặc Kế toán', amount: 0, truncated: false };
+            return { available: false, reason: 'Không có quyền xem', amount: 0, truncated: false };
         }
         if (state.codLedgerError) {
-            return { available: false, reason: 'Không tải được sổ cái COD', amount: 0, truncated: false };
+            return { available: false, reason: 'Lỗi tải sổ cái', amount: 0, truncated: false };
         }
         let collected = 0;
         let settled = 0;
@@ -328,9 +327,9 @@
         if (!labelEl) return;
         if (state.activeRange === 'realtime') {
             const q = getQuarterInfo(state.toDate);
-            labelEl.textContent = 'Realtime · Quý ' + q.quarter + '/' + q.year;
+            labelEl.textContent = 'Quý ' + q.quarter + '/' + q.year;
         } else if (state.activeRange === 'today') {
-            labelEl.textContent = 'Hôm nay · ' + formatDisplayDate(state.toDate);
+            labelEl.textContent = formatDisplayDate(state.toDate);
         } else {
             labelEl.textContent = formatDisplayDate(state.fromDate) + ' – ' + formatDisplayDate(state.toDate);
         }
@@ -374,24 +373,27 @@
 
         const qInfo = getQuarterInfo(state.toDate);
         const rangeText = state.activeRange === 'realtime'
-            ? ('Quý ' + qInfo.quarter + '/' + qInfo.year)
+            ? ('Q' + qInfo.quarter + '/' + qInfo.year)
             : (state.activeRange === 'today' ? 'Hôm nay' : (state.activeRange === '7d' ? '7 ngày' : '30 ngày'));
         setText('kpi-total-badge', rangeText);
         setText('kpi-total-shipments', c.formatNumber(g.total));
+        setText('kpi-total-sub', successRate != null
+            ? ('Đạt ' + formatPercent(successRate) + ' · ' + c.formatNumber(g.delivering) + ' đang giao')
+            : (c.formatNumber(g.pending) + ' chờ lấy · ' + c.formatNumber(g.transit) + ' trung chuyển'));
         setText('kpi-pending-shipments', c.formatNumber(g.pending));
         setText('kpi-transit-shipments', c.formatNumber(g.transit));
         setText('kpi-delivering-shipments', c.formatNumber(g.delivering));
         setText('kpi-delivered-shipments', c.formatNumber(g.delivered));
         setText('kpi-failed-shipments', c.formatNumber(g.failed));
 
-        setText('kpi-hub-badge', state.hubs.length + ' Hub');
-        setText('kpi-shipper-badge', state.staffForbidden ? 'Chờ giao' : (shipperCount + ' Shipper'));
+        setText('kpi-hub-badge', state.hubs.length > 0 ? (state.hubs.length + ' Hub') : '');
+        setText('kpi-shipper-badge', state.staffForbidden ? '' : (shipperCount + ' Shipper'));
         setText('kpi-success-rate', successRate != null ? formatPercent(successRate) : '—');
         setText('kpi-fail-rate', failRate != null ? formatPercent(failRate) : '—');
 
         const failPill = document.getElementById('kpi-fail-rate');
         if (failPill) {
-            failPill.className = 'le-pill le-tabular ' + (g.failed > 0 ? 'le-pill-rose' : 'le-pill-neutral');
+            failPill.className = 'le-dash-meta le-tabular' + (g.failed > 0 ? ' is-danger' : '');
         }
         const failVal = document.getElementById('kpi-failed-shipments');
         if (failVal) {
@@ -409,15 +411,19 @@
             actionCard.classList.remove('is-alert-active', 'is-warning-active');
             if (actionNeededCount > 0) {
                 actionCard.classList.add('is-alert-active');
-                actionBadge.className = 'le-pill le-pill-rose';
+                actionBadge.className = 'le-dash-meta is-danger';
                 actionBadge.textContent = 'Cần xử lý';
                 actionVal.style.color = 'var(--le-primary-hover)';
-                actionSub.textContent = 'Thất bại: ' + (g.deliveryFailed + g.refused) + ' · Giữ hoàn: ' + g.onHold + ' · Quá hạn: ' + overdueActiveWithoutFailed;
+                const parts = [];
+                if (g.deliveryFailed + g.refused > 0) parts.push((g.deliveryFailed + g.refused) + ' thất bại');
+                if (g.onHold > 0) parts.push(g.onHold + ' giữ hoàn');
+                if (overdueActiveWithoutFailed > 0) parts.push(overdueActiveWithoutFailed + ' quá hạn');
+                actionSub.textContent = parts.join(' · ') || 'Cần kiểm tra';
             } else {
-                actionBadge.className = 'le-pill le-pill-success';
+                actionBadge.className = 'le-dash-meta is-good';
                 actionBadge.textContent = 'Ổn định';
                 actionVal.style.color = 'var(--le-on-surface)';
-                actionSub.textContent = 'Không có đơn lỗi hoặc quá hạn cần can thiệp';
+                actionSub.textContent = 'Không có sự cố';
             }
         }
 
@@ -432,9 +438,9 @@
         });
         setText('kpi-total-revenue', formatCompactVnd(shippingRevenue));
         if (state.shipments.length > 0) {
-            setText('kpi-revenue-sub', 'Cước cơ bản: ' + formatCompactVnd(baseFeeSum) + ' · Bảo hiểm: ' + formatCompactVnd(insFeeSum) + ' (không gồm COD)');
+            setText('kpi-revenue-sub', 'Cước ' + formatCompactVnd(baseFeeSum) + ' · BH ' + formatCompactVnd(insFeeSum));
         } else {
-            setText('kpi-revenue-sub', 'Tổng cước vận chuyển và bảo hiểm (không gồm COD)');
+            setText('kpi-revenue-sub', 'Cước & phí dịch vụ');
         }
 
         const codInfo = computePendingCodFromLedger();
@@ -444,23 +450,21 @@
             setText('kpi-total-cod', formatCompactVnd(codInfo.amount));
             if (codValEl) codValEl.style.color = codInfo.amount > 0 ? 'var(--le-wine)' : 'var(--le-on-surface)';
             if (codBadgeEl) {
-                codBadgeEl.className = 'le-pill le-tabular ' + (codInfo.amount > 0 ? 'le-pill-warning' : 'le-pill-neutral');
-                codBadgeEl.textContent = codInfo.amount > 0 ? 'Chờ quyết toán' : 'Đã cân đối';
+                codBadgeEl.className = 'le-dash-meta le-tabular' + (codInfo.amount > 0 ? ' is-warning' : '');
+                codBadgeEl.textContent = codInfo.amount > 0 ? 'Chờ trả Shop' : 'Đã cân đối';
             }
-            setText('kpi-cod-sub', codInfo.truncated
-                ? 'Tính trên 200 giao dịch sổ cái COD gần nhất (cần API tổng hợp COD)'
-                : 'Tiền hàng COD đã thu hộ chưa quyết toán cho Shop');
+            setText('kpi-cod-sub', codInfo.truncated ? '200 giao dịch gần nhất' : 'Chưa quyết toán Shop');
         } else {
             setText('kpi-total-cod', '—');
             if (codValEl) codValEl.style.color = 'var(--le-muted)';
             if (codBadgeEl) {
-                codBadgeEl.className = 'le-pill le-pill-neutral';
-                codBadgeEl.textContent = 'Hạn chế';
+                codBadgeEl.className = 'le-dash-meta';
+                codBadgeEl.textContent = '';
             }
             setText('kpi-cod-sub', codInfo.reason);
         }
 
-        // Neutral Operational Efficiency Strip
+        // SLA & Network Metrics
         const successStripEl = document.getElementById('strip-success-rate');
         const avgStripEl = document.getElementById('strip-avg-delivery');
         const healthBadgeEl = document.getElementById('perf-health-badge');
@@ -471,10 +475,10 @@
             setText('strip-success-rate', formatPercent(successRate));
             const firstAttempt = kpi ? Number(kpi.firstAttemptSuccessRate || 0) : null;
             setText('strip-success-note', firstAttempt != null
-                ? 'Giao thành công lần đầu: ' + formatPercent(firstAttempt)
-                : 'Trên tổng ' + c.formatNumber(finished) + ' đơn có kết quả');
+                ? 'Lần đầu ' + formatPercent(firstAttempt)
+                : c.formatNumber(finished) + ' đơn hoàn tất');
             if (successStripEl) {
-                successStripEl.className = 'le-ops-perf-value le-tabular';
+                successStripEl.classList.remove('is-danger', 'is-warning', 'is-good');
                 if (successRate < 70) {
                     successStripEl.classList.add('is-danger');
                     hasDanger = true;
@@ -487,57 +491,50 @@
             }
         } else {
             setText('strip-success-rate', '—');
-            setText('strip-success-note', 'Chưa có đơn hoàn tất trong kỳ');
-            if (successStripEl) successStripEl.className = 'le-ops-perf-value le-tabular';
+            setText('strip-success-note', '');
+            if (successStripEl) successStripEl.classList.remove('is-danger', 'is-warning', 'is-good');
         }
 
         const avgHours = kpi ? Number(kpi.avgDeliveryHours || 0) : 0;
         if (g.delivered > 0 && avgHours > 0) {
-            setText('strip-avg-delivery', avgHours.toFixed(1).replace('.', ',') + ' giờ');
+            setText('strip-avg-delivery', avgHours.toFixed(1).replace('.', ',') + 'h');
             if (avgStripEl) {
-                avgStripEl.className = 'le-ops-perf-value le-tabular';
+                avgStripEl.classList.remove('is-warning');
                 if (avgHours > 48) {
                     avgStripEl.classList.add('is-warning');
                     hasWarning = true;
                 }
             }
-            setText('strip-avg-note', avgHours > 48 ? 'Vượt ngưỡng cam kết chuẩn 48 giờ' : 'Trong ngưỡng cam kết chuẩn 48 giờ');
+            setText('strip-avg-note', avgHours > 48 ? 'Vượt chuẩn 48h' : 'Chuẩn ≤ 48h');
         } else {
             setText('strip-avg-delivery', '—');
-            if (avgStripEl) avgStripEl.className = 'le-ops-perf-value le-tabular';
-            setText('strip-avg-note', 'Chưa có dữ liệu giao thành công');
+            if (avgStripEl) avgStripEl.classList.remove('is-warning');
+            setText('strip-avg-note', 'Chuẩn ≤ 48h');
         }
 
         if (!state.shopUsersForbidden) {
             const activeShops = state.shopUsers.filter(function (u) { return u.status === 'ACTIVE'; }).length;
             setText('strip-active-shops', c.formatNumber(activeShops));
-            setText('strip-shops-note', 'Trên tổng ' + c.formatNumber(state.shopUsers.length) + ' tài khoản Shop');
         } else {
             const distinctShops = new Set(state.shipments.map(function (s) { return s.shopId; }).filter(Boolean));
             setText('strip-active-shops', c.formatNumber(distinctShops.size));
-            setText('strip-shops-note', 'Shop có phát sinh đơn trong kỳ');
         }
 
-        const regionalHubs = state.hubs.filter(function (h) { return h.level === 'REGIONAL_HUB'; }).length;
-        const localOffices = state.hubs.length - regionalHubs;
         setText('strip-hub-count', c.formatNumber(state.hubs.length));
-        setText('strip-hub-note', state.hubs.length > 0
-            ? (regionalHubs + ' Hub vùng · ' + localOffices + ' Bưu cục')
-            : 'Chưa cấu hình Hub');
 
         if (healthBadgeEl) {
             if (hasDanger) {
-                healthBadgeEl.className = 'le-pill le-pill-rose';
-                healthBadgeEl.textContent = 'Cảnh báo hiệu suất';
+                healthBadgeEl.className = 'le-dash-meta is-danger';
+                healthBadgeEl.textContent = 'Cảnh báo SLA';
             } else if (hasWarning) {
-                healthBadgeEl.className = 'le-pill le-pill-warning';
+                healthBadgeEl.className = 'le-dash-meta is-warning';
                 healthBadgeEl.textContent = 'Cần theo dõi';
             } else if (g.total === 0) {
-                healthBadgeEl.className = 'le-pill le-pill-neutral';
-                healthBadgeEl.textContent = 'Chưa có phát sinh';
+                healthBadgeEl.className = 'le-dash-meta';
+                healthBadgeEl.textContent = 'Chưa có đơn';
             } else {
-                healthBadgeEl.className = 'le-pill le-pill-success';
-                healthBadgeEl.textContent = 'Vận hành ổn định';
+                healthBadgeEl.className = 'le-dash-meta is-good';
+                healthBadgeEl.textContent = 'Ổn định';
             }
         }
 
@@ -549,10 +546,8 @@
         setText('vrptw-tw-violations', c.formatNumber(twViolations));
         if (batchCount > 0) {
             setText('vrptw-distance-saved', savedKm.toFixed(1).replace('.', ',') + ' km (' + savedPct.toFixed(1).replace('.', ',') + '%)');
-            setText('vrptw-summary-text', 'Hiệu quả tối ưu tuyến giao trong kỳ đã chọn');
         } else {
             setText('vrptw-distance-saved', '—');
-            setText('vrptw-summary-text', 'Chưa có đợt tối ưu tuyến nào trong kỳ này');
         }
 
         // Alert cards 2 & 3 counts
@@ -652,13 +647,9 @@
         let buckets = [];
 
         if (mode === 'day') {
-            if (subtitleEl) subtitleEl.textContent = 'Số lượng vận đơn được tạo theo ngày trong khoảng đã chọn';
+            if (subtitleEl) subtitleEl.textContent = 'Theo ngày';
             if (state.analyticsError) {
-                container.innerHTML = renderEmptyState(
-                    'alert-circle',
-                    'Không thể tải biểu đồ sản lượng vận đơn.',
-                    'Vui lòng nhấn Làm mới hoặc Thử lại để kết nối lại máy chủ.'
-                );
+                container.innerHTML = renderEmptyState('alert-circle', 'Không thể tải dữ liệu sản lượng', '');
                 refreshIcons();
                 return;
             }
@@ -668,16 +659,12 @@
                 buckets = buckets.slice(-14);
             }
         } else if (mode === 'week') {
-            if (subtitleEl) subtitleEl.textContent = 'Số lượng vận đơn được tạo theo 4 tuần gần nhất';
+            if (subtitleEl) subtitleEl.textContent = '4 tuần gần nhất';
             if (!state.weeklyAnalytics) {
                 const todayIso = getVnDateParts(new Date());
                 const res = await fetchEndpoint('/api/ops/analytics/overview?fromDate=' + addDaysIso(todayIso, -27) + '&toDate=' + todayIso);
                 if (!res.ok) {
-                    container.innerHTML = renderEmptyState(
-                        'alert-circle',
-                        'Không thể tải dữ liệu sản lượng theo tuần.',
-                        'Vui lòng thử lại sau ít phút.'
-                    );
+                    container.innerHTML = renderEmptyState('alert-circle', 'Không thể tải dữ liệu tuần', '');
                     refreshIcons();
                     return;
                 }
@@ -685,7 +672,7 @@
             }
             buckets = buildWeeklyBuckets(state.weeklyAnalytics.dailyVolumes || []);
         } else {
-            if (subtitleEl) subtitleEl.textContent = 'Số lượng vận đơn được tạo theo 6 tháng gần nhất';
+            if (subtitleEl) subtitleEl.textContent = '6 tháng gần nhất';
             if (!state.monthlyAnalytics) {
                 const todayIso = getVnDateParts(new Date());
                 const y = Number(todayIso.slice(0, 4));
@@ -694,11 +681,7 @@
                 const fromIso = firstDt.getUTCFullYear() + '-' + String(firstDt.getUTCMonth() + 1).padStart(2, '0') + '-01';
                 const res = await fetchEndpoint('/api/ops/analytics/overview?fromDate=' + fromIso + '&toDate=' + todayIso);
                 if (!res.ok) {
-                    container.innerHTML = renderEmptyState(
-                        'alert-circle',
-                        'Không thể tải dữ liệu sản lượng theo tháng.',
-                        'Vui lòng thử lại sau ít phút.'
-                    );
+                    container.innerHTML = renderEmptyState('alert-circle', 'Không thể tải dữ liệu tháng', '');
                     refreshIcons();
                     return;
                 }
@@ -709,11 +692,7 @@
 
         const totalInBuckets = buckets.reduce(function (acc, b) { return acc + b.count; }, 0);
         if (totalInBuckets === 0) {
-            container.innerHTML = renderEmptyState(
-                'bar-chart-2',
-                'Chưa có dữ liệu vận đơn trong khoảng thời gian này.',
-                'Thử chọn khoảng 7 ngày hoặc 30 ngày để xem xu hướng sản lượng.'
-            );
+            container.innerHTML = renderEmptyState('bar-chart-2', 'Chưa có vận đơn trong kỳ', '');
             refreshIcons();
             return;
         }
@@ -721,32 +700,34 @@
         const counts = buckets.map(function (b) { return b.count; });
         const maxVal = Math.max.apply(null, counts.concat([1]));
         const maxCount = Math.max.apply(null, counts);
+        const midVal = Math.round(maxVal / 2);
 
-        const chartLeft = 30;
-        const chartRight = 468;
-        const baseY = 140;
-        const maxBarH = 110;
+        const chartLeft = 40;
+        const chartRight = 664;
+        const topY = 24;
+        const baseY = 186;
+        const maxBarH = baseY - topY;
         const slotW = (chartRight - chartLeft) / buckets.length;
-        const barW = Math.min(36, Math.max(12, Math.floor(slotW * 0.56)));
+        const barW = Math.min(36, Math.max(12, Math.floor(slotW * 0.52)));
         const stepLabel = buckets.length > 10 ? 2 : 1;
 
         const barsSvg = buckets.map(function (b, idx) {
             const centerX = chartLeft + slotW * idx + slotW / 2;
             const x = (centerX - barW / 2).toFixed(1);
-            const h = b.count > 0 ? Math.max(8, Math.round((b.count / maxVal) * maxBarH)) : 3;
+            const h = b.count > 0 ? Math.max(6, Math.round((b.count / maxVal) * maxBarH)) : 2;
             const y = baseY - h;
             const isPeak = b.count > 0 && b.count === maxCount;
-            const fill = b.count === 0 ? '#E2E8F0' : (isPeak ? '#DC2626' : '#FCA5A5');
+            const fill = b.count === 0 ? '#E2E8F0' : (isPeak ? '#DC2626' : '#CBD5E1');
             const showTick = (idx % stepLabel === 0) || (idx === buckets.length - 1);
 
             return '<g class="le-svg-bar">' +
-                '<title>' + global.opsCommon.escapeHtml(b.label) + ': ' + global.opsCommon.formatNumber(b.count) + ' vận đơn</title>' +
+                '<title>' + global.opsCommon.escapeHtml(b.label) + ': ' + global.opsCommon.formatNumber(b.count) + ' đơn</title>' +
                 '<rect x="' + x + '" y="' + y + '" width="' + barW + '" height="' + h + '" rx="4" fill="' + fill + '"></rect>' +
                 (b.count > 0 && buckets.length <= 10
-                    ? '<text x="' + centerX.toFixed(1) + '" y="' + Math.max(14, y - 5) + '" text-anchor="middle" fill="#334155" font-size="10" font-weight="600" font-family="Inter, sans-serif">' + b.count + '</text>'
+                    ? '<text x="' + centerX.toFixed(1) + '" y="' + Math.max(14, y - 6) + '" text-anchor="middle" fill="' + (isPeak ? '#172033' : '#64748B') + '" font-size="11" font-weight="' + (isPeak ? '600' : '500') + '" font-family="Inter, sans-serif">' + b.count + '</text>'
                     : '') +
                 (showTick
-                    ? '<text x="' + centerX.toFixed(1) + '" y="158" text-anchor="middle" fill="' + (isPeak ? '#172033' : '#64748B') + '" font-weight="' + (isPeak ? '700' : '400') + '" font-size="10" font-family="Inter, sans-serif">' +
+                    ? '<text x="' + centerX.toFixed(1) + '" y="206" text-anchor="middle" fill="' + (isPeak ? '#172033' : '#64748B') + '" font-weight="' + (isPeak ? '600' : '400') + '" font-size="11" font-family="Inter, sans-serif">' +
                           global.opsCommon.escapeHtml(b.label) +
                       '</text>'
                     : '') +
@@ -754,10 +735,12 @@
         }).join('');
 
         container.innerHTML =
-            '<svg viewBox="0 0 480 170" class="le-svg-chart" style="height:176px;" role="img" aria-label="Biểu đồ cột sản lượng vận đơn">' +
-                '<line x1="28" y1="26" x2="468" y2="26" stroke="#E2E8F0" stroke-dasharray="3 3"></line>' +
-                '<line x1="28" y1="83" x2="468" y2="83" stroke="#E2E8F0" stroke-dasharray="3 3"></line>' +
-                '<line x1="28" y1="140" x2="468" y2="140" stroke="#CBD5E1"></line>' +
+            '<svg viewBox="0 0 680 218" class="le-svg-chart" style="height:224px;" role="img" aria-label="Biểu đồ sản lượng vận đơn">' +
+                '<text x="32" y="28" text-anchor="end" fill="#94A3B8" font-size="10" font-family="Inter, sans-serif">' + maxVal + '</text>' +
+                '<text x="32" y="109" text-anchor="end" fill="#94A3B8" font-size="10" font-family="Inter, sans-serif">' + midVal + '</text>' +
+                '<line x1="40" y1="24" x2="664" y2="24" stroke="#F1F5F9"></line>' +
+                '<line x1="40" y1="105" x2="664" y2="105" stroke="#F1F5F9"></line>' +
+                '<line x1="40" y1="186" x2="664" y2="186" stroke="#E2E8F0"></line>' +
                 barsSvg +
             '</svg>';
     }
@@ -767,11 +750,7 @@
         if (!container) return;
 
         if (state.analyticsError && state.shipmentsError) {
-            container.innerHTML = renderEmptyState(
-                'alert-circle',
-                'Không thể tải phân bố trạng thái vận đơn.',
-                'Vui lòng nhấn Thử lại để kết nối lại máy chủ.'
-            );
+            container.innerHTML = renderEmptyState('alert-circle', 'Không thể tải dữ liệu trạng thái', '');
             refreshIcons();
             return;
         }
@@ -780,35 +759,31 @@
         const total = g.pending + g.transit + g.delivering + g.delivered + g.failed + g.cancelled;
 
         if (total === 0) {
-            container.innerHTML = renderEmptyState(
-                'pie-chart',
-                'Chưa có dữ liệu vận đơn trong khoảng thời gian này.',
-                'Phân bố trạng thái sẽ tự động hiển thị khi có vận đơn phát sinh.'
-            );
+            container.innerHTML = renderEmptyState('pie-chart', 'Chưa có vận đơn', '');
             refreshIcons();
             return;
         }
 
         const slices = [
-            { label: 'Giao thành công', count: g.delivered, color: '#15803D' },
-            { label: 'Đang giao hàng', count: g.delivering, color: '#D97706' },
-            { label: 'Đang vận chuyển', count: g.transit, color: '#7F1D1D' },
-            { label: 'Chờ lấy hàng', count: g.pending, color: '#64748B' },
-            { label: 'Giao thất bại', count: g.failed, color: '#DC2626' }
+            { label: 'Thành công', count: g.delivered, color: '#15803D' },
+            { label: 'Đang giao', count: g.delivering, color: '#D97706' },
+            { label: 'Trung chuyển', count: g.transit, color: '#475569' },
+            { label: 'Chờ lấy', count: g.pending, color: '#94A3B8' },
+            { label: 'Thất bại', count: g.failed, color: '#DC2626' }
         ];
         if (g.cancelled > 0) {
             slices.push({ label: 'Đã hủy', count: g.cancelled, color: '#CBD5E1' });
         }
 
-        const circumference = 2 * Math.PI * 52;
+        const circumference = 2 * Math.PI * 48;
         let offset = 0;
         const circlesSvg = slices.map(function (sl) {
             const pct = (sl.count / total) * 100;
             const len = (pct / 100) * circumference;
             if (len <= 0) return '';
-            const svg = '<circle cx="70" cy="70" r="52" fill="none" stroke="' + sl.color + '" stroke-width="18" ' +
+            const svg = '<circle cx="64" cy="64" r="48" fill="none" stroke="' + sl.color + '" stroke-width="14" ' +
                 'stroke-dasharray="' + len.toFixed(2) + ' ' + circumference.toFixed(2) + '" ' +
-                'stroke-dashoffset="' + (-offset).toFixed(2) + '" transform="rotate(-90 70 70)"></circle>';
+                'stroke-dashoffset="' + (-offset).toFixed(2) + '" transform="rotate(-90 64 64)"></circle>';
             offset += len;
             return svg;
         }).join('');
@@ -816,25 +791,25 @@
         const legendHtml = slices.map(function (sl) {
             const pct = (sl.count / total) * 100;
             return '<div class="d-flex align-items-center justify-content-between gap-2">' +
-                '<span class="d-flex align-items-center gap-2" style="font-size:13px;color:var(--le-ink-body);">' +
-                    '<span class="le-donut-legend-dot" style="background:' + sl.color + ';"></span>' +
+                '<span class="d-flex align-items-center gap-2" style="font-size:12px;color:var(--le-ink-body);">' +
+                    '<span class="le-donut-legend-dot" style="width:8px;height:8px;background:' + sl.color + ';"></span>' +
                     global.opsCommon.escapeHtml(sl.label) +
                 '</span>' +
-                '<span class="le-tabular" style="font-size:12px;font-weight:600;color:var(--le-on-surface);">' +
-                    formatPercent(pct) + ' <span class="text-muted fw-normal">(' + global.opsCommon.formatNumber(sl.count) + ')</span>' +
+                '<span class="le-tabular" style="font-size:12px;font-weight:500;color:var(--le-on-surface);">' +
+                    global.opsCommon.formatNumber(sl.count) + ' <span class="text-muted fw-normal">· ' + formatPercent(pct) + '</span>' +
                 '</span>' +
             '</div>';
         }).join('');
 
         container.innerHTML =
-            '<div class="le-donut-layout">' +
-                '<svg viewBox="0 0 140 140" style="width:144px;height:144px;flex-shrink:0;" role="img" aria-label="Biểu đồ tròn phân bố trạng thái vận đơn">' +
-                    '<circle cx="70" cy="70" r="52" fill="none" stroke="#E2E8F0" stroke-width="18"></circle>' +
+            '<div class="le-dash-donut-stack">' +
+                '<svg viewBox="0 0 128 128" style="width:124px;height:124px;flex-shrink:0;" role="img" aria-label="Phân bố trạng thái vận đơn">' +
+                    '<circle cx="64" cy="64" r="48" fill="none" stroke="#F1F5F9" stroke-width="14"></circle>' +
                     circlesSvg +
-                    '<text x="70" y="66" text-anchor="middle" fill="#172033" font-size="18" font-weight="800" font-family="Inter, sans-serif">' + global.opsCommon.formatNumber(total) + '</text>' +
-                    '<text x="70" y="83" text-anchor="middle" fill="#64748B" font-size="10" font-family="Inter, sans-serif">Tổng đơn</text>' +
+                    '<text x="64" y="62" text-anchor="middle" fill="#172033" font-size="18" font-weight="600" font-family="Inter, sans-serif">' + global.opsCommon.formatNumber(total) + '</text>' +
+                    '<text x="64" y="77" text-anchor="middle" fill="#64748B" font-size="10" font-family="Inter, sans-serif">Tổng</text>' +
                 '</svg>' +
-                '<div class="w-100 d-flex flex-column" style="gap:9px;">' + legendHtml + '</div>' +
+                '<div class="w-100 d-flex flex-column" style="gap:8px;">' + legendHtml + '</div>' +
             '</div>';
     }
 
@@ -843,12 +818,8 @@
         if (!container) return;
 
         if (state.shipmentsError && state.analyticsError) {
-            setText('chart-revenue-badge', 'Lỗi tải dữ liệu');
-            container.innerHTML = renderEmptyState(
-                'alert-circle',
-                'Không thể tải dữ liệu phân tích doanh thu.',
-                'Vui lòng nhấn Thử lại để kết nối lại máy chủ.'
-            );
+            setText('chart-revenue-badge', 'Lỗi tải');
+            container.innerHTML = renderEmptyState('alert-circle', 'Không thể tải doanh thu', '');
             refreshIcons();
             return;
         }
@@ -860,12 +831,8 @@
         }, 0);
 
         if (state.shipments.length === 0 && totalRevenue === 0) {
-            setText('chart-revenue-badge', 'Không có doanh thu');
-            container.innerHTML = renderEmptyState(
-                'trending-up',
-                'Chưa có dữ liệu doanh thu trong khoảng thời gian này.',
-                'Doanh thu chỉ tính trên cước vận chuyển và phí dịch vụ, không gồm COD thu hộ.'
-            );
+            setText('chart-revenue-badge', '—');
+            container.innerHTML = renderEmptyState('trending-up', 'Chưa có doanh thu', '');
             refreshIcons();
             return;
         }
@@ -901,47 +868,46 @@
         }
 
         const footerHtml =
-            '<div class="d-flex flex-wrap justify-content-between gap-2 pt-2 mt-2 border-top" style="font-size:12px;color:var(--le-ink-body);">' +
-                '<span>Cước cơ bản: <strong class="le-tabular text-dark">' + c.formatVnd(baseSum) + '</strong></span>' +
-                '<span>Phí bảo hiểm / khai giá: <strong class="le-tabular text-dark">' + c.formatVnd(insSum) + '</strong></span>' +
+            '<div class="d-flex flex-wrap justify-content-between gap-2 pt-3 mt-2 border-top" style="font-size:12px;color:var(--le-muted);">' +
+                '<span>Cước cơ bản <strong class="le-tabular" style="color:var(--le-on-surface);font-weight:600;">' + c.formatVnd(baseSum) + '</strong></span>' +
+                '<span>Bảo hiểm <strong class="le-tabular" style="color:var(--le-on-surface);font-weight:600;">' + c.formatVnd(insSum) + '</strong></span>' +
             '</div>';
 
-        // If single day (Hôm nay), show clean composition breakdown bar instead of a 1-dot line
+        // Single day breakdown
         if (points.length <= 1) {
             const totalSample = Math.max(1, baseSum + insSum);
             const basePct = Math.round((baseSum / totalSample) * 100);
             const insPct = 100 - basePct;
             container.innerHTML =
                 '<div class="d-flex flex-column gap-3 py-2">' +
-                    '<div class="le-metric-box">' +
-                        '<div class="d-flex justify-content-between align-items-center mb-1">' +
-                            '<span class="small fw-semibold">Cước vận chuyển cơ bản</span>' +
-                            '<span class="le-tabular fw-bold">' + c.formatVnd(baseSum) + ' (' + basePct + '%)</span>' +
+                    '<div>' +
+                        '<div class="d-flex justify-content-between align-items-center mb-1" style="font-size:13px;">' +
+                            '<span style="color:var(--le-ink-body);">Cước cơ bản</span>' +
+                            '<span class="le-tabular fw-semibold">' + c.formatVnd(baseSum) + ' <span class="text-muted fw-normal">· ' + basePct + '%</span></span>' +
                         '</div>' +
-                        '<div class="le-progress" style="height:8px;background:var(--le-surface-subtle);">' +
+                        '<div class="le-progress" style="height:5px;background:var(--le-surface-subtle);">' +
                             '<div class="le-progress-bar" style="width:' + basePct + '%;background:var(--le-primary);"></div>' +
                         '</div>' +
                     '</div>' +
-                    '<div class="le-metric-box">' +
-                        '<div class="d-flex justify-content-between align-items-center mb-1">' +
-                            '<span class="small fw-semibold">Phí bảo hiểm / khai giá</span>' +
-                            '<span class="le-tabular fw-bold">' + c.formatVnd(insSum) + ' (' + insPct + '%)</span>' +
+                    '<div>' +
+                        '<div class="d-flex justify-content-between align-items-center mb-1" style="font-size:13px;">' +
+                            '<span style="color:var(--le-ink-body);">Phí bảo hiểm</span>' +
+                            '<span class="le-tabular fw-semibold">' + c.formatVnd(insSum) + ' <span class="text-muted fw-normal">· ' + insPct + '%</span></span>' +
                         '</div>' +
-                        '<div class="le-progress" style="height:8px;background:var(--le-surface-subtle);">' +
+                        '<div class="le-progress" style="height:5px;background:var(--le-surface-subtle);">' +
                             '<div class="le-progress-bar" style="width:' + insPct + '%;background:var(--le-success);"></div>' +
                         '</div>' +
                     '</div>' +
-                    '<div class="small text-muted">Tổng hợp trong ngày ' + formatDisplayDate(state.toDate) + ' · Không bao gồm tiền COD thu hộ.</div>' +
                 '</div>';
             return;
         }
 
         const displayPts = points.length > 14 ? points.slice(-14) : points;
         const maxRev = Math.max.apply(null, displayPts.map(function (p) { return p.revenue; }).concat([1]));
-        const leftX = 28;
-        const rightX = 462;
-        const baseY = 114;
-        const topY = 22;
+        const leftX = 20;
+        const rightX = 520;
+        const baseY = 120;
+        const topY = 20;
         const stepX = (rightX - leftX) / Math.max(1, displayPts.length - 1);
 
         const coords = displayPts.map(function (p, idx) {
@@ -956,22 +922,22 @@
 
         const labelsSvg = coords.map(function (p, idx) {
             if (idx % tickStep !== 0 && !p.isLast) return '';
-            return '<text x="' + p.x + '" y="134" text-anchor="middle" fill="' + (p.isLast ? '#172033' : '#64748B') + '" font-weight="' + (p.isLast ? '700' : '400') + '" font-size="10" font-family="Inter, sans-serif">' + p.label + '</text>';
+            return '<text x="' + p.x + '" y="140" text-anchor="middle" fill="' + (p.isLast ? '#172033' : '#64748B') + '" font-weight="' + (p.isLast ? '600' : '400') + '" font-size="10" font-family="Inter, sans-serif">' + p.label + '</text>';
         }).join('');
 
         const dotsSvg = coords.map(function (p) {
-            return '<circle cx="' + p.x + '" cy="' + p.y + '" r="' + (p.isLast ? '4.5' : '3') + '" fill="' + (p.isLast ? '#DC2626' : '#FFFFFF') + '" stroke="#DC2626" stroke-width="2">' +
+            return '<circle cx="' + p.x + '" cy="' + p.y + '" r="' + (p.isLast ? '4' : '2.5') + '" fill="' + (p.isLast ? '#DC2626' : '#FFFFFF') + '" stroke="#DC2626" stroke-width="1.75">' +
                 '<title>' + p.label + ': ' + c.formatVnd(p.revenue) + '</title>' +
             '</circle>';
         }).join('');
 
         container.innerHTML =
-            '<svg viewBox="0 0 480 144" class="le-svg-chart" style="height:148px;" role="img" aria-label="Biểu đồ doanh thu cước theo ngày">' +
-                '<line x1="20" y1="22" x2="466" y2="22" stroke="#E2E8F0" stroke-dasharray="3 3"></line>' +
-                '<line x1="20" y1="68" x2="466" y2="68" stroke="#E2E8F0" stroke-dasharray="3 3"></line>' +
-                '<line x1="20" y1="114" x2="466" y2="114" stroke="#CBD5E1"></line>' +
-                '<polygon points="' + polyPoints + '" fill="#FEF2F2"></polygon>' +
-                '<polyline points="' + linePoints + '" fill="none" stroke="#DC2626" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></polyline>' +
+            '<svg viewBox="0 0 540 148" class="le-svg-chart" style="height:152px;" role="img" aria-label="Biểu đồ doanh thu cước">' +
+                '<line x1="16" y1="20" x2="524" y2="20" stroke="#F1F5F9"></line>' +
+                '<line x1="16" y1="70" x2="524" y2="70" stroke="#F1F5F9"></line>' +
+                '<line x1="16" y1="120" x2="524" y2="120" stroke="#E2E8F0"></line>' +
+                '<polygon points="' + polyPoints + '" fill="rgba(220, 38, 38, 0.06)"></polygon>' +
+                '<polyline points="' + linePoints + '" fill="none" stroke="#DC2626" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>' +
                 dotsSvg +
                 labelsSvg +
             '</svg>' +
@@ -983,22 +949,14 @@
         if (!container) return;
 
         if (state.shipmentsError) {
-            container.innerHTML = renderEmptyState(
-                'alert-circle',
-                'Không thể tải hiệu suất giao hàng theo khu vực.',
-                'Vui lòng nhấn Thử lại để tải lại danh sách vận đơn.'
-            );
+            container.innerHTML = renderEmptyState('alert-circle', 'Không thể tải dữ liệu khu vực', '');
             refreshIcons();
             return;
         }
 
         const c = global.opsCommon;
         if (state.shipments.length === 0) {
-            container.innerHTML = renderEmptyState(
-                'map-pin',
-                'Chưa có dữ liệu giao hàng theo khu vực.',
-                'Hiệu suất Miền Bắc, Miền Trung và Miền Nam sẽ hiển thị khi có vận đơn trong kỳ.'
-            );
+            container.innerHTML = renderEmptyState('map-pin', 'Chưa có dữ liệu khu vực', '');
             refreshIcons();
             return;
         }
@@ -1033,32 +991,30 @@
         container.innerHTML = ordered.map(function (r) {
             const finished = r.delivered + r.failed;
             if (r.total === 0) {
-                return '<div class="le-region-item">' +
+                return '<div class="le-dash-region-row">' +
                     '<div class="d-flex justify-content-between align-items-center">' +
-                        '<span class="fw-semibold" style="font-size:13px;color:var(--le-on-surface);">' + r.name + '</span>' +
-                        '<span class="small text-muted">Chưa có dữ liệu</span>' +
+                        '<span style="font-size:13px;font-weight:500;color:var(--le-on-surface);">' + r.name + '</span>' +
+                        '<span class="le-dash-meta">—</span>' +
                     '</div>' +
                 '</div>';
             }
 
             const successRate = finished > 0 ? (r.delivered / finished) * 100 : null;
-            const failRate = finished > 0 ? (r.failed / finished) * 100 : null;
-            const avgText = r.durCount > 0 ? (r.durSum / r.durCount).toFixed(1).replace('.', ',') + ' giờ' : '—';
+            const avgText = r.durCount > 0 ? (r.durSum / r.durCount).toFixed(1).replace('.', ',') + 'h' : '—';
             const barWidth = successRate != null ? Math.round(successRate) : 0;
 
-            return '<div class="le-region-item">' +
-                '<div class="d-flex justify-content-between align-items-center gap-2">' +
-                    '<span class="fw-semibold" style="font-size:13px;color:var(--le-on-surface);">' + r.name + '</span>' +
-                    '<span class="le-pill le-pill-neutral le-tabular">' + c.formatNumber(r.total) + ' vận đơn</span>' +
+            return '<div class="le-dash-region-row">' +
+                '<div class="d-flex justify-content-between align-items-baseline gap-2">' +
+                    '<span style="font-size:13px;font-weight:500;color:var(--le-on-surface);">' + r.name + '</span>' +
+                    '<span class="le-tabular" style="font-size:12px;color:var(--le-muted);">' +
+                        '<strong style="color:' + (successRate != null ? 'var(--le-on-success-container)' : 'var(--le-muted)') + ';font-weight:600;">' + (successRate != null ? formatPercent(successRate) : 'Đang giao') + '</strong>' +
+                        ' · ' + avgText +
+                        ' · ' + c.formatNumber(r.total) + ' đơn' +
+                    '</span>' +
                 '</div>' +
-                '<div class="le-region-metrics le-tabular">' +
-                    '<span>Thành công: <strong style="color:var(--le-on-success-container);">' + (successRate != null ? formatPercent(successRate) : 'Chưa có kết quả') + '</strong></span>' +
-                    '<span>Thất bại: <strong style="color:' + (failRate > 0 ? 'var(--le-primary-hover)' : 'var(--le-ink-label)') + ';">' + (failRate != null ? formatPercent(failRate) : '—') + '</strong></span>' +
-                    '<span>TG giao TB: <strong class="text-dark">' + avgText + '</strong></span>' +
+                '<div class="le-progress" style="height:4px;background:var(--le-surface-subtle);">' +
+                    '<div class="le-progress-bar" style="width:' + barWidth + '%;"></div>' +
                 '</div>' +
-                (finished > 0
-                    ? '<div class="le-progress" style="height:7px;"><div class="le-progress-bar" style="width:' + barWidth + '%;"></div></div>'
-                    : '<div class="small text-muted">Các đơn trong khu vực đang trong quá trình luân chuyển.</div>') +
             '</div>';
         }).join('');
     }
@@ -1070,8 +1026,7 @@
         const c = global.opsCommon;
         const esc = c.escapeHtml;
         if (!Array.isArray(state.hubs) || state.hubs.length === 0) {
-            container.innerHTML = renderEmptyState('warehouse', 'Chưa có dữ liệu Hub.', 'Vui lòng kiểm tra cấu hình mạng lưới Hub.');
-            refreshIcons();
+            container.innerHTML = '<div class="le-dash-meta py-3 text-center">Chưa có Hub</div>';
             return;
         }
 
@@ -1107,15 +1062,10 @@
             const scoreA = a.overdue * 5 + a.failed * 3 + a.backlog;
             const scoreB = b.overdue * 5 + b.failed * 3 + b.backlog;
             return scoreB - scoreA;
-        }).slice(0, 4);
+        }).slice(0, 3);
 
         if (attentionHubs.length === 0) {
-            container.innerHTML = renderEmptyState(
-                'check-circle-2',
-                'Không có Hub cần chú ý.',
-                'Không ghi nhận Hub tồn kho quá hạn hoặc phát sinh giao thất bại trong kỳ.'
-            );
-            refreshIcons();
+            container.innerHTML = '<div class="le-dash-meta py-3 text-center">Tất cả Hub ổn định</div>';
             return;
         }
 
@@ -1123,18 +1073,18 @@
             const failRate = item.finished > 0 ? Math.round((item.failed / item.finished) * 100) : 0;
             const isSevere = item.overdue > 0 || failRate >= 25;
             const details = [];
-            if (item.backlog > 0) details.push(c.formatNumber(item.backlog) + ' đơn tồn');
+            if (item.backlog > 0) details.push(c.formatNumber(item.backlog) + ' tồn');
             if (item.overdue > 0) details.push(c.formatNumber(item.overdue) + ' quá hạn');
-            if (item.failed > 0) details.push('thất bại ' + failRate + '%');
+            if (item.failed > 0) details.push('lỗi ' + failRate + '%');
 
-            return '<a href="/ops/hubs" class="le-ops-list-item le-ops-list-link ' + (isSevere ? 'is-alert' : 'is-warning') + '">' +
+            return '<a href="/ops/hubs" class="le-dash-alert-row ' + (isSevere ? 'is-alert' : 'is-warning') + '">' +
                 '<div class="min-w-0">' +
-                    '<div class="text-truncate" style="font-size:12px;font-weight:600;color:var(--le-on-surface);">' + esc(item.hub.name) + '</div>' +
-                    '<div style="font-size:11px;color:var(--le-muted);">' + esc(item.hub.code) + ' · ' + esc(details.join(' · ')) + '</div>' +
+                    '<div class="text-truncate" style="font-size:13px;font-weight:500;color:var(--le-on-surface);">' + esc(item.hub.name) + '</div>' +
+                    '<div class="text-truncate" style="font-size:11px;color:var(--le-muted);">' + esc(item.hub.code) + ' · ' + esc(details.join(' · ')) + '</div>' +
                 '</div>' +
-                '<span class="le-pill ' + (isSevere ? 'le-pill-rose' : 'le-pill-warning') + ' le-tabular">' +
-                    (item.overdue > 0 ? (c.formatNumber(item.overdue) + ' quá hạn') : (c.formatNumber(item.backlog || item.failed) + ' cần xử lý')) +
-                '</span>' +
+                '<strong class="le-dash-alert-count le-tabular" style="color:' + (isSevere ? 'var(--le-primary-hover)' : 'var(--le-on-warning-container)') + ';">' +
+                    c.formatNumber(item.overdue > 0 ? item.overdue : (item.backlog || item.failed)) +
+                '</strong>' +
             '</a>';
         }).join('');
     }
@@ -1147,49 +1097,49 @@
             const hubOrReceiver = s.currentHubName || s.originHubName || s.destHubName || s.receiverName || 'Hệ thống';
             const province = (s.deliveryAddress && s.deliveryAddress.provinceName) || s.receiverName || '';
             const ts = (st === 'DELIVERED' && s.deliveredAt) ? s.deliveredAt : s.createdAt;
-            let action = 'Cập nhật vận đơn';
+            let action = 'Cập nhật đơn';
             let detail = province || hubOrReceiver;
             let actor = 'Hệ thống';
             let pill = 'le-pill-neutral';
             let category = 'HUB';
 
             if (st === 'CREATED') {
-                action = 'Tạo vận đơn mới';
-                detail = province ? ('Giao đến ' + province) : 'Chờ gán lấy hàng';
+                action = 'Tạo đơn';
+                detail = province || 'Chờ lấy';
                 actor = 'Shop';
                 category = 'CREATED';
             } else if (st === 'PICKUP_ASSIGNED' || st === 'PICKED_UP') {
-                action = st === 'PICKUP_ASSIGNED' ? 'Phân công Shipper lấy hàng' : 'Shipper đã lấy hàng';
-                detail = s.originHubName || province || 'Đang chuyển về Hub';
+                action = st === 'PICKUP_ASSIGNED' ? 'Gán lấy hàng' : 'Đã lấy hàng';
+                detail = s.originHubName || province || '';
                 actor = 'Shipper';
                 category = 'CREATED';
             } else if (st === 'AT_ORIGIN_HUB' || st === 'IN_LINEHAUL' || st === 'AT_DEST_HUB') {
-                action = st === 'IN_LINEHAUL' ? 'Đang trung chuyển tuyến' : 'Hub xác nhận nhận hàng';
+                action = st === 'IN_LINEHAUL' ? 'Trung chuyển' : 'Nhập Hub';
                 detail = hubOrReceiver;
                 actor = 'Nhân viên Hub';
                 category = 'HUB';
             } else if (st === 'OUT_FOR_DELIVERY') {
-                action = 'Shipper đang giao hàng';
+                action = 'Đang giao';
                 detail = province || hubOrReceiver;
                 actor = 'Shipper';
                 pill = 'le-pill-warning';
                 category = 'DELIVERY';
             } else if (st === 'DELIVERED') {
-                action = 'Shipper cập nhật giao thành công';
-                detail = province || 'Đã giao cho người nhận';
+                action = 'Giao thành công';
+                detail = province || '';
                 actor = 'Shipper';
                 pill = 'le-pill-success';
                 category = 'DELIVERY';
             } else if (FAILED_OR_RETURN_STATUSES.has(st)) {
-                action = st === 'DELIVERY_FAILED' ? 'Giao thất bại — cần điều phối lại'
-                    : (st === 'ON_HOLD_FOR_RETURN' ? 'Chờ cứu đơn / giữ hoàn' : 'Cập nhật hoàn trả hàng');
+                action = st === 'DELIVERY_FAILED' ? 'Giao thất bại'
+                    : (st === 'ON_HOLD_FOR_RETURN' ? 'Chờ cứu đơn' : 'Hoàn hàng');
                 detail = province || hubOrReceiver;
                 actor = 'Shipper';
                 pill = 'le-pill-rose';
                 category = 'ISSUE';
             } else if (st === 'CANCELLED') {
-                action = 'Hủy vận đơn';
-                detail = province || 'Đơn đã hủy';
+                action = 'Hủy đơn';
+                detail = province || '';
                 actor = 'Shop';
                 category = 'ISSUE';
             }
@@ -1212,23 +1162,23 @@
             const dayIso = getVnDateParts(new Date(tx.createdAt));
             if (dayIso < state.fromDate || dayIso > state.toDate) return;
 
-            let action = 'Giao dịch sổ cái COD';
+            let action = 'Giao dịch COD';
             let actor = 'Kế toán';
             let pill = 'le-pill-neutral';
             if (tx.txType === 'COLLECTED_FROM_RECEIVER') {
-                action = 'Shipper thu hộ COD (' + global.opsCommon.formatVnd(tx.amount) + ')';
+                action = 'Thu COD · ' + global.opsCommon.formatVnd(tx.amount);
                 actor = 'Shipper';
                 pill = 'le-pill-success';
             } else if (tx.txType === 'REMITTED_TO_HUB') {
-                action = 'Shipper nộp quỹ COD về Hub (' + global.opsCommon.formatVnd(tx.amount) + ')';
+                action = 'Nộp quỹ Hub · ' + global.opsCommon.formatVnd(tx.amount);
                 actor = 'Nhân viên Hub';
                 pill = 'le-pill-neutral';
             } else if (tx.txType === 'SETTLED_TO_SHOP') {
-                action = 'Kế toán thanh toán phiên COD (' + global.opsCommon.formatVnd(tx.amount) + ')';
+                action = 'Thanh toán COD · ' + global.opsCommon.formatVnd(tx.amount);
                 actor = 'Kế toán';
                 pill = 'le-pill-success';
             } else if (tx.txType === 'ADJUSTMENT' || tx.txType === 'REVERSAL') {
-                action = 'Điều chỉnh / hoàn bút toán COD (' + global.opsCommon.formatVnd(tx.amount) + ')';
+                action = 'Điều chỉnh COD · ' + global.opsCommon.formatVnd(tx.amount);
                 actor = 'Kế toán';
                 pill = 'le-pill-warning';
             }
@@ -1238,7 +1188,7 @@
                 isoTime: tx.createdAt,
                 action: action,
                 trackingCode: tx.trackingCode || '—',
-                detail: tx.reason || 'Sổ cái COD',
+                detail: tx.reason || '',
                 actor: actor,
                 pill: pill,
                 category: 'COD'
@@ -1253,7 +1203,7 @@
         if (!tbody) return;
 
         if (state.shipmentsError && (state.codLedgerError || state.codLedgerForbidden)) {
-            tbody.innerHTML = '<tr><td colspan="4" class="text-center py-4 text-danger">Không thể tải nhật ký hoạt động do lỗi kết nối máy chủ.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="4" class="text-center py-4 text-danger">Không thể tải hoạt động</td></tr>';
             return;
         }
 
@@ -1270,7 +1220,7 @@
         });
 
         if (filtered.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="4" class="text-center py-4 text-muted">Chưa có hoạt động nào phù hợp trong khoảng thời gian này.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="4" class="text-center py-4 text-muted">Chưa có hoạt động</td></tr>';
             return;
         }
 
@@ -1278,13 +1228,14 @@
         const esc = c.escapeHtml;
         tbody.innerHTML = filtered.slice(0, 10).map(function (item) {
             const targetLink = item.trackingCode && item.trackingCode !== '—'
-                ? '<a href="/ops/shipments/' + encodeURIComponent(item.trackingCode) + '" class="fw-semibold font-monospace text-decoration-none" style="color:var(--le-primary-hover);">' + esc(item.trackingCode) + '</a>'
-                : '<span class="fw-semibold">—</span>';
+                ? '<a href="/ops/shipments/' + encodeURIComponent(item.trackingCode) + '" class="fw-medium font-monospace text-decoration-none" style="color:var(--le-on-surface);">' + esc(item.trackingCode) + '</a>'
+                : '<span class="text-muted">—</span>';
+            const detailSuffix = item.detail ? ' <span class="text-muted">· ' + esc(item.detail) + '</span>' : '';
             return '<tr>' +
-                '<td class="le-tabular" style="font-size:12px;font-weight:600;color:var(--le-on-surface);">' + esc(formatShortTime(item.isoTime)) + '</td>' +
-                '<td style="font-size:13px;color:var(--le-on-surface);">' + esc(item.action) + '</td>' +
-                '<td style="font-size:13px;color:var(--le-ink-body);">' + targetLink + ' &middot; ' + esc(item.detail) + '</td>' +
-                '<td><span class="le-pill ' + item.pill + '">' + esc(item.actor) + '</span></td>' +
+                '<td class="le-tabular text-muted" style="font-size:12px;">' + esc(formatShortTime(item.isoTime)) + '</td>' +
+                '<td style="font-size:13px;font-weight:500;color:var(--le-on-surface);">' + esc(item.action) + '</td>' +
+                '<td style="font-size:12px;">' + targetLink + detailSuffix + '</td>' +
+                '<td style="font-size:12px;color:var(--le-muted);">' + esc(item.actor) + '</td>' +
             '</tr>';
         }).join('');
     }
@@ -1382,11 +1333,11 @@
             connText.textContent = label;
         }
         if (connBadge) {
-            connBadge.classList.remove('le-pill-neutral', 'le-pill-success', 'le-pill-warning', 'le-pill-danger');
-            if (status === 'connected') connBadge.classList.add('le-pill-success');
-            else if (status === 'reconnecting' || status === 'connecting') connBadge.classList.add('le-pill-warning');
-            else if (status === 'error') connBadge.classList.add('le-pill-danger');
-            else connBadge.classList.add('le-pill-neutral');
+            connBadge.classList.remove('text-success', 'text-warning', 'text-danger', 'text-muted');
+            if (status === 'connected') connBadge.classList.add('text-success');
+            else if (status === 'reconnecting' || status === 'connecting') connBadge.classList.add('text-warning');
+            else if (status === 'error') connBadge.classList.add('text-danger');
+            else connBadge.classList.add('text-muted');
         }
         if (bar) {
             bar.classList.toggle('is-disconnected', status === 'reconnecting' || status === 'error');
@@ -1394,7 +1345,7 @@
     }
 
     function updateRealtimeTimestamp() {
-        setText('realtime-last-updated', 'Cập nhật: ' + formatClockNow());
+        setText('realtime-last-updated', formatClockNow());
     }
 
     function flashRealtimeKpis() {
@@ -1437,7 +1388,7 @@
         }
 
         state.realtimeEventCount += 1;
-        setText('realtime-event-count', state.realtimeEventCount + ' sự kiện mới');
+        setText('realtime-event-count', state.realtimeEventCount + ' sự kiện');
 
         const summaryParts = [];
         if (payload.trackingCode) summaryParts.push(payload.trackingCode);

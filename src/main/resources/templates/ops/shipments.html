@@ -24,32 +24,26 @@
 
             <!-- Page Header -->
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
-                <div>
-                    <div class="d-flex flex-wrap align-items-center gap-2">
-                        <h1 class="le-ops-page-title mb-0">Quản lý vận đơn</h1>
-                        <span class="le-badge le-badge-teal"
-                              th:if="${isHubScopedDispatcher != null && isHubScopedDispatcher && !#strings.isEmpty(staffHubLabel)}"
-                              th:text="'Phạm vi: ' + ${staffHubLabel}">
-                            Phạm vi: Bưu cục
-                        </span>
-                    </div>
-                    <p class="le-ops-page-subtitle">
-                        Tra cứu, theo dõi vị trí tại Hub/Shipper, điều phối lấy hàng và kiểm soát thu hộ COD trên từng vận đơn.
-                    </p>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <h1 class="le-ops-page-title">Vận đơn</h1>
+                    <span class="le-dash-scope-tag"
+                          th:if="${isHubScopedDispatcher != null && isHubScopedDispatcher && !#strings.isEmpty(staffHubLabel)}"
+                          th:text="${staffHubLabel}">
+                        Bưu cục
+                    </span>
                 </div>
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                    <button type="button" id="btn-refresh-shipments" class="le-btn le-btn-tertiary" title="Tải lại danh sách vận đơn">
+                    <button type="button" id="btn-refresh-shipments" class="le-btn le-btn-tertiary le-dash-btn-icon" title="Làm mới" aria-label="Làm mới">
                         <i data-lucide="refresh-cw" style="width:15px;height:15px;" aria-hidden="true"></i>
-                        <span>Làm mới</span>
                     </button>
-                    <button type="button" id="btn-export-shipments-csv" class="le-btn le-btn-tertiary" title="Xuất danh sách trang hiện tại ra CSV">
+                    <button type="button" id="btn-export-shipments-csv" class="le-btn le-btn-tertiary" title="Xuất CSV">
                         <i data-lucide="file-spreadsheet" style="width:15px;height:15px;" aria-hidden="true"></i>
-                        <span>Xuất báo cáo</span>
+                        <span>Xuất CSV</span>
                     </button>
                     <button type="button" id="btn-open-quick-intake" class="le-btn le-btn-primary"
                             th:if="${isAdminRole || isLocalDispatcher}">
                         <i data-lucide="scan-barcode" style="width:15px;height:15px;" aria-hidden="true"></i>
-                        <span>Tiếp nhận hàng từ khách</span>
+                        <span>Tiếp nhận đơn</span>
                     </button>
                 </div>
             </div>
@@ -58,55 +52,40 @@
             <section aria-label="Tổng quan vận đơn" class="row g-3 mb-4">
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
-                        <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Tổng vận đơn</span>
-                            <span class="le-badge le-badge-info">Theo bộ lọc</span>
-                        </div>
+                        <span class="le-kpi-label">Tổng vận đơn</span>
                         <div class="le-kpi-value le-tabular" id="stat-ship-total">--</div>
-                        <div class="le-kpi-sub" id="stat-ship-page-hint">Đang tải danh sách...</div>
+                        <div class="le-kpi-sub le-tabular" id="stat-ship-page-hint">&nbsp;</div>
                     </div>
                 </div>
 
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
-                        <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Chờ lấy hàng</span>
-                            <span class="le-badge le-badge-neutral">Chưa lấy</span>
-                        </div>
+                        <span class="le-kpi-label">Chờ lấy hàng</span>
                         <div class="le-kpi-value le-tabular" id="stat-ship-pickup">--</div>
-                        <div class="le-kpi-sub" id="stat-ship-pickup-sub">Đơn chưa được Shipper lấy hàng (trang này)</div>
+                        <div class="le-kpi-sub le-tabular" id="stat-ship-pickup-sub">&nbsp;</div>
                     </div>
                 </div>
 
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
-                        <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Đang vận chuyển / giao</span>
-                            <span class="le-badge le-badge-warning">Đang xử lý</span>
-                        </div>
+                        <span class="le-kpi-label">Đang vận chuyển</span>
                         <div class="le-kpi-value le-tabular" id="stat-ship-transit">--</div>
-                        <div class="le-kpi-sub" id="stat-ship-transit-sub">Đang luân chuyển Hub &amp; giao hàng (trang này)</div>
+                        <div class="le-kpi-sub le-tabular" id="stat-ship-transit-sub">&nbsp;</div>
                     </div>
                 </div>
 
                 <div class="col-6 col-xl-3" th:if="${isAdminRole || isAccountantRole}">
                     <div class="le-kpi-card">
-                        <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">COD đang thu hộ</span>
-                            <span class="le-badge le-badge-neutral">Thu hộ COD</span>
-                        </div>
+                        <span class="le-kpi-label">COD thu hộ</span>
                         <div class="le-kpi-value le-tabular" id="stat-ship-cod">--</div>
-                        <div class="le-kpi-sub" id="stat-ship-fee">Tổng tiền COD của các vận đơn trong danh sách</div>
+                        <div class="le-kpi-sub le-tabular" id="stat-ship-fee">&nbsp;</div>
                     </div>
                 </div>
                 <div class="col-6 col-xl-3" th:if="${!(isAdminRole || isAccountantRole)}">
                     <div class="le-kpi-card">
-                        <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Đã lấy hàng (chờ nhập Hub)</span>
-                            <span class="le-badge le-badge-info">PICKED_UP</span>
-                        </div>
+                        <span class="le-kpi-label">Chờ nhập Hub</span>
                         <div class="le-kpi-value le-tabular" id="stat-ship-pickedup">--</div>
-                        <div class="le-kpi-sub" id="stat-ship-pickedup-sub">Shipper đã lấy · Chờ quét nhập Hub gốc</div>
+                        <div class="le-kpi-sub le-tabular" id="stat-ship-pickedup-sub">&nbsp;</div>
                     </div>
                 </div>
             </section>
@@ -163,35 +142,35 @@
                         </div>
 
                         <div class="col-6 col-lg-2">
-                            <label for="f-status" class="form-label small fw-semibold mb-1">Trạng thái vận đơn</label>
+                            <label for="f-status" class="form-label small fw-medium mb-1">Trạng thái</label>
                             <select id="f-status" class="form-select" style="font-size:13px;">
-                                <option value="">Tất cả trạng thái</option>
+                                <option value="">Tất cả</option>
                                 <option value="CREATED">Mới tạo</option>
-                                <option value="PICKUP_ASSIGNED">Chờ lấy hàng (Đã gán)</option>
-                                <option value="PICKED_UP">Đã lấy hàng</option>
-                                <option value="AT_ORIGIN_HUB">Đang vận chuyển (Hub gốc)</option>
-                                <option value="IN_LINEHAUL">Đang vận chuyển (Trung chuyển)</option>
-                                <option value="AT_DEST_HUB">Đang vận chuyển (Hub đích)</option>
-                                <option value="OUT_FOR_DELIVERY">Đang giao hàng</option>
-                                <option value="DELIVERED">Giao thành công</option>
-                                <option value="DELIVERY_FAILED">Giao thất bại</option>
-                                <option value="REFUSED">Khách từ chối</option>
+                                <option value="PICKUP_ASSIGNED">Chờ lấy</option>
+                                <option value="PICKED_UP">Đã lấy</option>
+                                <option value="AT_ORIGIN_HUB">Tại Hub gốc</option>
+                                <option value="IN_LINEHAUL">Trung chuyển</option>
+                                <option value="AT_DEST_HUB">Tại Hub đích</option>
+                                <option value="OUT_FOR_DELIVERY">Đang giao</option>
+                                <option value="DELIVERED">Thành công</option>
+                                <option value="DELIVERY_FAILED">Thất bại</option>
+                                <option value="REFUSED">Từ chối</option>
                                 <option value="ON_HOLD_FOR_RETURN">Chờ cứu đơn</option>
                                 <option value="RETURN_INITIATED">Bắt đầu hoàn</option>
-                                <option value="IN_RETURN_TRANSIT">Đang hoàn hàng</option>
-                                <option value="RETURNED">Đã hoàn Shop</option>
+                                <option value="IN_RETURN_TRANSIT">Đang hoàn</option>
+                                <option value="RETURNED">Đã hoàn</option>
                                 <option value="CANCELLED">Đã hủy</option>
                             </select>
                         </div>
 
                         <div class="col-6 col-lg-2">
-                            <label for="f-location" class="form-label small fw-semibold mb-1">Vị trí hiện tại</label>
+                            <label for="f-location" class="form-label small fw-medium mb-1">Vị trí</label>
                             <select id="f-location" class="form-select" style="font-size:13px;">
-                                <option value="">Tất cả Hub / Vị trí</option>
+                                <option value="">Tất cả</option>
                                 <option value="ORIGIN_HUB">Hub gốc</option>
-                                <option value="TRANSIT_HUB">Hub trung chuyển</option>
+                                <option value="TRANSIT_HUB">Trung chuyển</option>
                                 <option value="DEST_HUB">Hub đích</option>
-                                <option value="SHIPPER">Đang ở Shipper</option>
+                                <option value="SHIPPER">Shipper</option>
                             </select>
                         </div>
 
@@ -225,12 +204,12 @@
                     <table class="table le-table">
                         <thead>
                             <tr>
-                                <th>Mã vận đơn &amp; Dịch vụ</th>
-                                <th>Người gửi – Người nhận</th>
+                                <th>Mã vận đơn</th>
+                                <th>Gửi – Nhận</th>
                                 <th>Tuyến Hub</th>
                                 <th>Trạng thái</th>
-                                <th class="text-end">COD &amp; Cước phí</th>
-                                <th>Thời gian tạo</th>
+                                <th class="text-end">COD / Cước</th>
+                                <th>Tạo lúc</th>
                                 <th class="text-end">Thao tác</th>
                             </tr>
                         </thead>

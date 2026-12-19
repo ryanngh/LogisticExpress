@@ -3,37 +3,37 @@
 
 <!-- Reusable navigation body used by both desktop sidebar and mobile offcanvas -->
 <div th:fragment="sidebarBody(activeNav, currentUsername, currentRoles)" class="d-flex flex-column justify-content-between h-100">
-    <div class="p-3 p-lg-4 overflow-y-auto">
+    <div class="p-3 overflow-y-auto">
         <!-- Brand Mark -->
-        <a th:href="@{${opsLandingUrl ?: '/ops/dashboard'}}" class="d-flex align-items-center gap-2 text-decoration-none">
+        <a th:href="@{${opsLandingUrl ?: '/ops/dashboard'}}" class="d-flex align-items-center gap-2 text-decoration-none px-1">
             <span class="le-ops-brand-icon">
-                <i data-lucide="route" style="width:20px;height:20px;" aria-hidden="true"></i>
+                <i data-lucide="route" style="width:16px;height:16px;" aria-hidden="true"></i>
             </span>
-            <div>
-                <div class="fw-bold" style="font-size:16px;color:var(--le-on-surface);line-height:1.2;">UTE EXPRESS</div>
-                <div style="font-size:11px;color:var(--le-muted);"
+            <div class="min-w-0">
+                <div class="fw-semibold text-truncate" style="font-size:15px;color:var(--le-on-surface);line-height:1.2;">UTE Express</div>
+                <div class="text-truncate" style="font-size:12px;color:var(--le-muted);"
                      th:with="isAdmin=${currentRoles != null && currentRoles.contains('ADMIN')},
                               isAccountant=${currentRoles != null && currentRoles.contains('ACCOUNTANT')},
                               isDispatcher=${currentRoles != null && currentRoles.contains('DISPATCHER')}"
-                     th:text="${isAdmin ? 'Quản trị hệ thống' : (isAccountant ? ((isHubAccountant != null && isHubAccountant) ? ('Thu ngân Hub' + (staffHubCode != null && !#strings.isEmpty(staffHubCode) ? ' · ' + staffHubCode : '')) : 'Kế toán Trung tâm') : ((isRegionalDispatcher != null && isRegionalDispatcher) ? 'Điều phối Hub vùng' : (isDispatcher ? 'Điều phối &amp; Bưu cục' : 'Trung tâm điều hành')))}">Trung tâm điều hành</div>
+                     th:text="${isAdmin ? 'Quản trị' : (isAccountant ? ((isHubAccountant != null && isHubAccountant) ? ('Thu ngân Hub' + (staffHubCode != null && !#strings.isEmpty(staffHubCode) ? ' · ' + staffHubCode : '')) : 'Kế toán Trung tâm') : ((isRegionalDispatcher != null && isRegionalDispatcher) ? 'Điều phối Hub vùng' : (isDispatcher ? 'Điều phối bưu cục' : 'Vận hành')))}">Vận hành</div>
             </div>
         </a>
 
         <!-- Navigation Groups -->
-        <nav aria-label="Điều hướng quản trị" class="mt-4 d-flex flex-column gap-4"
+        <nav aria-label="Điều hướng quản trị" class="mt-4 d-flex flex-column" style="gap:20px;"
              th:with="isAdmin=${currentRoles != null && currentRoles.contains('ADMIN')},
                       isDispatcher=${currentRoles != null && currentRoles.contains('DISPATCHER')},
                       isAccountant=${currentRoles != null && currentRoles.contains('ACCOUNTANT')}">
             <!-- Group 1: Tổng quan -->
             <div>
                 <div class="le-ops-nav-group-label">Tổng quan</div>
-                <ul class="list-unstyled mb-0 d-flex flex-column gap-1">
+                <ul class="list-unstyled mb-0 d-flex flex-column" style="gap:2px;">
                     <li>
                         <a th:href="@{/ops/dashboard}" class="le-ops-nav-link"
                            th:classappend="${activeNav == 'dashboard'} ? ' is-active'"
                            th:attr="aria-current=${activeNav == 'dashboard'} ? 'page' : null">
                             <i data-lucide="layout-dashboard" style="width:16px;height:16px;" aria-hidden="true"></i>
-                            <span>Bảng điều khiển</span>
+                            <span>Tổng quan</span>
                         </a>
                     </li>
                 </ul>
@@ -42,13 +42,13 @@
             <!-- Group 2: Vận hành -->
             <div>
                 <div class="le-ops-nav-group-label">Vận hành</div>
-                <ul class="list-unstyled mb-0 d-flex flex-column gap-1">
+                <ul class="list-unstyled mb-0 d-flex flex-column" style="gap:2px;">
                     <li>
                         <a th:href="@{/ops/shipments}" class="le-ops-nav-link"
                            th:classappend="${activeNav == 'shipments'} ? ' is-active'"
                            th:attr="aria-current=${activeNav == 'shipments'} ? 'page' : null">
                             <i data-lucide="package" style="width:16px;height:16px;" aria-hidden="true"></i>
-                            <span>Quản lý vận đơn</span>
+                            <span>Vận đơn</span>
                         </a>
                     </li>
                     <li th:if="${isAdmin || isDispatcher}">
@@ -56,7 +56,7 @@
                            th:classappend="${activeNav == 'hubs'} ? ' is-active'"
                            th:attr="aria-current=${activeNav == 'hubs'} ? 'page' : null">
                             <i data-lucide="warehouse" style="width:16px;height:16px;" aria-hidden="true"></i>
-                            <span th:text="${isAdmin ? 'Mạng lưới &amp; Hub' : ((isRegionalDispatcher != null && isRegionalDispatcher) ? 'Trung chuyển &amp; Bưu cục con' : 'Trung chuyển Linehaul')}">Mạng lưới &amp; Hub</span>
+                            <span th:text="${isAdmin ? 'Mạng lưới Hub' : ((isRegionalDispatcher != null && isRegionalDispatcher) ? 'Trung chuyển &amp; Bưu cục' : 'Trung chuyển')}">Mạng lưới Hub</span>
                         </a>
                     </li>
                     <li th:if="${isAdmin || (isDispatcher && (isRegionalDispatcher == null || !isRegionalDispatcher))}">
@@ -72,7 +72,7 @@
                            th:classappend="${activeNav == 'addresses'} ? ' is-active'"
                            th:attr="aria-current=${activeNav == 'addresses'} ? 'page' : null">
                             <i data-lucide="map-pinned" style="width:16px;height:16px;" aria-hidden="true"></i>
-                            <span>Danh mục địa chỉ</span>
+                            <span>Địa giới</span>
                         </a>
                     </li>
                     <li th:if="${isAdmin}">
@@ -80,7 +80,7 @@
                            th:classappend="${activeNav == 'users'} ? ' is-active'"
                            th:attr="aria-current=${activeNav == 'users'} ? 'page' : null">
                             <i data-lucide="users" style="width:16px;height:16px;" aria-hidden="true"></i>
-                            <span>Người dùng &amp; Nhân sự</span>
+                            <span>Nhân sự &amp; Shop</span>
                         </a>
                     </li>
                 </ul>
@@ -88,14 +88,14 @@
 
             <!-- Group 3: Tài chính & Hệ thống -->
             <div th:if="${isAdmin || isAccountant}">
-                <div class="le-ops-nav-group-label">Tài chính &amp; Hệ thống</div>
-                <ul class="list-unstyled mb-0 d-flex flex-column gap-1">
+                <div class="le-ops-nav-group-label">Tài chính</div>
+                <ul class="list-unstyled mb-0 d-flex flex-column" style="gap:2px;">
                     <li th:if="${isAdmin || isAccountant}">
                         <a th:href="@{/ops/finance}" class="le-ops-nav-link"
                            th:classappend="${activeNav == 'finance'} ? ' is-active'"
                            th:attr="aria-current=${activeNav == 'finance'} ? 'page' : null">
                             <i data-lucide="wallet" style="width:16px;height:16px;" aria-hidden="true"></i>
-                            <span>Tài chính &amp; COD</span>
+                            <span>COD &amp; Biểu phí</span>
                         </a>
                     </li>
                     <li th:if="${isAdmin || isAccountant}">
@@ -103,7 +103,7 @@
                            th:classappend="${activeNav == 'reports'} ? ' is-active'"
                            th:attr="aria-current=${activeNav == 'reports'} ? 'page' : null">
                             <i data-lucide="bar-chart-3" style="width:16px;height:16px;" aria-hidden="true"></i>
-                            <span>Báo cáo &amp; Phân tích</span>
+                            <span>Báo cáo</span>
                         </a>
                     </li>
                     <li th:if="${isAdmin}">
@@ -111,7 +111,7 @@
                            th:classappend="${activeNav == 'settings'} ? ' is-active'"
                            th:attr="aria-current=${activeNav == 'settings'} ? 'page' : null">
                             <i data-lucide="settings" style="width:16px;height:16px;" aria-hidden="true"></i>
-                            <span>Cấu hình &amp; Nhật ký</span>
+                            <span>Cấu hình</span>
                         </a>
                     </li>
                 </ul>
@@ -143,10 +143,10 @@
     <!-- Mobile Topbar -->
     <header class="le-ops-mobile-bar">
         <a th:href="@{${opsLandingUrl ?: '/ops/dashboard'}}" class="d-flex align-items-center gap-2 text-decoration-none">
-            <span class="le-ops-brand-icon" style="width:34px;height:34px;">
-                <i data-lucide="route" style="width:18px;height:18px;" aria-hidden="true"></i>
+            <span class="le-ops-brand-icon">
+                <i data-lucide="route" style="width:16px;height:16px;" aria-hidden="true"></i>
             </span>
-            <span class="fw-bold" style="font-size:15px;color:var(--le-on-surface);">UTE EXPRESS</span>
+            <span class="fw-semibold" style="font-size:15px;color:var(--le-on-surface);">UTE Express</span>
         </a>
         <button class="le-btn-icon" type="button" data-bs-toggle="offcanvas" data-bs-target="#opsMobileDrawer"
                 aria-controls="opsMobileDrawer" aria-label="Mở menu quản trị">

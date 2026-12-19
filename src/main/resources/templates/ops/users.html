@@ -22,18 +22,13 @@
 
             <!-- Page Header -->
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
-                <div>
-                    <div class="d-flex flex-wrap align-items-center gap-2">
-                        <h1 class="le-ops-page-title mb-0">Quản lý người dùng &amp; Nhân sự</h1>
-                        <span class="le-badge le-badge-teal"
-                              th:if="${isHubScopedDispatcher != null && isHubScopedDispatcher && !#strings.isEmpty(staffHubLabel)}"
-                              th:text="'Phạm vi: ' + ${staffHubLabel}">
-                            Phạm vi: Bưu cục
-                        </span>
-                    </div>
-                    <p class="le-ops-page-subtitle">
-                        Quản trị tài khoản nhân viên nội bộ, phân quyền truy cập và cấu hình Hub, phương tiện Shipper.
-                    </p>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <h1 class="le-ops-page-title">Nhân sự &amp; Tài khoản</h1>
+                    <span class="le-dash-scope-tag"
+                          th:if="${isHubScopedDispatcher != null && isHubScopedDispatcher && !#strings.isEmpty(staffHubLabel)}"
+                          th:text="${staffHubLabel}">
+                        Bưu cục
+                    </span>
                 </div>
                 <div class="d-flex flex-wrap align-items-center gap-2">
                     <button type="button" id="btn-export-csv" class="le-btn le-btn-tertiary">
@@ -52,47 +47,29 @@
             <section aria-label="Tổng quan tài khoản" class="row g-3 mb-4">
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
-                        <div class="d-flex align-items-center justify-content-between">
-                            <span class="le-kpi-label">Tổng nhân sự nội bộ</span>
-                            <span class="le-btn-icon" style="width:28px;height:28px;min-height:28px;">
-                                <i data-lucide="users" style="width:14px;height:14px;" aria-hidden="true"></i>
-                            </span>
-                        </div>
+                        <span class="le-kpi-label">Tổng nhân sự</span>
                         <div class="le-kpi-value le-tabular" id="stat-total-users">--</div>
-                        <div class="le-kpi-sub">Bao gồm tất cả vai trò nội bộ</div>
                     </div>
                 </div>
 
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
-                        <div class="d-flex align-items-center justify-content-between">
-                            <span class="le-kpi-label">Đang hoạt động</span>
-                            <span class="le-badge le-badge-success">ACTIVE</span>
-                        </div>
+                        <span class="le-kpi-label">Đang hoạt động</span>
                         <div class="le-kpi-value le-tabular" style="color:var(--le-on-success-container);" id="stat-active-users">--</div>
-                        <div class="le-kpi-sub">Tài khoản được phép truy cập</div>
                     </div>
                 </div>
 
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
-                        <div class="d-flex align-items-center justify-content-between">
-                            <span class="le-kpi-label">Đội ngũ Shipper</span>
-                            <span class="le-badge le-badge-danger">Giao nhận</span>
-                        </div>
+                        <span class="le-kpi-label">Shipper</span>
                         <div class="le-kpi-value le-tabular" id="stat-shipper-users">--</div>
-                        <div class="le-kpi-sub">Tài xế lấy &amp; giao chặng cuối</div>
                     </div>
                 </div>
 
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
-                        <div class="d-flex align-items-center justify-content-between">
-                            <span class="le-kpi-label">Đã vô hiệu hóa</span>
-                            <span class="le-badge le-badge-neutral">DISABLED</span>
-                        </div>
+                        <span class="le-kpi-label">Vô hiệu hóa</span>
                         <div class="le-kpi-value le-tabular" style="color:var(--le-muted);" id="stat-disabled-users">--</div>
-                        <div class="le-kpi-sub">Đã thu hồi phiên đăng nhập</div>
                     </div>
                 </div>
             </section>

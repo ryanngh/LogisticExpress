@@ -267,17 +267,17 @@
         const badgeEl = document.getElementById('stat-coverage-badge');
         if (hintEl && badgeEl) {
             if (hubsWithoutWards > 0) {
-                hintEl.textContent = hubsWithoutWards + ' bưu cục chưa gán Phường/Xã (nhấp để lọc)';
-                badgeEl.className = 'le-badge le-badge-warning';
-                badgeEl.textContent = 'Cần phân vùng';
+                hintEl.textContent = hubsWithoutWards + ' bưu cục chưa phân vùng';
+                badgeEl.className = 'le-dash-meta is-warning';
+                badgeEl.textContent = 'Cần gán';
             } else if (local > 0) {
-                hintEl.textContent = 'Tất cả bưu cục địa phương đều đã có vùng phụ trách';
-                badgeEl.className = 'le-badge le-badge-success';
+                hintEl.textContent = 'Đủ phân vùng';
+                badgeEl.className = 'le-dash-meta is-good';
                 badgeEl.textContent = 'Đầy đủ';
             } else {
-                hintEl.textContent = 'Chưa có bưu cục địa phương để phân vùng';
-                badgeEl.className = 'le-badge le-badge-neutral';
-                badgeEl.textContent = 'Trống';
+                hintEl.textContent = 'Chưa có bưu cục';
+                badgeEl.className = 'le-dash-meta';
+                badgeEl.textContent = '';
             }
         }
     }
@@ -1943,13 +1943,17 @@
         listEl.innerHTML = visible.map(function (w) {
             const checked = awSelectedWardCodes.has(w.code) ? ' checked' : '';
             const otherHub = w.assignedHubId && w.assignedHubId !== hubId ? hubById.get(w.assignedHubId) : null;
-            const otherTag = otherHub
-                ? '<span class="le-badge le-badge-warning" style="font-size:10px;" title="Lưu sẽ chuyển từ ' + esc(otherHub.code) + ' sang Hub này">Đang thuộc ' + esc(otherHub.code) + '</span>'
+            const isTakenByOther = Boolean(w.assignedHubId && w.assignedHubId !== hubId);
+            const otherLabel = otherHub ? (otherHub.code + ' — ' + otherHub.name) : 'bưu cục khác';
+            const otherTag = isTakenByOther
+                ? '<span class="le-badge le-badge-warning" style="font-size:10px;" title="Phường đã có bưu cục quản lý (' + esc(otherLabel) + ')">Đã thuộc ' + esc(otherHub ? otherHub.code : 'Hub khác') + '</span>'
                 : (!w.assignedHubId ? '<span class="le-badge le-badge-neutral" style="font-size:10px;">Chưa gán</span>' : '');
 
-            return '<label class="le-ward-picker-item">' +
+            return '<label class="le-ward-picker-item' + (isTakenByOther ? ' opacity-75' : '') + '"' +
+                (isTakenByOther ? ' data-taken-ward="' + esc(w.name) + '" data-taken-hub="' + esc(otherLabel) + '"' : '') + '>' +
                 '<span class="d-flex align-items-center gap-2">' +
-                    '<input type="checkbox" class="form-check-input mt-0 aw-ward-cb" value="' + esc(w.code) + '"' + checked + '>' +
+                    '<input type="checkbox" class="form-check-input mt-0 aw-ward-cb" value="' + esc(w.code) + '"' + checked +
+                    (isTakenByOther ? ' disabled' : '') + '>' +
                     '<span><span class="fw-semibold">' + esc(w.name) + '</span> <span class="font-monospace small text-muted">(' + esc(w.code) + ')</span></span>' +
                 '</span>' +
                 otherTag +
@@ -2433,21 +2437,32 @@
         });
         document.getElementById('aw-search')?.addEventListener('input', renderWardPickerList);
         document.getElementById('aw-filter-state')?.addEventListener('change', renderWardPickerList);
+        document.getElementById('aw-ward-list')?.addEventListener('click', function (e) {
+            const takenItem = e.target.closest('[data-taken-ward]');
+            if (!takenItem) return;
+            e.preventDefault();
+            const wardName = takenItem.getAttribute('data-taken-ward') || 'Phường/Xã này';
+            const hubLabel = takenItem.getAttribute('data-taken-hub') || 'bưu cục khác';
+            const msg = wardName + ' đã có bưu cục quản lý (' + hubLabel + '). Vui lòng gỡ khỏi bưu cục hiện tại trước khi phân lại.';
+            setBoxError('aw-form-error', msg);
+            showPageAlert('warning', msg);
+        });
         document.getElementById('aw-ward-list')?.addEventListener('change', function (e) {
-            if (!e.target.classList.contains('aw-ward-cb')) return;
+            if (!e.target.classList.contains('aw-ward-cb') || e.target.disabled) return;
+            setBoxError('aw-form-error', '');
             if (e.target.checked) awSelectedWardCodes.add(e.target.value);
             else awSelectedWardCodes.delete(e.target.value);
             renderSelectedWardChips();
         });
         document.getElementById('btn-aw-select-visible')?.addEventListener('click', function () {
-            document.querySelectorAll('#aw-ward-list .aw-ward-cb').forEach(function (cb) {
+            document.querySelectorAll('#aw-ward-list .aw-ward-cb:not(:disabled)').forEach(function (cb) {
                 cb.checked = true;
                 awSelectedWardCodes.add(cb.value);
             });
             renderSelectedWardChips();
         });
         document.getElementById('btn-aw-clear-visible')?.addEventListener('click', function () {
-            document.querySelectorAll('#aw-ward-list .aw-ward-cb').forEach(function (cb) {
+            document.querySelectorAll('#aw-ward-list .aw-ward-cb:not(:disabled)').forEach(function (cb) {
                 cb.checked = false;
                 awSelectedWardCodes.delete(cb.value);
             });

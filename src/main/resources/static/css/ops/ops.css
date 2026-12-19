@@ -14,7 +14,8 @@
   --le-teal-border: #99F6E4;
   --le-on-teal-container: #115E59;
 
-  --le-sidebar-width: 256px;
+  --le-sidebar-width: 248px;
+  --le-ops-ease: 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .le-ops-wrapper {
@@ -74,9 +75,9 @@
 }
 
 .le-ops-brand-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--le-radius-md);
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
   background: var(--le-primary);
   color: var(--le-on-primary);
   display: inline-grid;
@@ -87,47 +88,67 @@
 .le-ops-nav-group-label {
   padding: 0 12px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
+  line-height: 16px;
   color: var(--le-muted);
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .le-ops-nav-link {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px;
-  border-radius: var(--le-radius-md);
-  font-size: 12px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 13px;
   font-weight: 500;
-  line-height: 16px;
+  line-height: 20px;
   color: var(--le-ink-nav);
   text-decoration: none;
-  transition: background-color var(--le-ease-state), color var(--le-ease-state);
+  transition: background-color var(--le-ops-ease), color var(--le-ops-ease);
+}
+
+.le-ops-nav-link i,
+.le-ops-nav-link svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--le-muted);
+  transition: color var(--le-ops-ease);
 }
 
 .le-ops-nav-link:hover {
-  background-color: var(--le-surface-alt);
-  color: var(--le-primary);
+  background-color: var(--le-surface-subtle);
+  color: var(--le-on-surface);
+}
+
+.le-ops-nav-link:hover i,
+.le-ops-nav-link:hover svg {
+  color: var(--le-ink-label);
 }
 
 .le-ops-nav-link.is-active {
   background-color: var(--le-rose);
   color: var(--le-primary-hover);
-  padding: 10px 12px;
   font-weight: 600;
 }
 
+.le-ops-nav-link.is-active i,
+.le-ops-nav-link.is-active svg {
+  color: var(--le-primary);
+}
+
 .le-ops-avatar {
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   border-radius: var(--le-radius-full);
-  background: var(--le-wine);
-  color: var(--le-on-wine);
+  background: var(--le-on-surface);
+  color: var(--le-surface);
   display: inline-grid;
   place-items: center;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 600;
   flex-shrink: 0;
 }
 
@@ -135,28 +156,51 @@
 .le-ops-main {
   flex: 1;
   min-width: 0;
-  padding: 20px 16px 40px;
+  max-width: 1480px;
+  padding: 16px 16px 32px;
 }
 
 @media (min-width: 992px) {
   .le-ops-main {
-    padding: 28px 32px 48px;
+    padding: 24px 32px 48px;
   }
 }
 
+/* Unified Control Heights in Ops Portal */
+.le-ops-main .le-btn {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 8px;
+}
+
+.le-ops-main .le-btn-sm {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.le-ops-main .le-dash-btn-icon {
+  min-height: 36px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+
 .le-ops-page-title {
-  font-size: 31px;
-  font-weight: 700;
-  line-height: 36px;
-  letter-spacing: -0.02em;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 28px;
+  letter-spacing: -0.015em;
   color: var(--le-on-surface);
   margin: 0;
 }
 
 .le-ops-page-subtitle {
   font-size: 13px;
-  line-height: 24px;
-  color: var(--le-ink-body);
+  line-height: 20px;
+  color: var(--le-muted);
   margin: 4px 0 0;
 }
 
@@ -164,23 +208,22 @@
 .le-card {
   background: var(--le-surface);
   border: 1px solid var(--le-outline);
-  border-radius: var(--le-radius-xl);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
 .le-kpi-card {
   background: var(--le-surface);
   border: 1px solid var(--le-outline);
-  border-radius: var(--le-radius-lg);
-  padding: 16px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  border-radius: 12px;
+  padding: 16px 20px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
   height: 100%;
-  transition: border-color var(--le-ease-state), box-shadow var(--le-ease-state);
+  transition: border-color var(--le-ops-ease), background-color var(--le-ops-ease);
 }
 
 .le-kpi-card:hover {
   border-color: var(--le-outline-strong);
-  box-shadow: var(--le-shadow-card);
 }
 
 .le-kpi-label {
@@ -191,52 +234,57 @@
 }
 
 .le-kpi-value {
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 28px;
-  letter-spacing: -0.01em;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 32px;
+  letter-spacing: -0.02em;
   color: var(--le-on-surface);
   margin-top: 8px;
 }
 
 .le-kpi-sub {
-  font-size: 13px;
-  line-height: 22px;
+  font-size: 12px;
+  line-height: 18px;
   color: var(--le-muted);
-  margin-top: 4px;
+  margin-top: 6px;
 }
 
-/* Wine Strip (Admin Control Center) */
+/* Summary Strip (Reports Executive Overview — Quiet Neutral Surface) */
 .le-wine-strip {
-  background: var(--le-wine);
-  color: var(--le-on-wine);
-  border-radius: var(--le-radius-xl);
-  padding: 16px 24px;
+  background: var(--le-surface);
+  color: var(--le-on-surface);
+  border: 1px solid var(--le-outline);
+  border-radius: 12px;
+  padding: 16px 20px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
 .le-wine-strip-label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
-  line-height: 15px;
-  color: rgba(255, 255, 255, 0.8);
-  margin-bottom: 2px;
+  line-height: 16px;
+  color: var(--le-muted);
+  margin-bottom: 4px;
 }
 
 .le-wine-strip-value {
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 26px;
-  letter-spacing: -0.01em;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 28px;
+  letter-spacing: -0.015em;
+  color: var(--le-on-surface);
 }
 
 /* Segmented Filter */
 .le-segment {
   display: inline-flex;
+  align-items: center;
   background: var(--le-surface);
   border: 1px solid var(--le-outline);
-  border-radius: var(--le-radius-md);
-  padding: 4px;
+  border-radius: 8px;
+  padding: 2px;
   gap: 2px;
+  height: 36px;
 }
 
 .le-segment-btn {
@@ -246,42 +294,47 @@
   font-size: 12px;
   font-weight: 500;
   line-height: 16px;
-  padding: 6px 12px;
-  border-radius: var(--le-radius-sm);
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
   cursor: pointer;
-  transition: background-color var(--le-ease-state), color var(--le-ease-state);
+  transition: background-color var(--le-ops-ease), color var(--le-ops-ease);
 }
 
 .le-segment-btn:hover {
-  color: var(--le-primary);
+  color: var(--le-on-surface);
+  background: var(--le-surface-alt);
 }
 
 .le-segment-btn.is-active {
-  background: var(--le-rose);
-  color: var(--le-primary-hover);
+  background: var(--le-surface-subtle);
+  color: var(--le-on-surface);
   font-weight: 600;
 }
 
 /* Subtle Segmented Filter (inside Chart cards) */
 .le-segment-subtle {
   display: inline-flex;
+  align-items: center;
   background: var(--le-surface-subtle);
-  border-radius: var(--le-radius);
-  padding: 4px;
+  border-radius: 8px;
+  padding: 2px;
   gap: 2px;
+  height: 30px;
 }
 
 .le-segment-subtle-btn {
   border: none;
   background: transparent;
-  color: var(--le-ink-nav);
+  color: var(--le-muted);
   font-size: 12px;
   font-weight: 500;
   line-height: 16px;
-  padding: 4px 10px;
-  border-radius: var(--le-radius-sm);
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
   cursor: pointer;
-  transition: background-color var(--le-ease-state), color var(--le-ease-state), box-shadow var(--le-ease-state);
+  transition: background-color var(--le-ops-ease), color var(--le-ops-ease), box-shadow var(--le-ops-ease);
 }
 
 .le-segment-subtle-btn:hover {
@@ -291,30 +344,30 @@
 .le-segment-subtle-btn.is-active {
   background: var(--le-surface);
   color: var(--le-on-surface);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 }
 
 /* Dashboard Typography Helpers */
 .le-section-title-md {
-  font-size: 17px;
-  font-weight: 700;
-  line-height: 24px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
   color: var(--le-on-surface);
   margin: 0;
 }
 
 .le-section-title-lg {
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 26px;
-  letter-spacing: -0.01em;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
   color: var(--le-on-surface);
   margin: 0;
 }
 
 .le-section-sub {
-  font-size: 13px;
-  line-height: 22px;
+  font-size: 12px;
+  line-height: 18px;
   color: var(--le-muted);
   margin: 0;
 }
@@ -402,10 +455,11 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 10px;
-  border-radius: var(--le-radius-full);
+  padding: 2px 8px;
+  border-radius: 6px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
+  line-height: 16px;
   border: 1px solid transparent;
   white-space: nowrap;
 }
@@ -453,19 +507,19 @@
 }
 
 .le-table thead th {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
   color: var(--le-muted);
   border-bottom: 1px solid var(--le-outline);
   background: var(--le-surface);
-  padding: 12px 14px;
+  padding: 10px 14px;
   white-space: nowrap;
 }
 
 .le-table tbody td {
-  padding: 12px 14px;
+  padding: 11px 14px;
   vertical-align: middle;
   border-bottom: 1px solid var(--le-outline);
   color: var(--le-on-surface);
@@ -473,6 +527,19 @@
 
 .le-table tbody tr:last-child td {
   border-bottom: 0;
+}
+
+.le-table-clean thead th {
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--le-muted);
+  padding: 10px 12px;
+}
+
+.le-table-clean tbody td {
+  padding: 10px 12px;
 }
 
 .le-table-clean thead th:first-child,
@@ -553,14 +620,14 @@
   white-space: nowrap;
   border: none;
   background: transparent;
-  padding: 0 0 12px;
+  padding: 0 0 10px;
   font-size: 13px;
-  font-weight: 600;
-  color: var(--le-ink-nav);
+  font-weight: 500;
+  color: var(--le-muted);
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
   cursor: pointer;
-  transition: none;
+  transition: color var(--le-ops-ease), border-color var(--le-ops-ease);
 }
 
 .le-tab-btn:hover:not(.is-active):not([aria-selected="true"]) {
@@ -569,7 +636,8 @@
 
 .le-tab-btn.is-active,
 .le-tab-btn[aria-selected="true"] {
-  color: var(--le-primary-hover);
+  color: var(--le-on-surface);
+  font-weight: 600;
   border-bottom-color: var(--le-primary);
 }
 
@@ -598,29 +666,29 @@
   border: 1px solid var(--le-outline);
   background: var(--le-surface);
   color: var(--le-ink-nav);
-  border-radius: var(--le-radius-full);
-  padding: 5px 12px;
+  border-radius: 8px;
+  padding: 5px 10px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
-  transition: all var(--le-ease-state);
+  transition: background-color var(--le-ops-ease), border-color var(--le-ops-ease), color var(--le-ops-ease);
 }
 
 .le-pill-btn:hover {
-  border-color: var(--le-rose-line);
-  color: var(--le-primary-hover);
-  background: var(--le-rose-tint);
+  border-color: var(--le-outline-strong);
+  color: var(--le-on-surface);
+  background: var(--le-surface-alt);
 }
 
 .le-pill-btn.is-active {
-  background: var(--le-primary);
-  border-color: var(--le-primary);
-  color: var(--le-on-primary);
+  background: var(--le-on-surface);
+  border-color: var(--le-on-surface);
+  color: var(--le-surface);
 }
 
-/* Financial Card Accent */
+/* Financial Card Accent (quiet hairline instead of heavy top bar) */
 .le-card-accent-top {
-  border-top: 4px solid var(--le-primary);
+  border-top: 1px solid var(--le-outline);
 }
 
 .le-metric-box {
@@ -1212,6 +1280,226 @@
 /* =========================================================
    Logistics Operations Control Center (Admin Dashboard)
    ========================================================= */
+.le-dash-main {
+  max-width: 1480px;
+}
+
+.le-dash-btn {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 8px;
+}
+
+.le-dash-btn-icon {
+  min-height: 36px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 8px;
+}
+
+.le-dash-meta {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--le-muted);
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.le-dash-meta.is-good {
+  color: var(--le-on-success-container);
+}
+
+.le-dash-meta.is-danger {
+  color: var(--le-primary-hover);
+}
+
+.le-dash-meta.is-warning {
+  color: var(--le-on-warning-container);
+}
+
+.le-dash-scope-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--le-surface-subtle);
+  color: var(--le-ink-label);
+  border: 1px solid var(--le-outline);
+}
+
+/* Unified Pipeline & SLA Strip */
+.le-dash-strip {
+  background: var(--le-surface);
+  border: 1px solid var(--le-outline);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  overflow: hidden;
+}
+
+.le-dash-pipeline {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (min-width: 768px) {
+  .le-dash-pipeline {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+.le-dash-pipe-cell {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--le-outline);
+}
+
+@media (min-width: 768px) {
+  .le-dash-pipe-cell {
+    border-bottom: 0;
+  }
+  .le-dash-pipe-cell + .le-dash-pipe-cell {
+    border-left: 1px solid var(--le-outline);
+  }
+}
+
+.le-dash-pipe-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.le-dash-pipe-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--le-muted);
+}
+
+.le-dash-pipe-value {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+  letter-spacing: -0.015em;
+  color: var(--le-on-surface);
+  margin-top: 4px;
+}
+
+.le-dash-sla-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding: 10px 18px;
+  background: var(--le-surface-alt);
+  border-top: 1px solid var(--le-outline);
+  font-size: 12px;
+  color: var(--le-muted);
+}
+
+.le-dash-sla-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+}
+
+.le-dash-sla-kv {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.le-dash-sla-kv strong {
+  font-weight: 600;
+  color: var(--le-on-surface);
+}
+
+.le-dash-sla-kv strong.is-good {
+  color: var(--le-on-success-container);
+}
+
+.le-dash-sla-kv strong.is-warning {
+  color: var(--le-warning);
+}
+
+.le-dash-sla-kv strong.is-danger {
+  color: var(--le-primary-hover);
+}
+
+/* Compact Dashboard Alert Rows */
+.le-dash-alert-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 38px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--le-surface-alt);
+  border: 1px solid transparent;
+  text-decoration: none;
+  color: var(--le-ink-label);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color var(--le-ops-ease), border-color var(--le-ops-ease);
+}
+
+.le-dash-alert-row:hover {
+  background: var(--le-surface-subtle);
+  color: var(--le-on-surface);
+}
+
+.le-dash-alert-row.is-alert {
+  background: var(--le-rose);
+  border-color: var(--le-rose-line);
+}
+
+.le-dash-alert-row.is-alert:hover {
+  background: var(--le-rose-muted);
+}
+
+.le-dash-alert-row.is-warning {
+  background: var(--le-warning-container);
+  border-color: var(--le-warning-border);
+}
+
+.le-dash-alert-count {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--le-muted);
+  flex-shrink: 0;
+}
+
+.le-dash-donut-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.le-dash-region-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--le-outline);
+}
+
+.le-dash-region-row:first-child {
+  padding-top: 0;
+}
+
+.le-dash-region-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
 .le-kpi-group-header {
   display: flex;
   align-items: center;
@@ -1225,22 +1513,6 @@
   font-weight: 600;
   color: var(--le-ink-nav);
   margin: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.le-kpi-group-title::before {
-  content: "";
-  width: 3px;
-  height: 14px;
-  border-radius: 2px;
-  background: var(--le-primary);
-  display: inline-block;
-}
-
-.le-kpi-group-title.is-finance::before {
-  background: var(--le-success);
 }
 
 .le-kpi-card.is-alert-active {
@@ -1601,17 +1873,17 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 16px;
-  background: #FFFFFF;
-  border: 1px solid #E2E8F0;
-  border-left: 3px solid #15803D;
-  border-radius: 12px;
-  font-size: 13px;
-  color: #334155;
+  padding: 8px 14px;
+  background: var(--le-surface);
+  border: 1px solid var(--le-outline);
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--le-ink-body);
 }
 
 .le-realtime-bar.is-disconnected {
-  border-left-color: #D97706;
+  border-color: var(--le-warning-border);
+  background: var(--le-warning-container);
 }
 
 .le-kpi-card.is-realtime-flash {

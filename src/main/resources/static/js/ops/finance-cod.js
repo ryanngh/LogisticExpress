@@ -132,20 +132,20 @@
             set('fin-kpi-fourth', c.formatNumber(discCount) + ' phiếu');
             set('fin-kpi-fourth-sub', discCount > 0
                 ? ('Thiếu ' + c.formatVnd(shortage) + ' · Thừa ' + c.formatVnd(overage))
-                : 'Không có chênh lệch kiểm đếm');
+                : 'Khớp quỹ');
             if (badgeEl) {
-                badgeEl.className = 'le-badge ' + (discCount > 0 ? 'le-badge-danger' : 'le-badge-success');
-                badgeEl.textContent = discCount > 0 ? 'Chênh lệch' : 'Khớp quỹ';
+                badgeEl.className = 'le-dash-meta ' + (discCount > 0 ? 'is-danger' : 'is-good');
+                badgeEl.textContent = discCount > 0 ? 'Chênh lệch' : 'Khớp';
             }
         } else {
             const settled = Number(summaryData.totalSettledToShop || 0);
             const pendingStl = Number(summaryData.pendingSettlementBatchCount || 0);
             const shopDebt = Number(summaryData.totalShopDebtBalance || 0);
             set('fin-kpi-fourth', c.formatVnd(settled));
-            set('fin-kpi-fourth-sub', 'Lệch: ' + c.formatNumber(discCount) + ' (' + (netDisc < 0 ? '−' : '+') + c.formatVnd(Math.abs(netDisc)) + ') · Chờ TT: ' + c.formatNumber(pendingStl) + ' · Nợ: ' + c.formatVnd(shopDebt));
+            set('fin-kpi-fourth-sub', 'Lệch ' + c.formatNumber(discCount) + ' · Chờ TT ' + c.formatNumber(pendingStl) + ' · Nợ ' + c.formatVnd(shopDebt));
             if (badgeEl) {
-                badgeEl.className = 'le-badge ' + (discCount > 0 ? 'le-badge-warning' : 'le-badge-success');
-                badgeEl.textContent = discCount > 0 ? (discCount + ' lệch quỹ') : 'Đối soát';
+                badgeEl.className = 'le-dash-meta ' + (discCount > 0 ? 'is-warning' : 'is-good');
+                badgeEl.textContent = discCount > 0 ? (discCount + ' lệch') : 'Đối soát';
             }
         }
 
