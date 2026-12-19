@@ -21,30 +21,24 @@
 
             <!-- Page Header -->
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
-                <div>
-                    <h1 class="le-ops-page-title">Danh mục địa chỉ &amp; Khu vực phục vụ</h1>
-                    <p class="le-ops-page-subtitle">
-                        Tra cứu chuẩn địa giới hành chính 2 cấp (Tỉnh/Thành phố — Phường/Xã), tọa độ tâm và trạng thái phân vùng Hub.
-                    </p>
-                </div>
+                <h1 class="le-ops-page-title">Địa giới hành chính</h1>
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                    <button type="button" id="btn-refresh-addr" class="le-btn le-btn-tertiary">
+                    <button type="button" id="btn-refresh-addr" class="le-btn le-btn-tertiary le-dash-btn-icon" title="Làm mới" aria-label="Làm mới">
                         <i data-lucide="refresh-cw" style="width:15px;height:15px;" aria-hidden="true"></i>
-                        <span>Làm mới</span>
                     </button>
                     <button type="button" id="btn-export-wards-csv" class="le-btn le-btn-tertiary">
                         <i data-lucide="file-spreadsheet" style="width:15px;height:15px;" aria-hidden="true"></i>
-                        <span>Xuất CSV Phường/Xã</span>
+                        <span>Xuất CSV</span>
                     </button>
                     <button type="button" id="btn-open-import-csv" class="le-btn le-btn-secondary"
                             th:if="${currentRoles != null && currentRoles.contains('ADMIN')}">
                         <i data-lucide="upload" style="width:15px;height:15px;" aria-hidden="true"></i>
-                        <span>Nhập dữ liệu địa giới (.csv)</span>
+                        <span>Nhập CSV</span>
                     </button>
                     <button type="button" id="btn-open-create-admin-unit" class="le-btn le-btn-primary"
                             th:if="${currentRoles != null && currentRoles.contains('ADMIN')}">
                         <i data-lucide="plus" style="width:15px;height:15px;" aria-hidden="true"></i>
-                        <span>Thêm đơn vị hành chính</span>
+                        <span>Thêm đơn vị</span>
                     </button>
                 </div>
             </div>
@@ -53,45 +47,38 @@
             <section aria-label="Tổng quan địa giới và độ phủ Hub" class="row g-3 mb-4">
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
-                        <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Tỉnh / Thành phố</span>
-                            <span class="le-badge le-badge-info">2 cấp</span>
-                        </div>
+                        <span class="le-kpi-label">Tỉnh / Thành</span>
                         <div class="le-kpi-value le-tabular" id="addr-kpi-provinces">--</div>
-                        <div class="le-kpi-sub" id="addr-kpi-regions-sub">Bắc: -- · Trung: -- · Nam: --</div>
+                        <div class="le-kpi-sub le-tabular" id="addr-kpi-regions-sub">&nbsp;</div>
                     </div>
                 </div>
 
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
                         <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Phường / Xã (Tỉnh chọn)</span>
-                            <span class="le-badge le-badge-neutral" id="addr-kpi-prov-code">--</span>
+                            <span class="le-kpi-label">Phường / Xã</span>
+                            <span class="le-dash-meta font-monospace" id="addr-kpi-prov-code">--</span>
                         </div>
                         <div class="le-kpi-value le-tabular" id="addr-kpi-wards">--</div>
-                        <div class="le-kpi-sub text-truncate" id="addr-kpi-prov-name">Chưa chọn Tỉnh/Thành</div>
+                        <div class="le-kpi-sub text-truncate" id="addr-kpi-prov-name">&nbsp;</div>
                     </div>
                 </div>
 
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
-                        <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Độ phủ Hub (Tỉnh chọn)</span>
-                            <span class="le-badge le-badge-success">Coverage</span>
-                        </div>
+                        <span class="le-kpi-label">Độ phủ Hub</span>
                         <div class="le-kpi-value le-tabular" style="color:var(--le-on-success-container);" id="addr-kpi-coverage">--</div>
-                        <div class="le-kpi-sub" id="addr-kpi-coverage-sub">Đã gán: -- / -- Phường/Xã</div>
+                        <div class="le-kpi-sub le-tabular" id="addr-kpi-coverage-sub">&nbsp;</div>
                     </div>
                 </div>
 
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
                         <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Phường/Xã phủ toàn mạng</span>
-                            <span class="le-badge le-badge-teal" id="addr-kpi-hub-count">-- Hub</span>
+                            <span class="le-kpi-label">Phủ toàn mạng</span>
+                            <span class="le-dash-meta le-tabular" id="addr-kpi-hub-count">-- Hub</span>
                         </div>
                         <div class="le-kpi-value le-tabular" id="addr-kpi-global-wards">--</div>
-                        <div class="le-kpi-sub">Tổng vùng đang được Hub phục vụ</div>
                     </div>
                 </div>
             </section>

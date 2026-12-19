@@ -137,6 +137,10 @@
 
     function buildGoogleMapsUrl(addr) {
         if (!addr) return 'https://www.google.com/maps';
+        if (addr.streetDetail && String(addr.streetDetail).trim()) {
+            return 'https://www.google.com/maps/dir/?api=1&destination=' +
+                encodeURIComponent(formatFullAddress(addr));
+        }
         if (addr.lat != null && addr.lng != null) {
             return 'https://www.google.com/maps/dir/?api=1&destination=' +
                 encodeURIComponent(addr.lat + ',' + addr.lng);

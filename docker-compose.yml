@@ -60,7 +60,10 @@ services:
       GOONG_MAPTILES_KEY: ${GOONG_MAPTILES_KEY:-}
     ports:
       - "${APP_PORT}:${SERVER_PORT}"
+    volumes:
+      - pod_uploads:/app/uploads
 
 volumes:
   postgres_data:
   redis_data:
+  pod_uploads:

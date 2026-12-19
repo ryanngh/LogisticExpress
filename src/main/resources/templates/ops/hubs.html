@@ -24,40 +24,33 @@
 
             <!-- Page Header -->
             <header class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
-                <div>
-                    <div class="d-flex flex-wrap align-items-center gap-2">
-                        <h1 class="le-ops-page-title mb-0"
-                            th:text="${isAdminRole ? 'Mạng lưới &amp; Điểm Hub' : (isRegionalDispatcher ? 'Trung chuyển Linehaul &amp; Bưu cục con' : 'Trung chuyển Linehaul')}">
-                            Mạng lưới &amp; Điểm Hub
-                        </h1>
-                        <span class="le-badge le-badge-teal"
-                              th:if="${isHubScopedDispatcher != null && isHubScopedDispatcher && !#strings.isEmpty(staffHubLabel)}"
-                              th:text="'Phạm vi: ' + ${staffHubLabel}">
-                            Phạm vi: Bưu cục
-                        </span>
-                    </div>
-                    <p class="le-ops-page-subtitle"
-                       th:text="${isAdminRole ? 'Quản trị Hub vùng, bưu cục địa phương, cấu trúc phân cấp và phân vùng Phường/Xã phục vụ toàn quốc.' : (isRegionalDispatcher ? 'Điều phối trung chuyển liên vùng tại Hub vùng và theo dõi danh sách bưu cục con trực thuộc (chỉ xem).' : 'Quét nhập trung chuyển, phân loại theo chặng kế tiếp, đóng bao Manifest và xuất/nhận chuyến xe tại bưu cục.')}">
-                        Quản trị Hub vùng, bưu cục địa phương, cấu trúc phân cấp và phân vùng Phường/Xã phục vụ toàn quốc.
-                    </p>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <h1 class="le-ops-page-title"
+                        th:text="${isAdminRole ? 'Mạng lưới Hub' : (isRegionalDispatcher ? 'Trung chuyển &amp; Bưu cục' : 'Trung chuyển')}">
+                        Mạng lưới Hub
+                    </h1>
+                    <span class="le-dash-scope-tag"
+                          th:if="${isHubScopedDispatcher != null && isHubScopedDispatcher && !#strings.isEmpty(staffHubLabel)}"
+                          th:text="${staffHubLabel}">
+                        Bưu cục
+                    </span>
                 </div>
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                    <button type="button" id="btn-refresh-hubs" class="le-btn le-btn-tertiary"
+                    <button type="button" id="btn-refresh-hubs" class="le-btn le-btn-tertiary le-dash-btn-icon"
                             th:if="${isAdminRole || isRegionalDispatcher}"
-                            title="Tải lại dữ liệu mạng lưới Hub">
+                            title="Làm mới" aria-label="Làm mới">
                         <i data-lucide="refresh-cw" id="icon-refresh-hubs" style="width:15px;height:15px;" aria-hidden="true"></i>
-                        <span>Làm mới</span>
                     </button>
                     <button type="button" id="btn-export-hubs-csv" class="le-btn le-btn-tertiary"
                             th:if="${isAdminRole || isRegionalDispatcher}"
-                            title="Xuất danh sách Hub theo bộ lọc hiện tại ra CSV">
+                            title="Xuất CSV">
                         <i data-lucide="file-spreadsheet" style="width:15px;height:15px;" aria-hidden="true"></i>
                         <span>Xuất CSV</span>
                     </button>
                     <button type="button" id="btn-open-create-hub" class="le-btn le-btn-primary"
                             th:if="${isAdminRole}">
                         <i data-lucide="plus" style="width:15px;height:15px;" aria-hidden="true"></i>
-                        <span>Tạo Hub mới</span>
+                        <span>Tạo Hub</span>
                     </button>
                 </div>
             </header>
@@ -65,52 +58,35 @@
             <!-- 4 Interactive KPI Overview Cards (Admin only) -->
             <section aria-label="Tổng quan mạng lưới Hub" class="row g-3 mb-4" th:if="${isAdminRole}">
                 <div class="col-6 col-xl-3">
-                    <button type="button" class="le-kpi-card le-kpi-card-btn w-100 text-start" data-kpi-filter="ALL"
-                            title="Nhấp để xem toàn bộ danh sách điểm Hub">
-                        <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Tổng điểm Hub</span>
-                            <span class="le-btn-icon" style="width:28px;height:28px;min-height:28px;">
-                                <i data-lucide="warehouse" style="width:14px;height:14px;" aria-hidden="true"></i>
-                            </span>
-                        </div>
+                    <button type="button" class="le-kpi-card le-kpi-card-btn w-100 text-start" data-kpi-filter="ALL">
+                        <span class="le-kpi-label">Tổng điểm Hub</span>
                         <div class="le-kpi-value le-tabular" id="stat-total-hubs">--</div>
-                        <div class="le-kpi-sub" id="stat-hub-breakdown">Đang tải dữ liệu mạng lưới...</div>
+                        <div class="le-kpi-sub le-tabular" id="stat-hub-breakdown">&nbsp;</div>
                     </button>
                 </div>
 
                 <div class="col-6 col-xl-3">
-                    <button type="button" class="le-kpi-card le-kpi-card-btn w-100 text-start" data-kpi-filter="REGIONAL_HUB"
-                            title="Nhấp để lọc các Hub vùng">
-                        <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Hub vùng</span>
-                            <span class="le-badge le-badge-info">Cấp vùng</span>
-                        </div>
+                    <button type="button" class="le-kpi-card le-kpi-card-btn w-100 text-start" data-kpi-filter="REGIONAL_HUB">
+                        <span class="le-kpi-label">Hub vùng</span>
                         <div class="le-kpi-value le-tabular" id="stat-regional-hubs">--</div>
-                        <div class="le-kpi-sub">Trung tâm phân loại &amp; trung chuyển</div>
                     </button>
                 </div>
 
                 <div class="col-6 col-xl-3">
-                    <button type="button" class="le-kpi-card le-kpi-card-btn w-100 text-start" data-kpi-filter="LOCAL_POST_OFFICE"
-                            title="Nhấp để lọc các bưu cục địa phương">
-                        <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Bưu cục địa phương</span>
-                            <span class="le-badge le-badge-teal">Cấp cơ sở</span>
-                        </div>
+                    <button type="button" class="le-kpi-card le-kpi-card-btn w-100 text-start" data-kpi-filter="LOCAL_POST_OFFICE">
+                        <span class="le-kpi-label">Bưu cục địa phương</span>
                         <div class="le-kpi-value le-tabular" id="stat-local-hubs">--</div>
-                        <div class="le-kpi-sub">Điểm lấy hàng &amp; giao chặng cuối</div>
                     </button>
                 </div>
 
                 <div class="col-6 col-xl-3">
-                    <button type="button" class="le-kpi-card le-kpi-card-btn w-100 text-start" id="kpi-coverage-card" data-kpi-filter="COVERAGE"
-                            title="Nhấp để kiểm tra Hub chưa phân vùng hoặc mở tra cứu Phường/Xã">
+                    <button type="button" class="le-kpi-card le-kpi-card-btn w-100 text-start" id="kpi-coverage-card" data-kpi-filter="COVERAGE">
                         <div class="d-flex align-items-center justify-content-between gap-2">
                             <span class="le-kpi-label">Phường/Xã đã gán</span>
-                            <span class="le-badge le-badge-neutral" id="stat-coverage-badge">Độ phủ</span>
+                            <span class="le-dash-meta le-tabular" id="stat-coverage-badge"></span>
                         </div>
                         <div class="le-kpi-value le-tabular" id="stat-assigned-wards">--</div>
-                        <div class="le-kpi-sub" id="stat-unassigned-hubs-hint">Số Phường/Xã đã phân vùng Hub</div>
+                        <div class="le-kpi-sub le-tabular" id="stat-unassigned-hubs-hint">&nbsp;</div>
                     </button>
                 </div>
             </section>
@@ -198,8 +174,7 @@
 
                     <!-- Table Subheader -->
                     <div class="px-3 px-lg-4 py-2 border-bottom bg-light d-flex flex-wrap justify-content-between align-items-center gap-2">
-                        <span class="small fw-semibold text-dark" id="hubs-count-label">Đang tải danh sách Hub...</span>
-                        <span class="small text-muted">Nhấp vào một dòng để xem chi tiết cấu hình Hub</span>
+                        <span class="le-dash-meta" id="hubs-count-label">Đang tải...</span>
                     </div>
 
                     <!-- Data Table -->
@@ -384,12 +359,7 @@
             <section id="panel-map" role="tabpanel" class="d-none" th:if="${isAdminRole}">
                 <div class="le-card overflow-hidden">
                     <div class="le-hub-map-header d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
-                        <div>
-                            <h2 class="le-hub-map-title">Bản đồ mạng lưới Hub &amp; Tuyến trực thuộc</h2>
-                            <p class="le-hub-map-subtitle">
-                                Phân bố Hub vùng, bưu cục trực thuộc và tuyến trung chuyển liên vùng trên toàn quốc
-                            </p>
-                        </div>
+                        <h2 class="le-hub-map-title">Bản đồ mạng lưới Hub</h2>
                         <div class="d-flex flex-wrap align-items-center gap-2">
                             <select id="map-level-filter" class="form-select form-select-sm le-map-filter-select" aria-label="Lọc cấp Hub trên bản đồ">
                                 <option value="">Tất cả điểm Hub</option>
@@ -444,7 +414,6 @@
                                 <span>Tuyến trực thuộc Hub–Bưu cục</span>
                             </span>
                         </div>
-                        <span class="text-muted">Chọn vùng bên trái hoặc nhấp điểm trên bản đồ để xem luồng trực thuộc</span>
                     </div>
                 </div>
             </section>
@@ -478,10 +447,7 @@
                 <!-- E2 + E3: Sort by Dest Hub & Create Manifest -->
                 <div class="le-card p-3 p-lg-4">
                     <div class="d-flex justify-content-between align-items-center mb-3">
-                        <div>
-                            <h2 class="h6 fw-bold mb-0">Phân loại theo chặng kế tiếp &amp; Đóng bao hàng</h2>
-                            <div class="small text-muted">Gom các đơn tại Hub hiện tại theo Hub chặng kế tiếp (Hub-and-Spoke) để đóng bao hàng liên Hub.</div>
-                        </div>
+                        <h2 class="le-section-title-md">Phân loại &amp; Đóng bao</h2>
                     </div>
                     <div id="lh-sort-groups" class="row g-3">
                         <div class="col-12 text-center py-3 text-muted small">Đang tải nhóm phân loại...</div>

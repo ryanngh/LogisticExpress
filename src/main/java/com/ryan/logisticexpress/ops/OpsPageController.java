@@ -120,10 +120,11 @@ public class OpsPageController {
             model.addAttribute("qrCodeBase64", detail.qrCodeBase64());
             model.addAttribute("canReweigh", canReweigh);
             model.addAttribute("isFailureOrReturn", FAILURE_OR_RETURN_STATUSES.contains(shipment.currentStatus()));
-            String podImageUrl = shipment.currentStatus() == ShipmentStatus.DELIVERED
-                    ? dispatchService.findDeliveredPodImageUrl(shipment.id())
-                    : null;
+            boolean isDelivered = shipment.currentStatus() == ShipmentStatus.DELIVERED;
+            String podImageUrl = isDelivered ? dispatchService.findDeliveredPodImageUrl(shipment.id()) : null;
+            String podSignature = isDelivered ? dispatchService.findDeliveredPodReceiverSignature(shipment.id()) : null;
             model.addAttribute("podImageUrl", podImageUrl);
+            model.addAttribute("podReceiverSignature", podSignature);
 
             model.addAttribute("createdAtFormatted", formatVnTime(shipment.createdAt()));
             model.addAttribute("deliveredAtFormatted", formatVnTime(shipment.deliveredAt()));
@@ -149,6 +150,7 @@ public class OpsPageController {
             model.addAttribute("canReweigh", false);
             model.addAttribute("isFailureOrReturn", false);
             model.addAttribute("podImageUrl", null);
+            model.addAttribute("podReceiverSignature", null);
         }
 
         return renderOpsPage("shipments", "ops/shipment-detail", auth, model, true);

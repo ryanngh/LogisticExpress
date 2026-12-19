@@ -52,13 +52,14 @@
 
     async function refreshTabCounts() {
         try {
-            const [allP, createdP, assignedP, linehaulP, deliveringP, holdP, deliveredP, retInitP, retTransitP, returnedP, cancelledP] =
+            const [allP, createdP, assignedP, linehaulP, deliveringP, failedP, holdP, deliveredP, retInitP, retTransitP, returnedP, cancelledP] =
                 await Promise.all([
                     fetchPage('size=1'),
                     fetchPage('status=CREATED&size=1'),
                     fetchPage('status=PICKUP_ASSIGNED&size=1'),
                     fetchPage('status=IN_LINEHAUL&size=1'),
                     fetchPage('status=OUT_FOR_DELIVERY&size=1'),
+                    fetchPage('status=DELIVERY_FAILED&size=1'),
                     fetchPage('status=ON_HOLD_FOR_RETURN&size=1'),
                     fetchPage('status=DELIVERED&size=1'),
                     fetchPage('status=RETURN_INITIATED&size=1'),
@@ -74,7 +75,7 @@
             setCount('all', allP.totalElements);
             setCount('pickup', (createdP.totalElements || 0) + (assignedP.totalElements || 0));
             setCount('linehaul', linehaulP.totalElements);
-            setCount('delivering', deliveringP.totalElements);
+            setCount('delivering', (deliveringP.totalElements || 0) + (failedP.totalElements || 0));
             setCount('delivered', deliveredP.totalElements);
             setCount('return_cancel', (retInitP.totalElements || 0) + (retTransitP.totalElements || 0) + (returnedP.totalElements || 0) + (cancelledP.totalElements || 0));
 
@@ -302,9 +303,14 @@
                 renderRows(page.content, false);
                 renderPagination(page);
             } else if (activeTab === 'delivering') {
-                const page = await fetchPage(toQueryString(filters, { status: 'OUT_FOR_DELIVERY', page: currentPage }));
-                renderRows(page.content, false);
-                renderPagination(page);
+                const [p1, p2] = await Promise.all([
+                    fetchPage(toQueryString(filters, { status: 'OUT_FOR_DELIVERY', page: 0, size: 50 })),
+                    fetchPage(toQueryString(filters, { status: 'DELIVERY_FAILED', page: 0, size: 50 }))
+                ]);
+                const merged = [].concat(p1.content || [], p2.content || [])
+                    .sort(function (a, b) { return new Date(b.createdAt) - new Date(a.createdAt); });
+                renderRows(merged, false);
+                renderPagination(null, merged.length);
             } else if (activeTab === 'rescue') {
                 const page = await fetchPage(toQueryString(filters, { status: 'ON_HOLD_FOR_RETURN', page: currentPage }));
                 renderRows(page.content, true);
@@ -394,9 +400,8 @@
         const isIncoming = activeScope === 'incoming';
         const canEditCancel = !isIncoming && EDIT_CANCEL_STATUSES.has(s.currentStatus);
         const canAdjustCod = !isIncoming && COD_ADJUSTABLE_STATUSES.has(s.currentStatus);
-        const canRedeliver = !isIncoming && (s.currentStatus === 'DELIVERY_FAILED'
-            || (s.currentStatus === 'AT_DEST_HUB' && (s.attemptCount || 0) > 0))
-            && (s.attemptCount || 0) < 3;
+        const canRedeliver = !isIncoming && s.currentStatus === 'DELIVERY_FAILED' && (s.attemptCount || 0) < 3;
+        const alreadyRequestedRedelivery = canRedeliver && events.length > 0 && events[0].reasonCode === 'SHOP_REDELIVERY_REQUESTED';
         const isRescue = !isIncoming && s.currentStatus === 'ON_HOLD_FOR_RETURN';
         const canReschedule = isIncoming && RESCHEDULE_STATUSES.has(s.currentStatus);
         const isOutForDelivery = s.currentStatus === 'OUT_FOR_DELIVERY';
@@ -588,12 +593,12 @@
                 + '    <span class="le-shop-badge le-badge-danger">Chờ xác nhận Shop</span>'
                 + '  </div>'
                 + '  <div class="d-flex flex-column gap-2" role="radiogroup" aria-label="Chọn phương án cứu đơn">'
-                + '    <label class="rounded-3 border bg-white p-3 d-flex align-items-start gap-2" style="border-color:var(--le-outline) !important;cursor:pointer;">'
+                + '    <label data-rescue-card="retry" class="rounded-3 border bg-white p-3 d-flex align-items-start gap-2" style="border-color:var(--le-outline) !important;cursor:pointer;">'
                 + '      <input type="radio" name="rescue_option" value="retry" class="form-check-input mt-1"' + (alreadyRescued ? ' disabled' : '') + '>'
                 + '      <div><p class="fw-semibold mb-0" style="font-size:13px;">Giao lại lần cuối (giữ nguyên thông tin)</p>'
                 + '      <p class="mb-0 mt-1" style="font-size:12px;color:var(--le-ink-nav);">Chuyển đơn chờ hoàn về bưu cục đích để giao lại 1 lần cuối.</p></div>'
                 + '    </label>'
-                + '    <label class="rounded-3 border bg-white p-3 d-flex align-items-start gap-2" style="border-color:var(--le-outline) !important;cursor:pointer;">'
+                + '    <label data-rescue-card="modify" class="rounded-3 border bg-white p-3 d-flex align-items-start gap-2" style="border-color:var(--le-outline) !important;cursor:pointer;">'
                 + '      <input type="radio" name="rescue_option" value="modify" class="form-check-input mt-1"' + (alreadyRescued ? ' disabled' : '') + '>'
                 + '      <div class="flex-grow-1"><p class="fw-semibold mb-0" style="font-size:13px;">Giảm tiền thu hộ COD &amp; Giao lại lần cuối</p>'
                 + '      <p class="mb-0 mt-1" style="font-size:12px;color:var(--le-ink-nav);">Điều chỉnh mức COD mới rồi chuyển đơn về bưu cục đích giao lại.</p>'
@@ -602,7 +607,7 @@
                 + '        <input id="rescue-new-cod" type="number" min="0" step="1000" class="le-shop-input le-tabular" value="' + Math.round(Number(s.codAmount || 0)) + '">'
                 + '      </div></div>'
                 + '    </label>'
-                + '    <label class="rounded-3 border bg-white p-3 d-flex align-items-start gap-2" style="border-color:var(--le-on-surface) !important;cursor:pointer;">'
+                + '    <label data-rescue-card="return" class="rounded-3 border bg-white p-3 d-flex align-items-start gap-2" style="border-color:var(--le-on-surface) !important;cursor:pointer;">'
                 + '      <input type="radio" name="rescue_option" value="return" checked class="form-check-input mt-1">'
                 + '      <div><p class="fw-semibold mb-0" style="font-size:13px;">Xác nhận hoàn hàng về Shop ngay</p>'
                 + '      <p class="mb-0 mt-1 le-tabular" style="font-size:12px;color:var(--le-ink-nav);">Phí hoàn dự kiến: ' + global.shopCommon.formatVnd(s.returnFee || 0) + '</p></div>'
@@ -632,8 +637,10 @@
                 + '    </div>'
                 + '  </div>'
                 + '  <div class="d-flex flex-wrap align-items-center gap-2">'
-                + '    <input id="redeliver-note" type="text" class="le-shop-input flex-grow-1" style="min-width:220px;" placeholder="Ghi chú cho bưu cục / Shipper (VD: Khách hẹn giao sau 14h)">'
-                + '    <button type="button" id="btn-redeliver-submit" class="le-shop-btn le-shop-btn-primary">Gửi yêu cầu giao lại</button>'
+                + (alreadyRequestedRedelivery
+                    ? '    <span class="small fw-semibold" style="color:var(--le-on-warning-container);">Đã gửi yêu cầu giao lại — đang chờ bưu cục nhận lại kiện cuối ca để điều phối.</span>'
+                    : '    <input id="redeliver-note" type="text" class="le-shop-input flex-grow-1" style="min-width:220px;" placeholder="Ghi chú cho bưu cục / Shipper (VD: Khách hẹn giao sau 14h)">'
+                      + '    <button type="button" id="btn-redeliver-submit" class="le-shop-btn le-shop-btn-primary">Gửi yêu cầu giao lại</button>')
                 + '  </div>'
                 + '</div>'
                 + '</div>'
@@ -680,6 +687,8 @@
         // e-POD Section
         if (isDelivered) {
             const podUrl = detail.podImageUrl;
+            const podSig = detail.podReceiverSignature || '';
+            const hasSigImg = /^data:image\/(png|jpeg|webp);base64,/i.test(podSig);
             const podImageBox = podUrl
                 ? '<a href="' + global.shopCommon.escapeHtml(podUrl) + '" target="_blank" rel="noopener" class="d-block rounded-3 border overflow-hidden bg-white text-decoration-none" style="border-color:var(--le-outline) !important;">'
                     + '<img src="' + global.shopCommon.escapeHtml(podUrl) + '" alt="Ảnh chứng từ giao hàng e-POD" style="width:100%;max-height:200px;object-fit:cover;display:block;" onerror="this.style.display=\'none\';this.nextElementSibling.classList.remove(\'d-none\');">'
@@ -689,6 +698,21 @@
                 : '<div class="rounded-3 border p-4 text-center" style="background:var(--le-surface-alt);border-color:var(--le-outline) !important;min-height:130px;display:flex;flex-direction:column;justify-content:center;align-items:center;">'
                     + '  <i data-lucide="camera" style="width:20px;height:20px;color:var(--le-muted);" aria-hidden="true"></i>'
                     + '  <p class="mb-0 mt-2" style="font-size:12px;color:var(--le-muted);">Chưa có ảnh chứng từ e-POD cho vận đơn này.</p>'
+                    + '</div>';
+            const podSigBox = hasSigImg
+                ? '<div class="rounded-3 border overflow-hidden bg-white" style="border-color:var(--le-outline) !important;">'
+                    + '<div class="p-2 d-flex align-items-center justify-content-center" style="min-height:158px;background:#fff;">'
+                    + '  <img src="' + global.shopCommon.escapeHtml(podSig) + '" alt="Chữ ký người nhận e-POD" style="max-width:100%;max-height:142px;object-fit:contain;display:block;">'
+                    + '</div>'
+                    + '<div class="px-3 py-2 border-top d-flex align-items-center justify-content-between" style="border-color:var(--le-outline) !important;font-size:12px;color:var(--le-ink-label);">'
+                    + '  <span class="fw-medium">Người nhận: ' + global.shopCommon.escapeHtml(s.receiverName || '—') + '</span>'
+                    + '  <i data-lucide="check-circle-2" style="width:14px;height:14px;color:var(--le-success);" aria-hidden="true"></i>'
+                    + '</div>'
+                    + '</div>'
+                : '<div class="rounded-3 border p-4 text-center" style="background:var(--le-surface);border-color:var(--le-outline) !important;min-height:130px;display:flex;flex-direction:column;justify-content:center;align-items:center;">'
+                    + '  <i data-lucide="check-circle-2" style="width:22px;height:22px;color:var(--le-success);" aria-hidden="true"></i>'
+                    + '  <p class="mb-0 mt-2 fw-semibold" style="font-size:13px;color:var(--le-on-surface);">Người nhận: ' + global.shopCommon.escapeHtml(s.receiverName || '—') + '</p>'
+                    + '  <p class="mb-0 mt-1" style="font-size:12px;color:var(--le-muted);">' + (podUrl ? 'Đã lưu trữ ảnh e-POD hợp lệ.' : 'Chữ ký e-POD không bắt buộc.') + '</p>'
                     + '</div>';
 
             parts.push(
@@ -703,12 +727,8 @@
                 +      podImageBox
                 + '  </div>'
                 + '  <div class="col-12 col-sm-6">'
-                + '    <p class="fw-semibold mb-2" style="font-size:12px;color:var(--le-ink-label);">Xác nhận người nhận</p>'
-                + '    <div class="rounded-3 border p-4 text-center" style="background:var(--le-surface);border-color:var(--le-outline) !important;min-height:130px;display:flex;flex-direction:column;justify-content:center;align-items:center;">'
-                + '      <i data-lucide="check-circle-2" style="width:22px;height:22px;color:var(--le-success);" aria-hidden="true"></i>'
-                + '      <p class="mb-0 mt-2 fw-semibold" style="font-size:13px;color:var(--le-on-surface);">Người nhận: ' + global.shopCommon.escapeHtml(s.receiverName || '—') + '</p>'
-                + '      <p class="mb-0 mt-1" style="font-size:12px;color:var(--le-muted);">' + (podUrl ? 'Đã lưu trữ ảnh e-POD hợp lệ.' : 'Chữ ký e-POD không bắt buộc.') + '</p>'
-                + '    </div>'
+                + '    <p class="fw-semibold mb-2" style="font-size:12px;color:var(--le-ink-label);">Chữ ký người nhận</p>'
+                +      podSigBox
                 + '  </div>'
                 + '</div>'
                 + '<div class="rounded-2 border px-3 py-2 d-flex align-items-center justify-content-between" style="background:var(--le-success-container);border-color:var(--le-success-border) !important;color:var(--le-on-success-container);font-size:13px;">'
@@ -966,6 +986,9 @@
             radios.forEach(function (r) {
                 r.addEventListener('change', function () {
                     const val = r.value;
+                    document.querySelectorAll('[data-rescue-card]').forEach(function (card) {
+                        card.style.setProperty('border-color', card.getAttribute('data-rescue-card') === val ? 'var(--le-on-surface)' : 'var(--le-outline)', 'important');
+                    });
                     if (modifyFields) {
                         modifyFields.classList.toggle('d-none', val !== 'modify');
                     }

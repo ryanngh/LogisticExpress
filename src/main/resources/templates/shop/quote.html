@@ -19,13 +19,10 @@
             <div class="w-100 d-flex flex-column gap-4">
                 <!-- 1. Header -->
                 <header class="d-flex flex-wrap align-items-center justify-content-between gap-3">
-                    <div>
-                        <h1 class="le-shop-page-title">Ước tính cước vận chuyển</h1>
-                        <p class="le-shop-page-subtitle">Tra cứu cước vận chuyển, phí bảo hiểm, phí hoàn hàng và tiền COD thu hộ.</p>
-                    </div>
+                    <h1 class="le-shop-page-title">Ước tính cước</h1>
                     <button type="button" id="btn-view-rate-card" class="le-shop-btn le-shop-btn-outline" data-bs-toggle="modal" data-bs-target="#shopRateCardModal">
-                        <i data-lucide="table-2" style="width:16px;height:16px;" aria-hidden="true"></i>
-                        <span>Xem bảng giá</span>
+                        <i data-lucide="table-2" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Bảng giá</span>
                     </button>
                 </header>
 
@@ -122,11 +119,8 @@
                                 </div>
                                 <div class="d-flex justify-content-between gap-2 pt-1">
                                     <span class="fw-semibold" style="color:var(--le-on-surface);">Khối lượng tính cước</span>
-                                    <strong id="res-bill-w" class="fw-bold" style="color:var(--le-on-surface);">—</strong>
+                                    <strong id="res-bill-w" class="fw-semibold" style="color:var(--le-on-surface);">—</strong>
                                 </div>
-                                <p class="mb-0" style="font-size:11px;color:var(--le-muted);">
-                                    Áp dụng giá trị lớn hơn giữa khối lượng thực tế và khối lượng quy đổi.
-                                </p>
                             </div>
 
                             <!-- Block 2: Chi tiết chi phí -->
@@ -153,9 +147,9 @@
                             <!-- Block 3: Tiền COD thu hộ & Người thanh toán cước -->
                             <div class="le-quote-cod-box le-tabular">
                                 <div>
-                                    <p id="res-cod-label" class="mb-1 fw-semibold" style="font-size:12px;color:var(--le-ink-label);">Tiền COD thu hộ</p>
-                                    <p id="res-cod-amount" class="fw-bold mb-1" style="font-size:24px;line-height:30px;letter-spacing:-0.02em;color:var(--le-on-surface);">—</p>
-                                    <p id="res-cod-sub" class="mb-0" style="font-size:12px;color:var(--le-ink-nav);">Số tiền Shipper thu từ người nhận</p>
+                                    <p id="res-cod-label" class="mb-1 le-shop-meta">Tiền COD thu hộ</p>
+                                    <p id="res-cod-amount" class="fw-semibold mb-0" style="font-size:24px;line-height:30px;letter-spacing:-0.02em;color:var(--le-on-surface);">—</p>
+                                    <p id="res-cod-sub" class="mb-0 mt-1" style="font-size:12px;color:var(--le-muted);">&nbsp;</p>
                                 </div>
 
                                 <div class="le-quote-payer-box">

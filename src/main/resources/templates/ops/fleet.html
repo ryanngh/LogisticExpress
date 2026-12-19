@@ -27,23 +27,17 @@
 
             <!-- Page Header -->
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
-                <div>
-                    <div class="d-flex flex-wrap align-items-center gap-2">
-                        <h1 class="le-ops-page-title mb-0">Đội xe &amp; Hoạt động giao nhận</h1>
-                        <span class="le-badge le-badge-teal"
-                              th:if="${isHubScopedDispatcher != null && isHubScopedDispatcher && !#strings.isEmpty(staffHubLabel)}"
-                              th:text="'Phạm vi: ' + ${staffHubLabel}">
-                            Phạm vi: Bưu cục
-                        </span>
-                    </div>
-                    <p class="le-ops-page-subtitle">
-                        Giám sát năng lực đội ngũ Shipper, biển số phương tiện, tải trọng theo Hub và điều phối nhanh đơn chờ lấy hàng.
-                    </p>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <h1 class="le-ops-page-title">Đội xe &amp; Điều phối</h1>
+                    <span class="le-dash-scope-tag"
+                          th:if="${isHubScopedDispatcher != null && isHubScopedDispatcher && !#strings.isEmpty(staffHubLabel)}"
+                          th:text="'Phạm vi: ' + ${staffHubLabel}">
+                        Phạm vi: Bưu cục
+                    </span>
                 </div>
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                    <button type="button" id="btn-refresh-fleet" class="le-btn le-btn-tertiary">
+                    <button type="button" id="btn-refresh-fleet" class="le-btn le-btn-tertiary le-dash-btn-icon" title="Làm mới" aria-label="Làm mới">
                         <i data-lucide="refresh-cw" style="width:15px;height:15px;" aria-hidden="true"></i>
-                        <span>Làm mới</span>
                     </button>
                     <button type="button" id="btn-export-fleet-csv" class="le-btn le-btn-tertiary">
                         <i data-lucide="file-spreadsheet" style="width:15px;height:15px;" aria-hidden="true"></i>
@@ -52,7 +46,7 @@
                     <a th:href="@{/ops/users}" class="le-btn le-btn-primary text-decoration-none"
                        th:if="${currentRoles != null && currentRoles.contains('ADMIN')}">
                         <i data-lucide="user-plus" style="width:15px;height:15px;" aria-hidden="true"></i>
-                        <span>Quản lý tài khoản Shipper</span>
+                        <span>Tài khoản Shipper</span>
                     </a>
                 </div>
             </div>
@@ -63,64 +57,54 @@
                     <div class="le-kpi-card">
                         <div class="d-flex align-items-center justify-content-between gap-2">
                             <span class="le-kpi-label">Shipper sẵn sàng</span>
-                            <span class="le-badge le-badge-success" id="fleet-kpi-active-badge">Active</span>
+                            <span class="le-dash-meta is-good" id="fleet-kpi-active-badge"></span>
                         </div>
                         <div class="le-kpi-value le-tabular" id="fleet-kpi-shippers">--</div>
-                        <div class="le-kpi-sub" id="fleet-kpi-shippers-sub">Đã cấu hình xe: --</div>
+                        <div class="le-kpi-sub le-tabular" id="fleet-kpi-shippers-sub">&nbsp;</div>
                     </div>
                 </div>
 
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
-                        <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Tổng tải trọng đội xe</span>
-                            <span class="le-badge le-badge-teal">Capacity</span>
-                        </div>
+                        <span class="le-kpi-label">Tổng tải trọng</span>
                         <div class="le-kpi-value le-tabular" id="fleet-kpi-capacity">--</div>
-                        <div class="le-kpi-sub" id="fleet-kpi-capacity-sub">Trung bình -- kg/xe</div>
+                        <div class="le-kpi-sub le-tabular" id="fleet-kpi-capacity-sub">&nbsp;</div>
                     </div>
                 </div>
 
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
-                        <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Năng lực tối đa / ca</span>
-                            <span class="le-badge le-badge-info">VRPTW</span>
-                        </div>
+                        <span class="le-kpi-label">Năng lực / ca</span>
                         <div class="le-kpi-value le-tabular" id="fleet-kpi-max-orders">--</div>
-                        <div class="le-kpi-sub" id="fleet-kpi-load-sub">Đang gán lấy hàng: -- đơn</div>
+                        <div class="le-kpi-sub le-tabular" id="fleet-kpi-load-sub">&nbsp;</div>
                     </div>
                 </div>
 
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
-                        <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Đơn chờ lấy hàng</span>
-                            <span class="le-badge le-badge-warning">CREATED</span>
-                        </div>
+                        <span class="le-kpi-label">Đơn chờ lấy</span>
                         <div class="le-kpi-value le-tabular" style="color:var(--le-primary-hover);" id="fleet-kpi-unassigned">--</div>
-                        <div class="le-kpi-sub">Cần gán Shipper đến Shop lấy hàng</div>
                     </div>
                 </div>
             </section>
 
-            <!-- 3 Underline Tabs -->
+            <!-- Underline Tabs -->
             <div class="le-tabs mb-4" role="tablist" aria-label="Phân hệ đội xe và điều phối">
                 <button type="button" role="tab" aria-selected="true" class="le-tab-btn is-active" data-fleet-tab="panel-drivers">
-                    Đội ngũ Shipper &amp; Phương tiện (<span id="tab-driver-count">0</span>)
+                    Shipper &amp; Xe (<span id="tab-driver-count" class="le-tabular">0</span>)
                 </button>
                 <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-fleet-tab="panel-dispatch">
-                    Hàng đợi điều phối lấy hàng (<span id="tab-dispatch-count">0</span>)
+                    Chờ lấy (<span id="tab-dispatch-count" class="le-tabular">0</span>)
                 </button>
                 <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-fleet-tab="panel-hub-cap"
                         th:if="${isHubScopedDispatcher == null || !isHubScopedDispatcher}">
-                    Năng lực theo Hub (<span id="tab-hub-cap-count">0</span>)
+                    Năng lực Hub (<span id="tab-hub-cap-count" class="le-tabular">0</span>)
                 </button>
                 <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-fleet-tab="panel-vrptw">
-                    Tối ưu tuyến VRPTW &amp; Bản đồ
+                    Tối ưu VRPTW
                 </button>
                 <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-fleet-tab="panel-shift-return">
-                    Đóng ca &amp; Hoàn / Cứu đơn
+                    Đóng ca &amp; Hoàn đơn
                 </button>
             </div>
 
@@ -305,63 +289,54 @@
                     <div class="d-flex align-items-center gap-2 min-w-0">
                         <span id="vrptw-status-spinner" class="spinner-border spinner-border-sm text-danger d-none" aria-hidden="true"></span>
                         <span id="vrptw-status-badge" class="le-badge le-badge-neutral">Chưa tối ưu</span>
-                        <span id="vrptw-status-text" class="small fw-semibold" style="color:var(--le-on-surface);">
-                            Chọn Bưu cục phát hàng và nhấn "Chạy tối ưu VRPTW" để hệ thống phân tuyến các đơn đã về kho (AT_DEST_HUB) theo khung giờ và tải trọng.
+                        <span id="vrptw-status-text" class="small text-muted">
+                            Chọn bưu cục phát hàng rồi chạy tối ưu VRPTW
                         </span>
                     </div>
-                    <span id="vrptw-status-meta" class="small text-muted le-tabular flex-shrink-0"></span>
+                    <span id="vrptw-status-meta" class="le-dash-meta le-tabular flex-shrink-0"></span>
                 </div>
 
-                <!-- 8 VRPTW Summary Metrics -->
-                <div class="row g-3 mb-3">
-                    <div class="col-6 col-md-3 col-xl-3">
-                        <div class="le-kpi-card">
-                            <span class="le-kpi-label">Tổng đơn cần giao</span>
-                            <div class="le-kpi-value le-tabular" id="vrptw-m-total">—</div>
-                            <div class="le-kpi-sub">Đơn chờ giao tại Hub</div>
+                <!-- Unified VRPTW Summary Strip (compact numbers above map) -->
+                <div class="le-dash-strip mb-3">
+                    <div class="le-dash-pipeline">
+                        <div class="le-dash-pipe-cell">
+                            <span class="le-dash-pipe-label">Tổng đơn</span>
+                            <div class="le-dash-pipe-value le-tabular" id="vrptw-m-total">—</div>
+                        </div>
+                        <div class="le-dash-pipe-cell">
+                            <span class="le-dash-pipe-label">Đã phân bổ</span>
+                            <div class="le-dash-pipe-value le-tabular" style="color:var(--le-on-success-container);" id="vrptw-m-assigned">—</div>
+                        </div>
+                        <div class="le-dash-pipe-cell">
+                            <span class="le-dash-pipe-label">Chưa phân bổ</span>
+                            <div class="le-dash-pipe-value le-tabular" id="vrptw-m-unassigned">—</div>
+                        </div>
+                        <div class="le-dash-pipe-cell">
+                            <span class="le-dash-pipe-label">Xe / Tuyến</span>
+                            <div class="le-dash-pipe-value le-tabular"><span id="vrptw-m-vehicles">—</span> / <span id="vrptw-m-routes">—</span></div>
+                        </div>
+                        <div class="le-dash-pipe-cell">
+                            <span class="le-dash-pipe-label">Quãng đường</span>
+                            <div class="le-dash-pipe-value le-tabular" id="vrptw-m-distance">—</div>
                         </div>
                     </div>
-                    <div class="col-6 col-md-3 col-xl-3">
-                        <div class="le-kpi-card">
-                            <span class="le-kpi-label">Phân bổ thành công</span>
-                            <div class="le-kpi-value le-tabular" style="color:var(--le-on-success-container);" id="vrptw-m-assigned">—</div>
-                            <div class="le-kpi-sub" id="vrptw-m-assigned-sub">Đã gán vào lộ trình</div>
+                    <div class="le-dash-sla-bar">
+                        <div class="le-dash-sla-metrics le-tabular">
+                            <span class="le-dash-sla-kv">
+                                <span>Tiết kiệm</span>
+                                <strong class="is-good" id="vrptw-m-savings">—</strong>
+                            </span>
+                            <span class="le-dash-sla-kv">
+                                <span>Thời lượng</span>
+                                <strong id="vrptw-m-duration">—</strong>
+                            </span>
+                            <span class="le-dash-sla-kv">
+                                <span>Ràng buộc lỗi</span>
+                                <strong id="vrptw-m-violations">—</strong>
+                                <span id="vrptw-m-violations-sub"></span>
+                            </span>
                         </div>
-                    </div>
-                    <div class="col-6 col-md-3 col-xl-3">
-                        <div class="le-kpi-card">
-                            <span class="le-kpi-label">Chưa phân bổ</span>
-                            <div class="le-kpi-value le-tabular" id="vrptw-m-unassigned">—</div>
-                            <div class="le-kpi-sub">Cần kiểm tra ràng buộc</div>
-                        </div>
-                    </div>
-                    <div class="col-6 col-md-3 col-xl-3">
-                        <div class="le-kpi-card">
-                            <span class="le-kpi-label">Phương tiện / Tuyến tạo</span>
-                            <div class="le-kpi-value le-tabular"><span id="vrptw-m-vehicles">—</span> / <span id="vrptw-m-routes">—</span></div>
-                            <div class="le-kpi-sub">Xe sử dụng / Số tuyến</div>
-                        </div>
-                    </div>
-                    <div class="col-12 col-md-5 col-xl-4">
-                        <div class="le-kpi-card">
-                            <span class="le-kpi-label">Tổng quãng đường dự kiến</span>
-                            <div class="le-kpi-value le-tabular" id="vrptw-m-distance">—</div>
-                            <div class="le-kpi-sub fw-semibold" style="color:var(--le-on-success-container);" id="vrptw-m-savings">Chưa có dữ liệu so sánh</div>
-                        </div>
-                    </div>
-                    <div class="col-6 col-md-4 col-xl-4">
-                        <div class="le-kpi-card">
-                            <span class="le-kpi-label">Tổng thời gian dự kiến</span>
-                            <div class="le-kpi-value le-tabular" id="vrptw-m-duration">—</div>
-                            <div class="le-kpi-sub">Thời lượng ca dài nhất (bao gồm về kho)</div>
-                        </div>
-                    </div>
-                    <div class="col-6 col-md-3 col-xl-4">
-                        <div class="le-kpi-card">
-                            <span class="le-kpi-label">Ràng buộc chưa thỏa mãn</span>
-                            <div class="le-kpi-value le-tabular" id="vrptw-m-violations">—</div>
-                            <div class="le-kpi-sub" id="vrptw-m-violations-sub">Vi phạm khung giờ / quá tải / thiếu GPS</div>
-                        </div>
+                        <span class="le-dash-meta le-tabular" id="vrptw-m-assigned-sub"></span>
                     </div>
                 </div>
 
@@ -446,11 +421,8 @@
 
                 <div class="le-card">
                     <div class="p-3 p-lg-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
-                        <div>
-                            <h2 class="h6 fw-bold mb-0">Hàng đợi Cứu đơn &amp; Hoàn hàng</h2>
-                            <div class="small text-muted">Các đơn đang chờ cứu đơn 24h, chờ hoàn và đang trên đường hoàn trả về Shop.</div>
-                        </div>
-                        <button type="button" id="btn-refresh-return-queue" class="le-btn le-btn-tertiary" style="min-height:32px;padding:4px 12px;">Tải lại hàng đợi</button>
+                        <h2 class="le-section-title-md">Cứu đơn &amp; Hoàn hàng</h2>
+                        <button type="button" id="btn-refresh-return-queue" class="le-btn le-btn-tertiary le-btn-sm">Làm mới</button>
                     </div>
                     <div class="table-responsive">
                         <table class="table le-table">

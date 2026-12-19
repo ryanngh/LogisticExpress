@@ -19,18 +19,13 @@
 
             <!-- Page Header -->
             <div class="d-flex flex-column flex-xl-row justify-content-between align-items-xl-center gap-3 mb-4">
-                <div>
-                    <div class="d-flex flex-wrap align-items-center gap-2">
-                        <h1 class="le-ops-page-title mb-0">Báo cáo &amp; Phân tích chuyên sâu</h1>
-                        <span class="le-badge le-badge-teal"
-                              th:if="${((isHubScopedDispatcher != null && isHubScopedDispatcher) || (isHubAccountant != null && isHubAccountant)) && !#strings.isEmpty(staffHubLabel)}"
-                              th:text="'Phạm vi: ' + ${staffHubLabel}">
-                            Phạm vi: Bưu cục
-                        </span>
-                    </div>
-                    <p class="le-ops-page-subtitle">
-                        Thống kê sản lượng vận đơn, tỷ lệ giao thành công, thời gian toàn trình SLA, hiệu suất theo Hub và tuyến trọng điểm.
-                    </p>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <h1 class="le-ops-page-title">Báo cáo</h1>
+                    <span class="le-dash-scope-tag"
+                          th:if="${((isHubScopedDispatcher != null && isHubScopedDispatcher) || (isHubAccountant != null && isHubAccountant)) && !#strings.isEmpty(staffHubLabel)}"
+                          th:text="${staffHubLabel}">
+                        Bưu cục
+                    </span>
                 </div>
                 <div class="d-flex flex-wrap align-items-center gap-2 le-no-print">
                     <div class="le-segment" role="group" aria-label="Khoảng thời gian báo cáo">
@@ -45,7 +40,7 @@
                     </button>
                     <button type="button" id="btn-print-report" class="le-btn le-btn-primary">
                         <i data-lucide="printer" style="width:15px;height:15px;" aria-hidden="true"></i>
-                        <span>In báo cáo</span>
+                        <span>In</span>
                     </button>
                 </div>
             </div>
@@ -54,53 +49,53 @@
             <div class="le-card p-3 mb-4 le-no-print">
                 <div class="row g-2 align-items-end">
                     <div class="col-6 col-md-3">
-                        <label for="rep-from-date" class="form-label small fw-semibold mb-1">Từ ngày</label>
+                        <label for="rep-from-date" class="form-label small fw-medium mb-1">Từ ngày</label>
                         <input type="date" id="rep-from-date" class="form-control form-control-sm">
                     </div>
                     <div class="col-6 col-md-3">
-                        <label for="rep-to-date" class="form-label small fw-semibold mb-1">Đến ngày</label>
+                        <label for="rep-to-date" class="form-label small fw-medium mb-1">Đến ngày</label>
                         <input type="date" id="rep-to-date" class="form-control form-control-sm">
                     </div>
                     <div class="col-6 col-md-3">
-                        <label for="rep-service-filter" class="form-label small fw-semibold mb-1">Gói dịch vụ</label>
+                        <label for="rep-service-filter" class="form-label small fw-medium mb-1">Dịch vụ</label>
                         <select id="rep-service-filter" class="form-select form-select-sm">
-                            <option value="">Tất cả gói dịch vụ</option>
+                            <option value="">Tất cả dịch vụ</option>
                         </select>
                     </div>
                     <div class="col-6 col-md-3 d-flex gap-2">
-                        <button type="button" id="btn-apply-rep-filter" class="le-btn le-btn-primary flex-grow-1" style="min-height:32px;padding:4px 12px;font-size:12px;">
-                            Áp dụng lọc
+                        <button type="button" id="btn-apply-rep-filter" class="le-btn le-btn-primary le-btn-sm flex-grow-1">
+                            Áp dụng
                         </button>
-                        <button type="button" id="btn-reset-rep-filter" class="le-btn le-btn-tertiary" style="min-height:32px;padding:4px 10px;font-size:12px;">
+                        <button type="button" id="btn-reset-rep-filter" class="le-btn le-btn-tertiary le-btn-sm">
                             Đặt lại
                         </button>
                     </div>
                 </div>
             </div>
 
-            <!-- Executive Summary Wine Strip -->
+            <!-- Executive Summary Strip -->
             <section aria-label="Tóm tắt hiệu suất SLA" class="le-wine-strip mb-4">
                 <div class="row g-3 align-items-center">
                     <div class="col-6 col-lg-3">
-                        <div class="le-wine-strip-label">Tỷ lệ giao thành công</div>
-                        <div class="le-wine-strip-value le-tabular" id="rep-strip-success">--%</div>
+                        <div class="le-wine-strip-label">Giao thành công</div>
+                        <div class="le-wine-strip-value le-tabular" style="color:var(--le-on-success-container);" id="rep-strip-success">--%</div>
                     </div>
                     <div class="col-6 col-lg-3">
-                        <div class="le-wine-strip-label">Thời gian toàn trình TB</div>
+                        <div class="le-wine-strip-label">Toàn trình TB</div>
                         <div class="le-wine-strip-value le-tabular" id="rep-strip-avg-hours">-- giờ</div>
                     </div>
                     <div class="col-6 col-lg-3">
-                        <div class="le-wine-strip-label">Tỷ lệ hoàn / hủy đơn</div>
+                        <div class="le-wine-strip-label">Hoàn / hủy</div>
                         <div class="le-wine-strip-value le-tabular" id="rep-strip-return-rate">--%</div>
                     </div>
                     <div class="col-6 col-lg-3">
-                        <div class="le-wine-strip-label">Cước trung bình / đơn</div>
+                        <div class="le-wine-strip-label">Cước TB / đơn</div>
                         <div class="le-wine-strip-value le-tabular" id="rep-strip-avg-fee">-- đ</div>
                     </div>
                 </div>
-                <div class="mt-3 pt-2 border-top d-flex flex-wrap justify-content-between gap-2 small le-tabular" style="border-color:rgba(255,255,255,0.16) !important;color:rgba(255,255,255,0.88);">
-                    <span>Giao thành công lần đầu: <strong id="rep-strip-first-attempt">--%</strong></span>
-                    <span>Tối ưu tuyến VRPTW: <strong id="rep-strip-vrptw">Chưa có lô tối ưu</strong></span>
+                <div class="mt-3 pt-2 border-top d-flex flex-wrap justify-content-between gap-2 le-dash-meta le-tabular">
+                    <span>Lần đầu <strong style="color:var(--le-on-surface);" id="rep-strip-first-attempt">--%</strong></span>
+                    <span>VRPTW <strong style="color:var(--le-on-surface);" id="rep-strip-vrptw">—</strong></span>
                 </div>
             </section>
 
@@ -109,44 +104,35 @@
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
                         <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Tổng sản lượng đơn</span>
-                            <span class="le-badge le-badge-info" id="rep-kpi-range-badge">30 ngày</span>
+                            <span class="le-kpi-label">Sản lượng đơn</span>
+                            <span class="le-dash-meta le-tabular" id="rep-kpi-range-badge">30 ngày</span>
                         </div>
                         <div class="le-kpi-value le-tabular" id="rep-kpi-total">--</div>
-                        <div class="le-kpi-sub" id="rep-kpi-total-sub">Đã giao: -- · Đang xử lý: --</div>
+                        <div class="le-kpi-sub le-tabular" id="rep-kpi-total-sub">&nbsp;</div>
                     </div>
                 </div>
 
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
-                        <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Tổng doanh thu cước</span>
-                            <span class="le-badge le-badge-success">Doanh thu</span>
-                        </div>
+                        <span class="le-kpi-label">Doanh thu cước</span>
                         <div class="le-kpi-value le-tabular" style="color:var(--le-on-success-container);" id="rep-kpi-revenue">--</div>
-                        <div class="le-kpi-sub" id="rep-kpi-ins-sub">Bảo hiểm / khai giá: --</div>
+                        <div class="le-kpi-sub le-tabular" id="rep-kpi-ins-sub">&nbsp;</div>
                     </div>
                 </div>
 
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
-                        <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Tổng giá trị COD</span>
-                            <span class="le-badge le-badge-danger">COD</span>
-                        </div>
+                        <span class="le-kpi-label">Giá trị COD</span>
                         <div class="le-kpi-value le-tabular" style="color:var(--le-wine);" id="rep-kpi-cod">--</div>
-                        <div class="le-kpi-sub" id="rep-kpi-cod-sub">COD đã giao thành công: --</div>
+                        <div class="le-kpi-sub le-tabular" id="rep-kpi-cod-sub">&nbsp;</div>
                     </div>
                 </div>
 
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
-                        <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label">Phát sinh giao lại / Cứu đơn</span>
-                            <span class="le-badge le-badge-warning">Ngoại lệ</span>
-                        </div>
+                        <span class="le-kpi-label">Giao lại / Cứu đơn</span>
                         <div class="le-kpi-value le-tabular" id="rep-kpi-exceptions">--</div>
-                        <div class="le-kpi-sub" id="rep-kpi-weight-sub">KL quy đổi TB: -- g</div>
+                        <div class="le-kpi-sub le-tabular" id="rep-kpi-weight-sub">&nbsp;</div>
                     </div>
                 </div>
             </section>
@@ -171,13 +157,10 @@
                     <div class="col-12 col-xl-7">
                         <div class="le-card p-4 h-100">
                             <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
-                                <div>
-                                    <h2 class="le-section-title-md">Xu hướng sản lượng theo ngày</h2>
-                                    <p class="le-section-sub">So sánh tổng vận đơn tạo mới và số đơn giao thành công (10 ngày gần nhất có phát sinh).</p>
-                                </div>
-                                <div class="d-flex align-items-center gap-3 small">
-                                    <span class="d-flex align-items-center gap-1"><span class="le-donut-legend-dot" style="background:var(--le-primary);"></span>Tạo mới</span>
-                                    <span class="d-flex align-items-center gap-1"><span class="le-donut-legend-dot" style="background:var(--le-success);"></span>Đã giao</span>
+                                <h2 class="le-section-title-md">Sản lượng theo ngày</h2>
+                                <div class="d-flex align-items-center gap-3 le-dash-meta">
+                                    <span class="d-flex align-items-center gap-1"><span class="le-donut-legend-dot" style="width:8px;height:8px;background:var(--le-primary);"></span>Tạo mới</span>
+                                    <span class="d-flex align-items-center gap-1"><span class="le-donut-legend-dot" style="width:8px;height:8px;background:var(--le-success);"></span>Đã giao</span>
                                 </div>
                             </div>
                             <div id="chart-rep-trend" class="pt-2">
@@ -189,10 +172,7 @@
                     <!-- Service Type SLA Breakdown -->
                     <div class="col-12 col-xl-5">
                         <div class="le-card p-4 h-100">
-                            <div class="mb-3">
-                                <h2 class="le-section-title-md">Phân tích theo gói dịch vụ</h2>
-                                <p class="le-section-sub">Sản lượng, doanh thu và mức độ tuân thủ SLA mục tiêu.</p>
-                            </div>
+                            <h2 class="le-section-title-md mb-3">Theo dịch vụ</h2>
                             <div id="rep-service-breakdown" class="d-flex flex-column gap-3">
                                 <div class="le-skeleton" style="height:70px;width:100%;"></div>
                                 <div class="le-skeleton" style="height:70px;width:100%;"></div>
@@ -203,12 +183,7 @@
 
                 <!-- Full 15-Status Distribution -->
                 <div class="le-card p-4">
-                    <div class="d-flex justify-content-between align-items-center mb-3">
-                        <div>
-                            <h2 class="le-section-title-md">Phân bổ chi tiết theo trạng thái vận đơn</h2>
-                            <p class="le-section-sub">Phát hiện điểm nghẽn tồn đọng tại các khâu lấy hàng, trung chuyển hoặc giao hàng.</p>
-                        </div>
-                    </div>
+                    <h2 class="le-section-title-md mb-3">Phân bổ trạng thái</h2>
                     <div id="rep-status-distribution" class="row g-3"></div>
                 </div>
             </section>
@@ -217,11 +192,8 @@
             <section id="panel-hub-perf" role="tabpanel" class="d-none">
                 <div class="le-card">
                     <div class="p-3 p-lg-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
-                        <div>
-                            <h2 class="h6 fw-bold mb-0">Bảng xếp hạng hiệu suất vận hành theo Hub</h2>
-                            <div class="small text-muted">Tổng hợp đơn xuất đi (Hub gốc), đơn nhập đến (Hub đích), tồn kho và tỷ lệ giao thành công.</div>
-                        </div>
-                        <span class="small text-muted" id="rep-hub-summary-label">-- Hub</span>
+                        <h2 class="le-section-title-md">Hiệu suất theo Hub</h2>
+                        <span class="le-dash-meta le-tabular" id="rep-hub-summary-label">-- Hub</span>
                     </div>
                     <div class="table-responsive">
                         <table class="table le-table">
@@ -278,8 +250,7 @@
 
                 <div class="le-card">
                     <div class="p-3 p-lg-4 border-bottom">
-                        <h2 class="h6 fw-bold mb-0">Top tuyến vận chuyển trọng điểm (Tỉnh gửi → Tỉnh nhận)</h2>
-                        <div class="small text-muted">Xếp hạng theo sản lượng đơn hàng và doanh thu cước phát sinh trong kỳ báo cáo.</div>
+                        <h2 class="le-section-title-md">Tuyến vận chuyển trọng điểm</h2>
                     </div>
                     <div class="table-responsive">
                         <table class="table le-table">

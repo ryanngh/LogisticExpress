@@ -20,12 +20,12 @@
             <div id="create-form-workspace" class="w-100 d-flex flex-column gap-4">
                 <!-- 1. Breadcrumb & Title -->
                 <div>
-                    <nav aria-label="Breadcrumb" class="d-flex align-items-center gap-2" style="font-size:12px;color:var(--le-ink-nav);">
-                        <a th:href="@{/shop/shipments}" class="text-decoration-none" style="color:var(--le-ink-nav);">Quản lý vận đơn</a>
+                    <nav aria-label="Breadcrumb" class="d-flex align-items-center gap-2 le-shop-meta">
+                        <a th:href="@{/shop/shipments}" class="text-decoration-none" style="color:var(--le-muted);">Vận đơn</a>
                         <span aria-hidden="true">/</span>
-                        <span class="fw-semibold" style="color:var(--le-on-surface);">Tạo vận đơn mới</span>
+                        <span style="color:var(--le-on-surface);">Tạo mới</span>
                     </nav>
-                    <h1 class="le-shop-page-title mt-1">Tạo vận đơn mới</h1>
+                    <h1 class="le-shop-page-title mt-1">Tạo vận đơn</h1>
                 </div>
 
                 <!-- Top Validation Error Summary (hidden by default) -->
@@ -49,11 +49,11 @@
                             <section class="p-4 border-bottom" style="border-color:var(--le-outline) !important;" aria-label="Thông tin người gửi">
                                 <div class="d-flex align-items-start justify-content-between gap-3">
                                     <div class="min-w-0">
-                                        <p class="text-uppercase fw-semibold mb-1" style="font-size:11px;letter-spacing:0.08em;color:var(--le-muted);">Người gửi</p>
-                                        <p id="sender-summary-line" class="fw-semibold mb-1 le-tabular" style="font-size:15px;color:var(--le-on-surface);">Đang tải thông tin Shop...</p>
+                                        <p class="le-shop-meta mb-1">1. Người gửi</p>
+                                        <p id="sender-summary-line" class="fw-semibold mb-1 le-tabular" style="font-size:14px;color:var(--le-on-surface);">Đang tải...</p>
                                         <p id="sender-summary-addr" class="mb-0" style="font-size:13px;color:var(--le-ink-label);">—</p>
                                         <p id="sender-missing-addr-warn" class="mb-0 mt-1 d-none" style="font-size:12px;color:var(--le-primary-hover);">
-                                            Chưa có địa chỉ lấy hàng mặc định. Nhấn <strong>Thay đổi</strong> để nhập hoặc cập nhật trong Hồ sơ Shop.
+                                            Chưa có địa chỉ lấy hàng mặc định. Nhấn <strong>Thay đổi</strong> để nhập.
                                         </p>
                                     </div>
                                     <button type="button" id="btn-toggle-pickup" class="le-shop-btn le-shop-btn-outline shrink-0" style="min-height:34px;padding:6px 12px;">
@@ -87,7 +87,7 @@
 
                             <!-- Section 2: Người nhận & Địa chỉ giao hàng -->
                             <section class="p-4 border-bottom d-flex flex-column gap-3" style="border-color:var(--le-outline) !important;" aria-label="Người nhận và địa chỉ giao hàng">
-                                <h2 class="fw-bold mb-0" style="font-size:17px;color:var(--le-on-surface);">2. Người nhận &amp; Địa chỉ giao hàng</h2>
+                                <h2 class="le-cod-section-title">2. Người nhận</h2>
 
                                 <div class="row g-3">
                                     <div class="col-12 col-sm-6">
@@ -102,7 +102,7 @@
 
                                 <!-- Smart Address Normalize Input -->
                                 <div>
-                                    <label for="smart-addr-paste" class="le-shop-label">Dán địa chỉ tự do (địa chỉ cũ 3 cấp) để chuẩn hóa 2 cấp</label>
+                                    <label for="smart-addr-paste" class="le-shop-label">Dán địa chỉ để chuẩn hóa nhanh</label>
                                     <div class="input-group">
                                         <input id="smart-addr-paste" type="text" class="form-control le-shop-input" style="border-top-right-radius:0;border-bottom-right-radius:0;"
                                                placeholder="VD: 45 Hai Bà Trưng, P. Bến Nghé, Q.1, TP.HCM">
@@ -136,7 +136,7 @@
 
                             <!-- Section 3: Kiện hàng & Thanh toán -->
                             <section class="p-4 d-flex flex-column gap-4" aria-label="Kiện hàng và thanh toán">
-                                <h2 class="fw-bold mb-0" style="font-size:17px;color:var(--le-on-surface);">3. Kiện hàng &amp; Thanh toán</h2>
+                                <h2 class="le-cod-section-title">3. Kiện hàng &amp; Thanh toán</h2>
 
                                 <!-- Dynamic Service Selector -->
                                 <div>
@@ -330,7 +330,7 @@
                         <div class="d-flex flex-wrap align-items-center gap-2">
                             <button id="btn-suc-print" type="button" class="le-shop-btn le-shop-btn-primary">
                                 <i data-lucide="printer" style="width:15px;height:15px;" aria-hidden="true"></i>
-                                <span>In nhãn vận đơn A6</span>
+                                <span>In nhãn vận đơn</span>
                             </button>
                             <button id="btn-suc-next" type="button" class="le-shop-btn le-shop-btn-outline">
                                 <i data-lucide="plus" style="width:15px;height:15px;" aria-hidden="true"></i>

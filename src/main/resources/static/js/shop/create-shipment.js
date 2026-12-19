@@ -38,7 +38,10 @@
         const wards = await res.json();
         selectEl.innerHTML = '<option value="">— Chọn Phường/Xã —</option>' + wards.map(function (w) {
             const sel = w.code === selectedCode ? ' selected' : '';
-            return '<option value="' + global.shopCommon.escapeHtml(w.code) + '"' + sel + '>' + global.shopCommon.escapeHtml(w.name) + '</option>';
+            const hubAttr = w.assignedHubId ? ' data-hub-id="' + global.shopCommon.escapeHtml(w.assignedHubId) + '"' : '';
+            const suffix = w.assignedHubId ? '' : ' (Chưa hỗ trợ)';
+            return '<option value="' + global.shopCommon.escapeHtml(w.code) + '"' + hubAttr + sel + '>'
+                + global.shopCommon.escapeHtml(w.name + suffix) + '</option>';
         }).join('');
     }
 
@@ -238,8 +241,13 @@
         if (!phoneRegex.test(senderPhone)) errs.push({ id: 'sender-phone', message: 'SĐT người gửi không hợp lệ' });
 
         if (usePickupOverride || !defaultPickupAddressId) {
+            const pickWardEl = document.getElementById('pickup-ward');
             if (!document.getElementById('pickup-province').value) errs.push({ id: 'pickup-province', message: 'Chọn Tỉnh/Thành lấy hàng' });
-            if (!document.getElementById('pickup-ward').value) errs.push({ id: 'pickup-ward', message: 'Chọn Phường/Xã lấy hàng' });
+            if (!pickWardEl.value) {
+                errs.push({ id: 'pickup-ward', message: 'Chọn Phường/Xã lấy hàng' });
+            } else if (!pickWardEl.selectedOptions[0]?.dataset.hubId) {
+                errs.push({ id: 'pickup-ward', message: 'Hệ thống hiện không hỗ trợ lấy hàng ở khu vực này' });
+            }
             if (!document.getElementById('pickup-street').value.trim()) errs.push({ id: 'pickup-street', message: 'Nhập số nhà/đường lấy hàng' });
         }
 
@@ -248,7 +256,12 @@
         if (!recvName) errs.push({ id: 'recv-name', message: 'Họ tên người nhận bắt buộc' });
         if (!phoneRegex.test(recvPhone)) errs.push({ id: 'recv-phone', message: 'SĐT người nhận không hợp lệ' });
         if (!document.getElementById('recv-province').value) errs.push({ id: 'recv-province', message: 'Chọn Tỉnh/Thành người nhận' });
-        if (!document.getElementById('recv-ward').value) errs.push({ id: 'recv-ward', message: 'Chọn Phường/Xã người nhận' });
+        const recvWardEl = document.getElementById('recv-ward');
+        if (!recvWardEl.value) {
+            errs.push({ id: 'recv-ward', message: 'Chọn Phường/Xã người nhận' });
+        } else if (!recvWardEl.selectedOptions[0]?.dataset.hubId) {
+            errs.push({ id: 'recv-ward', message: 'Hệ thống hiện không hỗ trợ giao ở khu vực này' });
+        }
         if (!document.getElementById('recv-street').value.trim()) errs.push({ id: 'recv-street', message: 'Nhập địa chỉ chi tiết người nhận' });
 
         const weight = Number(document.getElementById('inp-weight').value);
@@ -609,6 +622,19 @@
         document.getElementById('recv-province').addEventListener('change', function () {
             loadWards(this.value, document.getElementById('recv-ward'), '');
             scheduleQuote();
+        });
+
+        ['pickup-ward', 'recv-ward'].forEach(function (id) {
+            document.getElementById(id)?.addEventListener('change', function () {
+                const opt = this.selectedOptions[0];
+                if (this.value && !opt?.dataset.hubId) {
+                    this.classList.add('is-invalid');
+                    const label = id === 'pickup-ward' ? 'lấy hàng' : 'giao';
+                    global.shopCommon.showToast('Hệ thống hiện không hỗ trợ ' + label + ' ở khu vực này.', 'error');
+                } else {
+                    this.classList.remove('is-invalid');
+                }
+            });
         });
 
         document.querySelectorAll('[data-payer]').forEach(function (btn) {

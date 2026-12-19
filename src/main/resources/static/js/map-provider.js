@@ -6,9 +6,146 @@
     const MINIMAL_ATTRIBUTION = 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ';
     const STREET_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
     const STREET_ATTRIBUTION = '&copy; OpenStreetMap contributors';
+    // ponytail: public OSRM router with client cache; swap to self-hosted OSRM URL if rate-limited at scale
+    const OSRM_BASE_URL = 'https://router.project-osrm.org';
+    const ROAD_CACHE_PREFIX = 'le_osrm_v1:';
+    const ROAD_MAX_CONCURRENT = 2;
+    const roadMemCache = new Map();
+    const roadInflight = new Map();
+    const roadQueue = [];
+    let roadActiveCount = 0;
     let googleMapsPromise = null;
     let mapLibrePromise = null;
     let leafletPromise = null;
+
+    function normalizeWaypoints(points) {
+        const clean = [];
+        (points || []).forEach(function (pt) {
+            if (!Array.isArray(pt) || pt.length < 2) return;
+            const lat = Number(pt[0]);
+            const lng = Number(pt[1]);
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+            const prev = clean[clean.length - 1];
+            if (prev && Math.abs(prev[0] - lat) < 1e-5 && Math.abs(prev[1] - lng) < 1e-5) return;
+            clean.push([lat, lng]);
+        });
+        return clean;
+    }
+
+    function roadCacheKey(waypoints) {
+        return waypoints.map(function (pt) {
+            return pt[0].toFixed(5) + ',' + pt[1].toFixed(5);
+        }).join(';');
+    }
+
+    function getCachedRoad(key) {
+        if (roadMemCache.has(key)) return roadMemCache.get(key);
+        try {
+            const raw = global.sessionStorage && global.sessionStorage.getItem(ROAD_CACHE_PREFIX + key);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed) && parsed.length >= 2) {
+                    roadMemCache.set(key, parsed);
+                    return parsed;
+                }
+            }
+        } catch (_) {}
+        return null;
+    }
+
+    function setCachedRoad(key, latLngs) {
+        roadMemCache.set(key, latLngs);
+        try {
+            if (global.sessionStorage && latLngs.length <= 2000) {
+                global.sessionStorage.setItem(ROAD_CACHE_PREFIX + key, JSON.stringify(latLngs));
+            }
+        } catch (_) {}
+    }
+
+    function drainRoadQueue() {
+        while (roadActiveCount < ROAD_MAX_CONCURRENT && roadQueue.length > 0) {
+            const job = roadQueue.shift();
+            roadActiveCount++;
+            Promise.resolve()
+                .then(job.taskFn)
+                .then(function (res) { job.resolve(res); })
+                .catch(function () { job.resolve(null); })
+                .finally(function () {
+                    roadActiveCount--;
+                    drainRoadQueue();
+                });
+        }
+    }
+
+    function fetchOsrmChunk(chunk) {
+        const coordsStr = chunk.map(function (pt) {
+            return pt[1].toFixed(6) + ',' + pt[0].toFixed(6);
+        }).join(';');
+        let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+        chunk.forEach(function (pt) {
+            if (pt[0] < minLat) minLat = pt[0];
+            if (pt[0] > maxLat) maxLat = pt[0];
+            if (pt[1] < minLng) minLng = pt[1];
+            if (pt[1] > maxLng) maxLng = pt[1];
+        });
+        const overview = (Math.max(maxLat - minLat, maxLng - minLng) >= 0.5) ? 'simplified' : 'full';
+        const url = OSRM_BASE_URL + '/route/v1/driving/' + coordsStr + '?overview=' + overview + '&geometries=geojson';
+
+        return new Promise(function (resolve) {
+            roadQueue.push({
+                resolve: resolve,
+                taskFn: async function () {
+                    const abortCtrl = typeof AbortController === 'function' ? new AbortController() : null;
+                    const timer = abortCtrl ? setTimeout(function () { abortCtrl.abort(); }, 6000) : null;
+                    try {
+                        const res = await fetch(url, abortCtrl ? { signal: abortCtrl.signal } : undefined);
+                        if (!res.ok) return null;
+                        const data = await res.json();
+                        const geom = data && data.routes && data.routes[0] && data.routes[0].geometry;
+                        if (!geom || !Array.isArray(geom.coordinates) || geom.coordinates.length < 2) return null;
+                        return geom.coordinates.map(function (c) {
+                            return [Number(c[1]), Number(c[0])];
+                        });
+                    } catch (_) {
+                        return null;
+                    } finally {
+                        if (timer) clearTimeout(timer);
+                    }
+                }
+            });
+            drainRoadQueue();
+        });
+    }
+
+    function resolveRoadPoints(rawPoints) {
+        const waypoints = normalizeWaypoints(rawPoints);
+        if (waypoints.length < 2) return Promise.resolve(null);
+        const key = roadCacheKey(waypoints);
+        const cached = getCachedRoad(key);
+        if (cached) return Promise.resolve(cached);
+        if (roadInflight.has(key)) return roadInflight.get(key);
+
+        const promise = (async function () {
+            const CHUNK = 25;
+            let merged = [];
+            for (let i = 0; i < waypoints.length - 1; i += (CHUNK - 1)) {
+                const slice = waypoints.slice(i, Math.min(waypoints.length, i + CHUNK));
+                const seg = await fetchOsrmChunk(slice);
+                if (!seg) return null;
+                merged = merged.length === 0 ? seg : merged.concat(seg.slice(1));
+            }
+            if (merged.length >= 2) {
+                setCachedRoad(key, merged);
+                return merged;
+            }
+            return null;
+        })().finally(function () {
+            roadInflight.delete(key);
+        });
+
+        roadInflight.set(key, promise);
+        return promise;
+    }
 
     function readMeta(name) {
         return (document.querySelector('meta[name="' + name + '"]')?.getAttribute('content') || '').trim();
@@ -51,21 +188,29 @@
     }
 
     function buildGoogleMapsPinUrl(lat, lng, fallbackQuery) {
+        const query = fallbackQuery ? String(fallbackQuery).trim() : '';
+        if (query && query.indexOf(',') !== -1) {
+            return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(query);
+        }
         if (lat != null && lng != null && !isNaN(Number(lat)) && !isNaN(Number(lng))) {
             return 'https://www.google.com/maps?q=' + encodeURIComponent(Number(lat) + ',' + Number(lng)) + '&hl=vi';
         }
-        if (fallbackQuery) {
-            return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(String(fallbackQuery));
+        if (query) {
+            return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(query);
         }
         return 'https://www.google.com/maps';
     }
 
     function buildGoogleMapsDirUrl(lat, lng, fallbackQuery) {
+        const query = fallbackQuery ? String(fallbackQuery).trim() : '';
+        if (query && query.indexOf(',') !== -1) {
+            return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(query);
+        }
         if (lat != null && lng != null && !isNaN(Number(lat)) && !isNaN(Number(lng))) {
             return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(Number(lat) + ',' + Number(lng));
         }
-        if (fallbackQuery) {
-            return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(String(fallbackQuery));
+        if (query) {
+            return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(query);
         }
         return 'https://www.google.com/maps';
     }
@@ -268,24 +413,65 @@
             },
             addPolyline: function (opts) {
                 const group = ensureGroup(opts.groupId);
-                const latLngs = (opts.points || []).map(function (pt) {
+                const rawLatLngs = (opts.points || []).map(function (pt) {
                     return [Number(pt[0]), Number(pt[1])];
                 });
-                const polyline = L.polyline(latLngs, {
+                const useRoad = opts.road !== false;
+                const waypoints = useRoad ? normalizeWaypoints(rawLatLngs) : [];
+                const cachedRoad = waypoints.length >= 2 ? getCachedRoad(roadCacheKey(waypoints)) : null;
+                const initialLatLngs = cachedRoad || rawLatLngs;
+                const isPending = useRoad && !cachedRoad && waypoints.length >= 2;
+                const baseWeight = opts.weight || 4;
+                const baseOpacity = opts.opacity != null ? opts.opacity : 0.88;
+                const finalDash = opts.dashArray || (opts.dashed ? '8 6' : null);
+
+                const casing = L.polyline(initialLatLngs, {
+                    color: '#FFFFFF',
+                    weight: baseWeight + 3,
+                    opacity: isPending ? 0.5 : 0.92,
+                    lineCap: 'round',
+                    lineJoin: 'round',
+                    interactive: false
+                });
+                const polyline = L.polyline(initialLatLngs, {
                     color: opts.color || '#DC2626',
-                    weight: opts.weight || 4,
-                    opacity: opts.opacity != null ? opts.opacity : 0.88,
-                    dashArray: opts.dashArray || (opts.dashed ? '6 6' : null),
+                    weight: baseWeight,
+                    opacity: isPending ? Math.min(0.45, baseOpacity) : baseOpacity,
+                    dashArray: isPending ? '4 6' : finalDash,
+                    lineCap: 'round',
+                    lineJoin: 'round',
                     interactive: opts.interactive != null ? !!opts.interactive : !!opts.tooltip
                 });
                 if (opts.tooltip) {
                     polyline.bindTooltip(opts.tooltip, { sticky: true, className: 'le-map-tooltip' });
                 }
                 if (group.visible) {
+                    casing.addTo(map);
                     polyline.addTo(map);
                 }
-                const entry = { polyline: polyline, opts: opts, groupId: opts.groupId || '__default__' };
+                const entry = {
+                    polyline: polyline,
+                    casing: casing,
+                    opts: opts,
+                    groupId: opts.groupId || '__default__',
+                    finalDash: finalDash,
+                    pending: isPending,
+                    disposed: false
+                };
                 group.polylines.push(entry);
+
+                if (isPending) {
+                    resolveRoadPoints(rawLatLngs).then(function (roadPts) {
+                        if (entry.disposed) return;
+                        entry.pending = false;
+                        if (roadPts && roadPts.length >= 2) {
+                            entry.casing.setLatLngs(roadPts);
+                            entry.polyline.setLatLngs(roadPts);
+                        }
+                        entry.polyline.setStyle({ dashArray: entry.finalDash });
+                        ctrl.highlightGroup(activeHighlight);
+                    });
+                }
                 return entry;
             },
             setGroupVisible: function (groupId, visible) {
@@ -297,8 +483,13 @@
                     else map.removeLayer(m.marker);
                 });
                 group.polylines.forEach(function (p) {
-                    if (group.visible) p.polyline.addTo(map);
-                    else map.removeLayer(p.polyline);
+                    if (group.visible) {
+                        if (p.casing) p.casing.addTo(map);
+                        p.polyline.addTo(map);
+                    } else {
+                        if (p.casing) map.removeLayer(p.casing);
+                        map.removeLayer(p.polyline);
+                    }
                 });
             },
             highlightGroup: function (groupId) {
@@ -312,18 +503,22 @@
                     g.polylines.forEach(function (p) {
                         const baseWeight = p.opts.weight || 4;
                         const baseOpacity = p.opts.opacity != null ? p.opts.opacity : 0.88;
-                        if (!activeHighlight) {
-                            p.polyline.setStyle({
-                                opacity: baseOpacity,
-                                weight: baseWeight
-                            });
-                        } else {
-                            p.polyline.setStyle({
-                                opacity: isMatch ? Math.min(1, baseOpacity + 0.14) : 0.15,
-                                weight: key === activeHighlight ? baseWeight + 1.5 : baseWeight
+                        const effWeight = (activeHighlight && key === activeHighlight) ? baseWeight + 1.5 : baseWeight;
+                        const effOpacity = p.pending
+                            ? (isMatch ? Math.min(0.45, baseOpacity) : 0.12)
+                            : (!activeHighlight ? baseOpacity : (isMatch ? Math.min(1, baseOpacity + 0.14) : 0.15));
+                        if (p.casing) {
+                            p.casing.setStyle({
+                                weight: effWeight + 3,
+                                opacity: isMatch ? (p.pending ? 0.5 : 0.92) : 0.18
                             });
                         }
+                        p.polyline.setStyle({
+                            opacity: effOpacity,
+                            weight: effWeight
+                        });
                         if (key === activeHighlight && map.hasLayer(p.polyline)) {
+                            if (p.casing && map.hasLayer(p.casing)) p.casing.bringToFront();
                             p.polyline.bringToFront();
                         }
                     });
@@ -338,6 +533,8 @@
                     if (m.opts.id) markersById.delete(String(m.opts.id));
                 });
                 group.polylines.forEach(function (p) {
+                    p.disposed = true;
+                    if (p.casing) map.removeLayer(p.casing);
                     map.removeLayer(p.polyline);
                 });
                 groups.delete(key);
@@ -513,8 +710,12 @@
             },
             addPolyline: function (opts) {
                 const group = ensureGroup(opts.groupId);
-                const path = (opts.points || []).map(function (pt) {
-                    return { lat: Number(pt[0]), lng: Number(pt[1]) };
+                const rawPts = (opts.points || []).map(function (pt) { return [Number(pt[0]), Number(pt[1])]; });
+                const useRoad = opts.road !== false;
+                const waypoints = useRoad ? normalizeWaypoints(rawPts) : [];
+                const cachedRoad = waypoints.length >= 2 ? getCachedRoad(roadCacheKey(waypoints)) : null;
+                const path = (cachedRoad || rawPts).map(function (pt) {
+                    return { lat: pt[0], lng: pt[1] };
                 });
                 const polyOpts = {
                     path: path,
@@ -532,8 +733,14 @@
                     }];
                 }
                 const polyline = new gmaps.Polyline(polyOpts);
-                const entry = { polyline: polyline, opts: opts, groupId: opts.groupId || '__default__' };
+                const entry = { polyline: polyline, opts: opts, groupId: opts.groupId || '__default__', disposed: false };
                 group.polylines.push(entry);
+                if (useRoad && !cachedRoad && waypoints.length >= 2) {
+                    resolveRoadPoints(rawPts).then(function (roadPts) {
+                        if (entry.disposed || !roadPts) return;
+                        entry.polyline.setPath(roadPts.map(function (pt) { return { lat: pt[0], lng: pt[1] }; }));
+                    });
+                }
                 return entry;
             },
             setGroupVisible: function (groupId, visible) {
@@ -570,7 +777,10 @@
                     m.marker.setMap(null);
                     if (m.opts.id) markersById.delete(String(m.opts.id));
                 });
-                group.polylines.forEach(function (p) { p.polyline.setMap(null); });
+                group.polylines.forEach(function (p) {
+                    p.disposed = true;
+                    p.polyline.setMap(null);
+                });
                 groups.delete(key);
             },
             clearAll: function () {
@@ -725,10 +935,30 @@
             addPolyline: function (opts) {
                 const group = ensureGroup(opts.groupId);
                 const uid = 'le-line-' + (++lineCounter);
-                const entry = { sourceId: uid + '-src', layerId: uid + '-lyr', opts: opts, group: group };
+                const rawPts = (opts.points || []).map(function (pt) { return [Number(pt[0]), Number(pt[1])]; });
+                const useRoad = opts.road !== false;
+                const waypoints = useRoad ? normalizeWaypoints(rawPts) : [];
+                const cachedRoad = waypoints.length >= 2 ? getCachedRoad(roadCacheKey(waypoints)) : null;
+                const lineOpts = cachedRoad ? Object.assign({}, opts, { points: cachedRoad }) : opts;
+                const entry = { sourceId: uid + '-src', layerId: uid + '-lyr', opts: lineOpts, group: group, disposed: false };
                 group.lineLayers.push(entry);
                 if (styleReady) attachLineLayer(entry);
-                else pendingLines.push(function () { attachLineLayer(entry); });
+                else pendingLines.push(function () { if (!entry.disposed) attachLineLayer(entry); });
+                if (useRoad && !cachedRoad && waypoints.length >= 2) {
+                    resolveRoadPoints(rawPts).then(function (roadPts) {
+                        if (entry.disposed || !roadPts) return;
+                        entry.opts = Object.assign({}, entry.opts, { points: roadPts });
+                        if (styleReady && map.getSource(entry.sourceId)) {
+                            map.getSource(entry.sourceId).setData({
+                                type: 'Feature',
+                                geometry: {
+                                    type: 'LineString',
+                                    coordinates: roadPts.map(function (pt) { return [Number(pt[1]), Number(pt[0])]; })
+                                }
+                            });
+                        }
+                    });
+                }
                 return entry;
             },
             setGroupVisible: function (groupId, visible) {
@@ -767,6 +997,7 @@
                     if (m.opts.id) markersById.delete(String(m.opts.id));
                 });
                 group.lineLayers.forEach(function (l) {
+                    l.disposed = true;
                     if (styleReady && map.getLayer(l.layerId)) map.removeLayer(l.layerId);
                     if (styleReady && map.getSource(l.sourceId)) map.removeSource(l.sourceId);
                 });

@@ -29,10 +29,7 @@
 
                 <!-- 2. Unified Header -->
                 <header class="d-flex flex-column flex-xl-row align-items-xl-center justify-content-between gap-3">
-                    <div>
-                        <h1 class="le-shop-page-title">Tổng quan Shop</h1>
-                        <p id="dash-welcome-sub" class="le-shop-page-subtitle">Theo dõi tình hình vận đơn, việc cần chú ý và dòng tiền COD.</p>
-                    </div>
+                    <h1 class="le-shop-page-title">Tổng quan</h1>
                     <div class="d-flex flex-wrap align-items-center gap-2 shrink-0">
                         <div class="le-shop-segment" role="group" aria-label="Chọn khoảng thời gian">
                             <button type="button" data-range="today" class="le-shop-segment-btn is-active">Hôm nay</button>
@@ -40,12 +37,12 @@
                             <button type="button" data-range="30d" class="le-shop-segment-btn">30 ngày</button>
                         </div>
                         <a th:href="@{/shop/quote}" class="le-shop-btn le-shop-btn-outline">
-                            <i data-lucide="calculator" style="width:14px;height:14px;color:var(--le-ink-nav);" aria-hidden="true"></i>
-                            <span>Ước tính cước</span>
+                            <i data-lucide="calculator" style="width:14px;height:14px;color:var(--le-muted);" aria-hidden="true"></i>
+                            <span>Tính cước</span>
                         </a>
                         <a th:href="@{/shop/shipments/new}" class="le-shop-btn le-shop-btn-primary">
                             <i data-lucide="plus" style="width:15px;height:15px;" aria-hidden="true"></i>
-                            <span>Tạo vận đơn</span>
+                            <span>Tạo đơn</span>
                         </a>
                     </div>
                 </header>
@@ -116,86 +113,61 @@
                 </section>
 
                 <!-- 4. Tình hình vận đơn (4 Clickable KPI Cards) -->
-                <section class="d-flex flex-column gap-3" aria-label="Tình hình vận đơn">
-                    <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2">
-                        <h2 class="le-cod-section-title">Tình hình vận đơn</h2>
-                        <span style="font-size:12px;color:var(--le-muted);">Nhấn vào từng ô để xem danh sách đơn hàng tương ứng</span>
-                    </div>
-
+                <section aria-label="Tình hình vận đơn">
                     <div class="row g-3">
                         <!-- Card 1: Chờ lấy hàng -->
-                        <div class="col-12 col-sm-6 col-xl-3">
+                        <div class="col-6 col-xl-3">
                             <a id="kpi-card-pickup" th:href="@{/shop/shipments(tab='pickup')}" class="le-dash-kpi">
                                 <div class="d-flex align-items-center justify-content-between gap-2">
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span class="le-dash-kpi-icon is-amber" aria-hidden="true">
-                                            <i data-lucide="package" style="width:17px;height:17px;"></i>
-                                        </span>
-                                        <span class="le-dash-kpi-label">Chờ lấy hàng</span>
-                                    </div>
-                                    <i data-lucide="chevron-right" class="le-dash-kpi-arrow" style="width:16px;height:16px;" aria-hidden="true"></i>
+                                    <span class="le-dash-kpi-label">Chờ lấy</span>
+                                    <i data-lucide="chevron-right" class="le-dash-kpi-arrow" style="width:15px;height:15px;" aria-hidden="true"></i>
                                 </div>
                                 <p id="kpi-pickup-total" class="le-dash-kpi-val">
-                                    <span class="le-cod-skeleton" style="width:48px;height:28px;"></span>
+                                    <span class="le-cod-skeleton" style="width:48px;height:26px;"></span>
                                 </p>
-                                <p id="kpi-pickup-sub" class="le-dash-kpi-sub">Đang tải...</p>
+                                <p id="kpi-pickup-sub" class="le-dash-kpi-sub">&nbsp;</p>
                             </a>
                         </div>
 
                         <!-- Card 2: Đang vận chuyển -->
-                        <div class="col-12 col-sm-6 col-xl-3">
+                        <div class="col-6 col-xl-3">
                             <a id="kpi-card-transit" th:href="@{/shop/shipments(tab='delivering')}" class="le-dash-kpi">
                                 <div class="d-flex align-items-center justify-content-between gap-2">
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span class="le-dash-kpi-icon is-blue" aria-hidden="true">
-                                            <i data-lucide="truck" style="width:17px;height:17px;"></i>
-                                        </span>
-                                        <span class="le-dash-kpi-label">Đang vận chuyển</span>
-                                    </div>
-                                    <i data-lucide="chevron-right" class="le-dash-kpi-arrow" style="width:16px;height:16px;" aria-hidden="true"></i>
+                                    <span class="le-dash-kpi-label">Đang vận chuyển</span>
+                                    <i data-lucide="chevron-right" class="le-dash-kpi-arrow" style="width:15px;height:15px;" aria-hidden="true"></i>
                                 </div>
                                 <p id="kpi-transit-total" class="le-dash-kpi-val">
-                                    <span class="le-cod-skeleton" style="width:48px;height:28px;"></span>
+                                    <span class="le-cod-skeleton" style="width:48px;height:26px;"></span>
                                 </p>
-                                <p id="kpi-transit-sub" class="le-dash-kpi-sub">Đang tải...</p>
+                                <p id="kpi-transit-sub" class="le-dash-kpi-sub">&nbsp;</p>
                             </a>
                         </div>
 
                         <!-- Card 3: Giao thành công -->
-                        <div class="col-12 col-sm-6 col-xl-3">
+                        <div class="col-6 col-xl-3">
                             <a id="kpi-card-delivered" th:href="@{/shop/shipments(tab='delivered')}" class="le-dash-kpi">
                                 <div class="d-flex align-items-center justify-content-between gap-2">
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span class="le-dash-kpi-icon is-green" aria-hidden="true">
-                                            <i data-lucide="check-circle-2" style="width:17px;height:17px;"></i>
-                                        </span>
-                                        <span class="le-dash-kpi-label">Giao thành công</span>
-                                    </div>
-                                    <i data-lucide="chevron-right" class="le-dash-kpi-arrow" style="width:16px;height:16px;" aria-hidden="true"></i>
+                                    <span class="le-dash-kpi-label">Giao thành công</span>
+                                    <i data-lucide="chevron-right" class="le-dash-kpi-arrow" style="width:15px;height:15px;" aria-hidden="true"></i>
                                 </div>
-                                <p id="kpi-delivered-total" class="le-dash-kpi-val" style="color:var(--le-success);">
-                                    <span class="le-cod-skeleton" style="width:48px;height:28px;"></span>
+                                <p id="kpi-delivered-total" class="le-dash-kpi-val" style="color:var(--le-on-success-container);">
+                                    <span class="le-cod-skeleton" style="width:48px;height:26px;"></span>
                                 </p>
-                                <p id="kpi-delivered-sub" class="le-dash-kpi-sub">Theo khoảng thời gian đang chọn</p>
+                                <p id="kpi-delivered-sub" class="le-dash-kpi-sub">&nbsp;</p>
                             </a>
                         </div>
 
                         <!-- Card 4: Cần xử lý (Prioritized visually ONLY when > 0) -->
-                        <div class="col-12 col-sm-6 col-xl-3">
+                        <div class="col-6 col-xl-3">
                             <a id="kpi-card-attention" th:href="@{/shop/shipments(tab='rescue')}" class="le-dash-kpi">
                                 <div class="d-flex align-items-center justify-content-between gap-2">
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span id="kpi-attention-icon" class="le-dash-kpi-icon is-neutral" aria-hidden="true">
-                                            <i data-lucide="alert-circle" style="width:17px;height:17px;"></i>
-                                        </span>
-                                        <span class="le-dash-kpi-label">Cần xử lý</span>
-                                    </div>
+                                    <span class="le-dash-kpi-label">Cần xử lý</span>
                                     <span id="kpi-attention-badge" class="le-shop-badge le-badge-danger d-none">Cần chú ý</span>
                                 </div>
                                 <p id="kpi-attention-total" class="le-dash-kpi-val">
-                                    <span class="le-cod-skeleton" style="width:48px;height:28px;"></span>
+                                    <span class="le-cod-skeleton" style="width:48px;height:26px;"></span>
                                 </p>
-                                <p id="kpi-attention-sub" class="le-dash-kpi-sub">Đang tải...</p>
+                                <p id="kpi-attention-sub" class="le-dash-kpi-sub">&nbsp;</p>
                             </a>
                         </div>
                     </div>
@@ -204,90 +176,72 @@
                 <!-- 5. Dòng tiền COD (Synchronized with /shop/cod) -->
                 <section class="le-shop-card le-shop-card-pad d-flex flex-column gap-3" aria-label="Dòng tiền COD">
                     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-                        <div class="d-flex flex-wrap align-items-baseline gap-2">
-                            <h2 class="le-cod-section-title">Dòng tiền COD</h2>
-                            <span style="font-size:12px;color:var(--le-muted);">Đồng bộ theo sổ giao dịch &amp; đối soát</span>
-                        </div>
-                        <a th:href="@{/shop/cod}" class="fw-semibold text-decoration-none d-inline-flex align-items-center gap-1" style="font-size:13px;color:var(--le-primary-hover);">
-                            <span>Xem chi tiết</span>
+                        <h2 class="le-cod-section-title">Dòng tiền COD</h2>
+                        <a th:href="@{/shop/cod}" class="fw-medium text-decoration-none d-inline-flex align-items-center gap-1" style="font-size:12px;color:var(--le-muted);">
+                            <span>Chi tiết</span>
                             <i data-lucide="arrow-right" style="width:14px;height:14px;" aria-hidden="true"></i>
                         </a>
                     </div>
 
                     <div class="le-dash-cod-highlight">
                         <div>
-                            <p class="mb-1 fw-medium" style="font-size:13px;color:var(--le-ink-nav);">Tổng COD chưa thanh toán</p>
-                            <p id="cod-unpaid-total" class="mb-0 fw-bold le-tabular" style="font-size:28px;line-height:34px;letter-spacing:-0.02em;color:var(--le-on-surface);">
-                                <span class="le-cod-skeleton" style="width:140px;height:28px;"></span>
+                            <p class="mb-1 le-shop-meta">Đã thanh toán</p>
+                            <p id="cod-settled" class="mb-0 fw-semibold le-tabular" style="font-size:26px;line-height:32px;letter-spacing:-0.02em;color:var(--le-on-success-container);">
+                                <span class="le-cod-skeleton" style="width:140px;height:26px;"></span>
                             </p>
                         </div>
 
                         <div class="le-dash-cod-subgrid">
                             <div class="d-flex flex-column gap-1">
                                 <div class="d-flex align-items-center gap-2">
-                                    <span class="le-dash-cod-dot" style="background:#F59E0B;" aria-hidden="true"></span>
-                                    <span style="font-size:12px;font-weight:600;color:var(--le-ink-label);">Shipper đang giữ</span>
+                                    <span class="le-dash-cod-dot" style="background:#2563EB;" aria-hidden="true"></span>
+                                    <span class="le-shop-meta">Chờ thanh toán</span>
                                 </div>
-                                <p id="cod-pending-remit" class="mb-0 fw-bold le-tabular" style="font-size:17px;color:var(--le-on-surface);">0 đ</p>
-                                <span style="font-size:11px;color:var(--le-muted);">Đã thu hộ · Chờ nộp về bưu cục</span>
+                                <p id="cod-awaiting" class="mb-0 fw-semibold le-tabular" style="font-size:16px;color:var(--le-on-surface);">0 đ</p>
                             </div>
 
                             <div class="d-flex flex-column gap-1">
                                 <div class="d-flex align-items-center gap-2">
-                                    <span class="le-dash-cod-dot" style="background:#2563EB;" aria-hidden="true"></span>
-                                    <span style="font-size:12px;font-weight:600;color:var(--le-ink-label);">Chờ thanh toán</span>
-                                    <span style="font-size:11px;color:var(--le-muted);">(Logistics đang giữ)</span>
+                                    <span class="le-dash-cod-dot" style="background:#D97706;" aria-hidden="true"></span>
+                                    <span class="le-shop-meta">Shipper đang giữ</span>
                                 </div>
-                                <p id="cod-awaiting" class="mb-0 fw-bold le-tabular" style="font-size:17px;color:var(--le-on-surface);">0 đ</p>
-                                <span style="font-size:11px;color:var(--le-muted);">Bưu cục đã xác nhận · Chờ đối soát</span>
+                                <p id="cod-pending-remit" class="mb-0 fw-semibold le-tabular" style="font-size:16px;color:var(--le-on-surface);">0 đ</p>
                             </div>
-                        </div>
-                    </div>
 
-                    <div class="row g-3 pt-1">
-                        <div class="col-12 col-sm-6 d-flex align-items-center justify-content-between px-3 py-2 rounded-3"
-                             style="background:var(--le-surface);border:1px solid var(--le-outline);">
-                            <div>
-                                <p class="mb-0" style="font-size:12px;color:var(--le-ink-nav);">Đã thanh toán</p>
-                                <span style="font-size:11px;color:var(--le-muted);">Tổng tiền hàng COD đã tất toán</span>
+                            <div id="dash-debt-box" class="d-flex flex-column gap-1 rounded-2">
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="le-shop-meta">Công nợ</span>
+                                    <span id="cod-debt-sub" style="font-size:11px;color:var(--le-muted);"></span>
+                                </div>
+                                <p id="cod-debt" class="mb-0 fw-semibold le-tabular" style="font-size:16px;color:var(--le-ink-label);">0 đ</p>
                             </div>
-                            <p id="cod-settled" class="mb-0 fw-bold le-tabular" style="font-size:17px;color:var(--le-success);">0 đ</p>
-                        </div>
-
-                        <div id="dash-debt-box" class="col-12 col-sm-6 d-flex align-items-center justify-content-between px-3 py-2 rounded-3"
-                             style="background:var(--le-surface);border:1px solid var(--le-outline);">
-                            <div>
-                                <p class="mb-0" style="font-size:12px;color:var(--le-ink-nav);">Công nợ</p>
-                                <span id="cod-debt-sub" style="font-size:11px;color:var(--le-muted);">Hiện không có công nợ</span>
-                            </div>
-                            <p id="cod-debt" class="mb-0 fw-bold le-tabular" style="font-size:17px;color:var(--le-ink-label);">0 đ</p>
                         </div>
                     </div>
                 </section>
 
-                <!-- 6. Operational Split: Cần Shop chú ý + Hoạt động gần đây -->
-                <section class="row g-4 align-items-start" aria-label="Việc cần chú ý và hoạt động gần đây">
+                <!-- 6. Operational Split: Cần chú ý + Hoạt động gần đây -->
+                <section class="row g-3 align-items-start" aria-label="Việc cần chú ý và hoạt động gần đây">
 
-                    <!-- LEFT: Cần Shop chú ý + Tra cứu nhanh -->
+                    <!-- LEFT: Cần chú ý + Tra cứu nhanh -->
                     <div class="col-12 col-lg-7">
                         <div class="le-shop-card">
-                            <div class="px-4 py-3 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-3"
+                            <div class="px-4 py-3 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2"
                                  style="border-color:var(--le-outline) !important;">
                                 <div class="d-flex align-items-center gap-2">
-                                    <h2 class="fw-bold mb-0" style="font-size:16px;color:var(--le-on-surface);">Cần Shop chú ý</h2>
-                                    <span id="attention-list-count" class="le-shop-badge le-badge-neutral le-tabular">0 đơn</span>
+                                    <h2 class="le-cod-section-title">Cần chú ý</h2>
+                                    <span id="attention-list-count" class="le-shop-meta le-tabular">0 đơn</span>
                                 </div>
 
-                                <form id="quick-track-form" class="d-flex align-items-center gap-2" style="width:min(100%,260px);">
+                                <form id="quick-track-form" class="d-flex align-items-center gap-2" style="width:min(100%,240px);">
                                     <div class="position-relative flex-grow-1">
-                                        <label for="quick-track-input" class="visually-hidden">Tra cứu nhanh mã vận đơn</label>
+                                        <label for="quick-track-input" class="visually-hidden">Tra cứu mã vận đơn</label>
                                         <i data-lucide="search" class="position-absolute top-50 translate-middle-y"
                                            style="left:10px;width:14px;height:14px;color:var(--le-muted);pointer-events:none;" aria-hidden="true"></i>
                                         <input id="quick-track-input" type="text" class="le-shop-input le-tabular"
-                                               style="padding-left:30px;padding-top:6px;padding-bottom:6px;"
-                                               placeholder="Tra cứu mã LE...">
+                                               style="padding-left:30px;padding-top:5px;padding-bottom:5px;"
+                                               placeholder="Mã vận đơn...">
                                     </div>
-                                    <button type="submit" class="le-shop-btn le-shop-btn-dark" style="min-height:34px;padding:6px 12px;">
+                                    <button type="submit" class="le-shop-btn le-shop-btn-dark" style="min-height:32px;padding:0 12px;">
                                         Tìm
                                     </button>
                                 </form>
@@ -300,12 +254,11 @@
                                 </div>
                             </div>
 
-                            <div class="px-4 py-3 border-top d-flex flex-wrap align-items-center justify-content-between gap-2"
+                            <div class="px-4 py-2 border-top d-flex justify-content-end"
                                  style="background:var(--le-surface-alt);border-color:var(--le-outline) !important;">
-                                <span style="font-size:12px;color:var(--le-muted);">Ưu tiên xử lý đơn chờ hoàn 24h hoặc giao thất bại</span>
-                                <a id="attention-footer-link" th:href="@{/shop/shipments(tab='rescue')}" class="fw-semibold text-decoration-none"
-                                   style="font-size:13px;color:var(--le-primary-hover);">
-                                    Xem đơn cần xử lý →
+                                <a id="attention-footer-link" th:href="@{/shop/shipments(tab='rescue')}" class="fw-medium text-decoration-none"
+                                   style="font-size:12px;color:var(--le-primary-hover);">
+                                    Tất cả đơn cần xử lý →
                                 </a>
                             </div>
                         </div>
@@ -316,8 +269,7 @@
                         <div class="le-shop-card">
                             <div class="px-4 py-3 border-bottom d-flex align-items-center justify-content-between"
                                  style="border-color:var(--le-outline) !important;">
-                                <h2 class="fw-bold mb-0" style="font-size:16px;color:var(--le-on-surface);">Hoạt động gần đây</h2>
-                                <span style="font-size:12px;color:var(--le-muted);">Vận đơn &amp; COD</span>
+                                <h2 class="le-cod-section-title">Hoạt động gần đây</h2>
                             </div>
                             <div id="recent-activity-list">
                                 <div class="p-4 d-flex flex-column gap-2">

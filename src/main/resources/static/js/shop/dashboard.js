@@ -130,7 +130,8 @@
         const settled = Number(codSummary.totalGoodsCodSettled || 0);
         const debt = Number(codSummary.currentDebtBalance || 0);
 
-        document.getElementById('cod-unpaid-total').textContent = common.formatVnd(unpaidTotal);
+        const unpaidEl = document.getElementById('cod-unpaid-total');
+        if (unpaidEl) unpaidEl.textContent = common.formatVnd(unpaidTotal);
         document.getElementById('cod-pending-remit').textContent = common.formatVnd(holding);
         document.getElementById('cod-awaiting').textContent = common.formatVnd(awaiting);
         document.getElementById('cod-settled').textContent = common.formatVnd(settled);
@@ -142,19 +143,22 @@
         debtEl.textContent = common.formatVnd(debt);
         if (debt > 0) {
             debtEl.style.color = 'var(--le-primary-hover)';
-            debtSub.textContent = 'Sẽ cấn trừ vào phiên thanh toán tiếp theo';
-            debtSub.style.color = 'var(--le-wine)';
+            if (debtSub) {
+                debtSub.textContent = 'Cấn trừ kỳ tới';
+                debtSub.style.color = 'var(--le-primary-hover)';
+            }
             if (debtBox) {
+                debtBox.style.padding = '6px 10px';
                 debtBox.style.background = 'var(--le-rose-tint)';
-                debtBox.style.borderColor = 'var(--le-rose-line)';
             }
         } else {
             debtEl.style.color = 'var(--le-ink-label)';
-            debtSub.textContent = 'Hiện không có công nợ';
-            debtSub.style.color = 'var(--le-muted)';
+            if (debtSub) {
+                debtSub.textContent = '';
+            }
             if (debtBox) {
-                debtBox.style.background = 'var(--le-surface)';
-                debtBox.style.borderColor = 'var(--le-outline)';
+                debtBox.style.padding = '';
+                debtBox.style.background = '';
             }
         }
     }
@@ -368,15 +372,15 @@
 
         if (attentionTotal > 0) {
             card.classList.add('is-urgent');
-            iconWrap.className = 'le-dash-kpi-icon is-danger';
-            badge.classList.remove('d-none');
-            subEl.textContent = holdCount + ' chờ cứu 24h · ' + failedCount + ' thất bại/từ chối';
+            if (iconWrap) iconWrap.className = 'le-dash-kpi-icon is-danger';
+            if (badge) badge.classList.remove('d-none');
+            subEl.textContent = holdCount + ' chờ cứu 24h · ' + failedCount + ' thất bại';
             subEl.style.color = 'var(--le-wine)';
         } else {
             card.classList.remove('is-urgent');
-            iconWrap.className = 'le-dash-kpi-icon is-neutral';
-            badge.classList.add('d-none');
-            subEl.textContent = 'Không có đơn cần xử lý';
+            if (iconWrap) iconWrap.className = 'le-dash-kpi-icon is-neutral';
+            if (badge) badge.classList.add('d-none');
+            subEl.textContent = 'Không có sự cố';
             subEl.style.color = 'var(--le-muted)';
         }
     }
