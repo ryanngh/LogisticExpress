@@ -20,17 +20,28 @@ import com.ryan.logisticexpress.common.exception.BadRequestException;
 import com.ryan.logisticexpress.common.exception.ConflictException;
 import com.ryan.logisticexpress.common.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -39,17 +50,31 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AddressService {
 
     public static final String CACHE_PROVINCES = "address:provinces";
     public static final String CACHE_WARDS_BY_PROVINCE = "address:wards:province";
+    // ponytail: free OSM Nominatim geocoder with bounded ward fallback & in-memory cache; swap to Goong/Google Geocoding if VN alley precision needed
+    private static final String NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=vn&limit=1&q=";
+    private static final double MAX_WARD_DEVIATION_KM = 15.0;
+    private static final double VIEWBOX_DELTA_DEG = 0.08;
+    private static final HttpClient GEO_HTTP_CLIENT = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofMillis(2500))
+            .build();
+    private static final ObjectMapper GEO_OBJECT_MAPPER = new ObjectMapper();
+    private static final Map<String, BigDecimal[]> GEOCODE_CACHE = new ConcurrentHashMap<>();
 
     private final ProvinceRepository provinceRepository;
     private final WardRepository wardRepository;
     private final AddressRepository addressRepository;
+
+    @Value("${app.geocoding.enabled:true}")
+    private boolean geocodingEnabled = false;
 
     @Cacheable(value = CACHE_PROVINCES, key = "'active'")
     @Transactional(readOnly = true)
@@ -100,6 +125,19 @@ public class AddressService {
         if (wards.size() != normalizedCodes.size()) {
             throw new ResourceNotFoundException("WARD_NOT_FOUND", "One or more ward codes were not found");
         }
+        if (hubId != null) {
+            List<String> conflicting = wards.stream()
+                    .filter(w -> w.getAssignedHubId() != null && !w.getAssignedHubId().equals(hubId))
+                    .map(w -> w.getName() + " (" + w.getCode() + ")")
+                    .toList();
+            if (!conflicting.isEmpty()) {
+                throw new ConflictException(
+                        "WARD_ALREADY_ASSIGNED",
+                        "Phường/Xã đã có bưu cục quản lý: " + String.join(", ", conflicting)
+                                + ". Vui lòng gỡ khỏi bưu cục hiện tại trước khi phân lại."
+                );
+            }
+        }
         for (Ward ward : wards) {
             ward.setAssignedHubId(hubId);
         }
@@ -145,8 +183,13 @@ public class AddressService {
             throw new BadRequestException("WARD_PROVINCE_MISMATCH", "Ward does not belong to the specified province");
         }
 
-        BigDecimal lat = request.lat() != null ? request.lat() : ward.getCenterLat();
-        BigDecimal lng = request.lng() != null ? request.lng() : ward.getCenterLng();
+        BigDecimal lat = request.lat();
+        BigDecimal lng = request.lng();
+        if (lat == null || lng == null) {
+            BigDecimal[] geocoded = resolveCoordinatesWithNominatim(street, ward, province);
+            lat = geocoded != null ? geocoded[0] : ward.getCenterLat();
+            lng = geocoded != null ? geocoded[1] : ward.getCenterLng();
+        }
         String rawText = street + ", " + ward.getName() + ", " + province.getName();
 
         Address address = Address.builder()
@@ -186,6 +229,106 @@ public class AddressService {
         address.setLat(lat);
         address.setLng(lng);
         return AddressResponse.from(addressRepository.save(address));
+    }
+
+    BigDecimal[] resolveCoordinatesWithNominatim(String street, Ward ward, Province province) {
+        if (!geocodingEnabled || street == null || street.isBlank()) {
+            return null;
+        }
+        String cacheKey = (street.trim().toLowerCase(Locale.ROOT) + "|" + ward.getCode());
+        BigDecimal[] cached = GEOCODE_CACHE.get(cacheKey);
+        if (cached != null) {
+            return cached;
+        }
+
+        boolean hasWardCenter = ward.getCenterLat() != null && ward.getCenterLng() != null;
+        String viewboxParam = "";
+        if (hasWardCenter) {
+            double cLat = ward.getCenterLat().doubleValue();
+            double cLng = ward.getCenterLng().doubleValue();
+            viewboxParam = String.format(Locale.US, "&viewbox=%.6f,%.6f,%.6f,%.6f",
+                    cLng - VIEWBOX_DELTA_DEG, cLat + VIEWBOX_DELTA_DEG,
+                    cLng + VIEWBOX_DELTA_DEG, cLat - VIEWBOX_DELTA_DEG);
+        }
+
+        List<String> candidateUrls = new ArrayList<>();
+        candidateUrls.add(buildNominatimUrl(street + ", " + ward.getName() + ", " + province.getName(), viewboxParam, false));
+        candidateUrls.add(buildNominatimUrl(street + ", " + province.getName(), viewboxParam, hasWardCenter));
+
+        String streetOnly = stripLeadingHouseNumber(street);
+        if (!streetOnly.isBlank() && !streetOnly.equalsIgnoreCase(street.trim())) {
+            candidateUrls.add(buildNominatimUrl(streetOnly + ", " + province.getName(), viewboxParam, hasWardCenter));
+        }
+
+        for (String url : candidateUrls) {
+            BigDecimal[] coords = queryNominatim(url);
+            if (coords != null && isWithinWardSanityRadius(coords, ward)) {
+                if (GEOCODE_CACHE.size() > 2000) {
+                    GEOCODE_CACHE.clear();
+                }
+                GEOCODE_CACHE.put(cacheKey, coords);
+                return coords;
+            }
+        }
+        return null;
+    }
+
+    static String stripLeadingHouseNumber(String street) {
+        if (street == null) {
+            return "";
+        }
+        return street.trim().replaceFirst("^(?i)(số\\s+)?[0-9]+[0-9A-Za-z/\\-]*\\s+", "").trim();
+    }
+
+    private static String buildNominatimUrl(String query, String viewboxParam, boolean bounded) {
+        String encoded = URLEncoder.encode(query, StandardCharsets.UTF_8);
+        return NOMINATIM_SEARCH_URL + encoded + viewboxParam + (bounded ? "&bounded=1" : "");
+    }
+
+    private BigDecimal[] queryNominatim(String url) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+                    .timeout(Duration.ofMillis(2500))
+                    .header("User-Agent", "LogisticExpress/1.0")
+                    .header("Accept-Language", "vi")
+                    .GET()
+                    .build();
+            HttpResponse<String> res = GEO_HTTP_CLIENT.send(req, HttpResponse.BodyHandlers.ofString());
+            if (res.statusCode() != 200 || res.body() == null || res.body().isBlank()) {
+                return null;
+            }
+            JsonNode arr = GEO_OBJECT_MAPPER.readTree(res.body());
+            if (!arr.isArray() || arr.isEmpty()) {
+                return null;
+            }
+            JsonNode first = arr.get(0);
+            if (!first.hasNonNull("lat") || !first.hasNonNull("lon")) {
+                return null;
+            }
+            BigDecimal lat = new BigDecimal(first.get("lat").asText()).setScale(6, RoundingMode.HALF_UP);
+            BigDecimal lng = new BigDecimal(first.get("lon").asText()).setScale(6, RoundingMode.HALF_UP);
+            return new BigDecimal[]{lat, lng};
+        } catch (Exception ex) {
+            log.debug("Nominatim geocode fallback for url {}: {}", url, ex.getMessage());
+            return null;
+        }
+    }
+
+    static boolean isWithinWardSanityRadius(BigDecimal[] coords, Ward ward) {
+        if (coords == null || coords.length < 2 || coords[0] == null || coords[1] == null) {
+            return false;
+        }
+        if (ward.getCenterLat() == null || ward.getCenterLng() == null) {
+            return true;
+        }
+        double lat1 = Math.toRadians(ward.getCenterLat().doubleValue());
+        double lat2 = Math.toRadians(coords[0].doubleValue());
+        double dLat = lat2 - lat1;
+        double dLng = Math.toRadians(coords[1].doubleValue() - ward.getCenterLng().doubleValue());
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        double distKm = 6371.0 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        return distKm <= MAX_WARD_DEVIATION_KM;
     }
 
     @CacheEvict(value = CACHE_PROVINCES, allEntries = true)
@@ -247,6 +390,15 @@ public class AddressService {
         String provinceCode = request.provinceCode().trim().toUpperCase(Locale.ROOT);
         Province province = provinceRepository.findById(provinceCode)
                 .orElseThrow(() -> new ResourceNotFoundException("PROVINCE_NOT_FOUND", "Province not found: " + provinceCode));
+        if (request.assignedHubId() != null
+                && ward.getAssignedHubId() != null
+                && !ward.getAssignedHubId().equals(request.assignedHubId())) {
+            throw new ConflictException(
+                    "WARD_ALREADY_ASSIGNED",
+                    "Phường/Xã " + ward.getName() + " (" + ward.getCode()
+                            + ") đã có bưu cục quản lý. Vui lòng gỡ khỏi bưu cục hiện tại trước khi phân lại."
+            );
+        }
         ward.setProvince(province);
         ward.setName(request.name().trim());
         ward.setCenterLat(request.centerLat());

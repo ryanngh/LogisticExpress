@@ -273,7 +273,8 @@
                     currentBounds.push(pt);
 
                     const addrSum = stop.addressSummary || (stop.deliveryAddress && stop.deliveryAddress.streetDetail) || '';
-                    const gmapsUrl = global.leMap.buildGoogleMapsPinUrl(latVal, lngVal, addrSum);
+                    const fullAddrQuery = [addrSum, stop.wardName, stop.provinceName || (stop.deliveryAddress && stop.deliveryAddress.provinceName)].filter(Boolean).join(', ');
+                    const gmapsUrl = global.leMap.buildGoogleMapsPinUrl(latVal, lngVal, fullAddrQuery || addrSum);
                     const popup = '<div style="min-width:210px;font-family:Inter,sans-serif;">' +
                         '<div class="fw-bold" style="color:' + color + ';">#' + stop.stopSequence + ' · ' + esc(stop.trackingCode) + '</div>' +
                         (stop.receiverName ? '<div class="small fw-semibold">' + esc(stop.receiverName) + '</div>' : '') +
