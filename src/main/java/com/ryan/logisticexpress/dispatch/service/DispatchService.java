@@ -150,8 +150,12 @@ public class DispatchService {
         if (!shipper.hasRole(Role.ROLE_SHIPPER) || shipper.getStatus() != Status.ACTIVE) {
             throw new BadRequestException("INVALID_SHIPPER", "Assigned user must be an active shipper");
         }
-        if (shipper.getStaffProfile() != null && !hub.getId().equals(shipper.getStaffProfile().getHubId())) {
-            throw new BadRequestException("SHIPPER_HUB_MISMATCH", "Shipper does not belong to destination hub");
+        UUID shipperHubId = shipper.getStaffProfile() != null ? shipper.getStaffProfile().getHubId() : null;
+        if (shipperHubId == null) {
+            throw new BadRequestException("SHIPPER_HUB_NOT_ASSIGNED", "Shipper chưa được gán bưu cục trực thuộc.");
+        }
+        if (hub == null || !hub.getId().equals(shipperHubId)) {
+            throw new BadRequestException("SHIPPER_HUB_MISMATCH", "Shipper chỉ được giao hàng thuộc bưu cục trực thuộc của mình.");
         }
 
         List<UUID> orderedUniqueIds = request.shipmentIds().stream()
@@ -430,6 +434,22 @@ public class DispatchService {
     }
 
     @Transactional(readOnly = true)
+    public String findDeliveredPodReceiverSignature(UUID shipmentId) {
+        if (shipmentId == null) {
+            return null;
+        }
+        return deliveryStopRepository
+                .findFirstByShipmentIdAndStopStatusOrderByActualArrivalAtDesc(shipmentId, StopStatus.DELIVERED)
+                .map(DeliveryStop::getPodReceiverSignature)
+                .filter(this::hasText)
+                .map(String::trim)
+                .filter(sig -> sig.startsWith("data:image/png;base64,")
+                        || sig.startsWith("data:image/jpeg;base64,")
+                        || sig.startsWith("data:image/webp;base64,"))
+                .orElse(null);
+    }
+
+    @Transactional(readOnly = true)
     public PodImageContent loadPodImage(String filename, UUID actorUserId, boolean isOps) {
         if (!hasText(filename) || filename.contains("..") || filename.contains("/") || filename.contains("\\")) {
             throw new BadRequestException("INVALID_FILENAME", "Invalid POD filename");
@@ -608,8 +628,12 @@ public class DispatchService {
         if (!shipper.hasRole(Role.ROLE_SHIPPER)) {
             throw new BadRequestException("INVALID_SHIPPER", "Target user is not a shipper");
         }
-        if (shipper.getStaffProfile() != null && !hub.getId().equals(shipper.getStaffProfile().getHubId())) {
-            throw new BadRequestException("SHIPPER_HUB_MISMATCH", "Shipper does not belong to hub " + hub.getCode());
+        UUID shipperHubId = shipper.getStaffProfile() != null ? shipper.getStaffProfile().getHubId() : null;
+        if (shipperHubId == null) {
+            throw new BadRequestException("SHIPPER_HUB_NOT_ASSIGNED", "Shipper chưa được gán bưu cục trực thuộc.");
+        }
+        if (hub == null || !hub.getId().equals(shipperHubId)) {
+            throw new BadRequestException("SHIPPER_HUB_MISMATCH", "Shipper does not belong to hub " + (hub != null ? hub.getCode() : "UNKNOWN"));
         }
 
         LocalDate routeDate = request.routeDate() != null ? request.routeDate() : LocalDate.now(VN_ZONE);

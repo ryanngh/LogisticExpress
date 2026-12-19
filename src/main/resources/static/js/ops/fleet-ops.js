@@ -77,12 +77,14 @@
     async function loadReturnQueue() {
         const scope = getScopeMeta();
         const hubQuery = scope.isHubScoped ? ('&hubId=' + encodeURIComponent(scope.staffHubId)) : '';
-        const [holdP, initP, transitP] = await Promise.all([
+        const [failedP, holdP, initP, transitP] = await Promise.all([
+            fetchJson('/api/ops/shipments?status=DELIVERY_FAILED&size=30' + hubQuery),
             fetchJson('/api/ops/shipments?status=ON_HOLD_FOR_RETURN&size=30' + hubQuery),
             fetchJson('/api/ops/shipments?status=RETURN_INITIATED&size=30' + hubQuery),
             fetchJson('/api/ops/shipments?status=IN_RETURN_TRANSIT&size=30' + hubQuery)
         ]);
         const list = []
+            .concat(failedP?.content || [])
             .concat(holdP?.content || [])
             .concat(initP?.content || [])
             .concat(transitP?.content || []);
@@ -109,7 +111,9 @@
             const detailUrl = '/ops/shipments/' + encodeURIComponent(s.trackingCode);
             let shipperSelectHtml = '<span class="small text-muted">—</span>';
             let actionsHtml = '';
-            if (s.currentStatus === 'ON_HOLD_FOR_RETURN') {
+            if (s.currentStatus === 'DELIVERY_FAILED') {
+                actionsHtml = '<button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" data-fill-shift-code="' + esc(s.trackingCode) + '" data-fill-shift-hub="' + esc(s.destHubId || s.currentHubId || '') + '">Trả kho đóng ca</button>';
+            } else if (s.currentStatus === 'ON_HOLD_FOR_RETURN') {
                 actionsHtml = '<div class="d-inline-flex gap-1">' +
                     (s.rescueCount < 1
                         ? '<button type="button" class="le-btn le-btn-primary" style="min-height:28px;padding:2px 10px;font-size:12px;" data-ret-action="rescue" data-id="' + esc(s.id) + '">Cứu đơn</button>'
@@ -146,7 +150,7 @@
         const hasHub = main && main.getAttribute('data-has-hub') === 'true';
         const hubId = document.getElementById('sc-hub-id')?.value || '';
         if (isAdmin && !hasHub && !hubId) {
-            showAlert('warning', 'Tài khoản Quản trị chưa gắn Hub cố định. Vui lòng chọn Hub tiếp nhận trước khi đóng ca F9.');
+            showAlert('warning', 'Tài khoản Quản trị chưa gắn Hub cố định. Vui lòng chọn Hub tiếp nhận trước khi đóng ca.');
             return;
         }
         const codes = (document.getElementById('sc-returned-codes')?.value || '').split(/[\s,;]+/).map(function (c) {
@@ -167,7 +171,7 @@
                 }
             });
             if (!res.ok) {
-                showAlert('danger', await extractMsg(res, 'Không thể đóng ca hàng tồn F9.'));
+                showAlert('danger', await extractMsg(res, 'Không thể đóng ca hàng tồn.'));
                 return;
             }
             const data = await res.json();
@@ -179,7 +183,7 @@
                     ' đơn, giữ hoàn ' + (data.onHoldReturnedTrackingCodes?.length || 0) +
                     ' đơn, COD dự kiến: ' + global.opsCommon.formatVnd(data.expectedCodTotal) + '.';
             }
-            showAlert('success', 'Đã đóng ca hàng tồn F9.');
+            showAlert('success', 'Đã đóng ca hàng tồn.');
             await loadReturnQueue();
             document.dispatchEvent(new CustomEvent('dispatch:route-updated'));
         } finally {
@@ -237,6 +241,22 @@
             }
         });
         document.addEventListener('click', function (e) {
+            const fillBtn = e.target.closest('[data-fill-shift-code]');
+            if (fillBtn) {
+                const code = fillBtn.getAttribute('data-fill-shift-code') || '';
+                const hubVal = fillBtn.getAttribute('data-fill-shift-hub') || '';
+                const hubSel = document.getElementById('sc-hub-id');
+                const codesEl = document.getElementById('sc-returned-codes');
+                if (hubSel && hubVal) hubSel.value = hubVal;
+                if (codesEl && code) {
+                    const existing = codesEl.value.split(/[\s,;]+/).map(function (c) { return c.trim().toUpperCase(); }).filter(Boolean);
+                    if (!existing.includes(code.toUpperCase())) existing.push(code.toUpperCase());
+                    codesEl.value = existing.join(', ');
+                }
+                document.getElementById('sc-shipper-id')?.focus();
+                document.getElementById('shift-close-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                return;
+            }
             const btn = e.target.closest('[data-ret-action]');
             if (!btn) return;
             handleReturnAction(btn.getAttribute('data-ret-action'), btn.getAttribute('data-id'), btn);

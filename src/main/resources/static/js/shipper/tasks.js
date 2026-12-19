@@ -164,9 +164,9 @@
         document.getElementById('stat-pending-pickup').textContent = String(pendingPickups);
         document.getElementById('stat-pending-return').textContent = String(pendingReturns);
 
-        document.getElementById('tab-count-delivery').textContent = String(pendingStops > 0 ? pendingStops : totalStops);
-        document.getElementById('tab-count-pickup').textContent = String(pendingPickups > 0 ? pendingPickups : state.pickupTasks.length);
-        document.getElementById('tab-count-return').textContent = String(pendingReturns > 0 ? pendingReturns : state.returnTasks.length);
+        document.getElementById('tab-count-delivery').textContent = String(pendingStops);
+        document.getElementById('tab-count-pickup').textContent = String(pendingPickups);
+        document.getElementById('tab-count-return').textContent = String(pendingReturns);
     }
 
     function getSourceItemsForTab() {
@@ -435,7 +435,6 @@
               '</div>'
             : '<div class="mt-2 p-2 rounded-3 d-flex align-items-center justify-content-between gap-2" style="background:var(--le-teal-container);color:var(--le-on-teal-container);font-size:12px;font-weight:600;">' +
               '<span>Đã nhận hàng — Mang về Bưu cục gốc để quét nhập kho</span>' +
-              '<span class="le-ship-badge le-badge-neutral">Đã che PII</span>' +
               '</div>';
 
         return '<article class="le-ship-card' + (!active ? ' is-completed' : '') + '">' +

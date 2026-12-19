@@ -240,8 +240,8 @@ public class ShipmentService {
         Address pickupAddress = resolveAddress(request.pickupAddressId(), request.pickupAddress(), shopUserId, "Pickup");
         Address deliveryAddress = resolveAddress(request.deliveryAddressId(), request.deliveryAddress(), shopUserId, "Delivery");
 
-        Hub originHub = resolveHubFromAddress(pickupAddress);
-        Hub destHub = resolveHubFromAddress(deliveryAddress);
+        Hub originHub = resolveHubFromAddress(pickupAddress, "lấy hàng");
+        Hub destHub = resolveHubFromAddress(deliveryAddress, "giao hàng");
 
         ServiceType serviceType = pricingEngineService.getServiceTypeEntityByCode(request.serviceTypeCode());
         ZoneType zoneType = pricingEngineService.determineZoneType(
@@ -554,7 +554,7 @@ public class ShipmentService {
             deliveryAddress = resolveAddress(request.deliveryAddressId(), request.deliveryAddress(), actorUserId, "Delivery");
         }
 
-        Hub destHub = resolveHubFromAddress(deliveryAddress);
+        Hub destHub = resolveHubFromAddress(deliveryAddress, "giao hàng");
 
         ZoneType zoneType = pricingEngineService.determineZoneType(
                 shipment.getPickupAddress().getProvince().getRegion(),
@@ -691,9 +691,12 @@ public class ShipmentService {
         if (!shipper.hasRole(Role.ROLE_SHIPPER) || shipper.getStatus() != Status.ACTIVE) {
             throw new BadRequestException("INVALID_SHIPPER", "Assigned user must be an active shipper");
         }
-        if (shipper.getStaffProfile() != null && shipment.getOriginHub() != null
-                && !shipment.getOriginHub().getId().equals(shipper.getStaffProfile().getHubId())) {
-            throw new BadRequestException("SHIPPER_HUB_MISMATCH", "Shipper does not belong to shipment origin hub");
+        UUID shipperHubId = shipper.getStaffProfile() != null ? shipper.getStaffProfile().getHubId() : null;
+        if (shipperHubId == null) {
+            throw new BadRequestException("SHIPPER_HUB_NOT_ASSIGNED", "Shipper chưa được gán bưu cục trực thuộc.");
+        }
+        if (shipment.getOriginHub() == null || !shipment.getOriginHub().getId().equals(shipperHubId)) {
+            throw new BadRequestException("SHIPPER_HUB_MISMATCH", "Shipper chỉ được lấy hàng thuộc bưu cục trực thuộc của mình.");
         }
 
         shipment.assignPickupShipper(shipper);
@@ -1150,8 +1153,11 @@ public class ShipmentService {
             if (!shipper.hasRole(Role.ROLE_SHIPPER) || shipper.getStatus() != Status.ACTIVE) {
                 throw new BadRequestException("INVALID_SHIPPER", "Assigned user must be an active shipper");
             }
-            if (shipper.getStaffProfile() != null && targetHub != null
-                    && !targetHub.getId().equals(shipper.getStaffProfile().getHubId())) {
+            UUID shipperHubId = shipper.getStaffProfile() != null ? shipper.getStaffProfile().getHubId() : null;
+            if (shipperHubId == null) {
+                throw new BadRequestException("SHIPPER_HUB_NOT_ASSIGNED", "Shipper chưa được gán bưu cục trực thuộc.");
+            }
+            if (targetHub != null && !targetHub.getId().equals(shipperHubId)) {
                 throw new BadRequestException("SHIPPER_HUB_MISMATCH", "Return shipper does not belong to active hub");
             }
             // ponytail: [NEEDS_CONFIRMATION] reuses assigned_delivery_shipper_id for return transit; add dedicated return shipper column via migration if separate history is needed
@@ -1297,11 +1303,15 @@ public class ShipmentService {
         return value != null && !value.isBlank();
     }
 
-    private Hub resolveHubFromAddress(Address address) {
-        if (address.getWard() != null && address.getWard().getAssignedHubId() != null) {
-            return hubOperationService.getHubOrThrow(address.getWard().getAssignedHubId());
+    private Hub resolveHubFromAddress(Address address, String serviceLabel) {
+        if (address.getWard() == null || address.getWard().getAssignedHubId() == null) {
+            String wardName = address.getWard() != null ? address.getWard().getName() : "chưa xác định";
+            throw new BadRequestException(
+                    "AREA_NOT_SUPPORTED",
+                    "Hệ thống hiện không hỗ trợ " + serviceLabel + " ở khu vực này (" + wardName + ")."
+            );
         }
-        return null;
+        return hubOperationService.getHubOrThrow(address.getWard().getAssignedHubId());
     }
 
     private Address resolveAddress(

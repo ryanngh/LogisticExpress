@@ -91,10 +91,10 @@ public class ShipmentController {
             @AuthenticationPrincipal CustomUserDetails user
     ) {
         ShipmentDetailResponse detail = shipmentService.getShipmentDetail(trackingCode, user.getId(), false);
-        String podUrl = (dispatchService != null && detail.shipment().currentStatus() == ShipmentStatus.DELIVERED)
-                ? dispatchService.findDeliveredPodImageUrl(detail.shipment().id())
-                : null;
-        if (podUrl == null) {
+        boolean delivered = dispatchService != null && detail.shipment().currentStatus() == ShipmentStatus.DELIVERED;
+        String podUrl = delivered ? dispatchService.findDeliveredPodImageUrl(detail.shipment().id()) : null;
+        String podSig = delivered ? dispatchService.findDeliveredPodReceiverSignature(detail.shipment().id()) : null;
+        if (podUrl == null && podSig == null) {
             return ResponseEntity.ok(detail);
         }
         return ResponseEntity.ok(new ShipmentDetailResponse(
@@ -102,7 +102,8 @@ public class ShipmentController {
                 detail.events(),
                 detail.barcodeBase64(),
                 detail.qrCodeBase64(),
-                podUrl
+                podUrl,
+                podSig
         ));
     }
 

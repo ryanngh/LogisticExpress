@@ -554,7 +554,14 @@ public class UserService {
                 throw new BadRequestException("MISSING_HUB", "Hub ID is required");
             }
             if (hubOperationService != null) {
-                hubOperationService.getHubOrThrow(req.hubId());
+                Hub hub = hubOperationService.getHubOrThrow(req.hubId());
+                if (targetRoles != null && targetRoles.contains(Role.ROLE_SHIPPER)
+                        && hub.getLevel() != HubLevel.LOCAL_POST_OFFICE) {
+                    throw new BadRequestException(
+                            "LOCAL_HUB_REQUIRED_FOR_SHIPPER",
+                            "Shipper chỉ được gán vào Bưu cục địa phương (LOCAL_POST_OFFICE)."
+                    );
+                }
             }
         }
         String empCode = req.employeeCode().trim().toUpperCase();
