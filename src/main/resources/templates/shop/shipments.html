@@ -24,13 +24,10 @@
 
                 <!-- 1. Page Header Row -->
                 <header class="d-flex flex-wrap align-items-center justify-content-between gap-3">
-                    <div>
-                        <h1 class="le-shop-page-title">Quản lý vận đơn</h1>
-                        <p class="le-shop-page-subtitle">Tìm kiếm, lọc trạng thái, in nhãn mã vạch và xử lý đơn sự cố.</p>
-                    </div>
+                    <h1 class="le-shop-page-title">Vận đơn</h1>
                     <a th:href="@{/shop/shipments/new}" class="le-shop-btn le-shop-btn-primary">
-                        <i data-lucide="plus" style="width:16px;height:16px;" aria-hidden="true"></i>
-                        <span>Tạo vận đơn</span>
+                        <i data-lucide="plus" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Tạo đơn</span>
                     </a>
                 </header>
 
@@ -67,14 +64,10 @@
                 </div>
 
                 <!-- 2B. Rescue Rule Banner (Shown only when tab === rescue) -->
-                <div id="rescue-rule-banner" class="d-none rounded-3 border px-4 py-3 align-items-start gap-2"
-                     style="background:var(--le-rose);border-color:var(--le-rose-line) !important;color:var(--le-wine);font-size:13px;">
-                    <i data-lucide="clock" style="width:16px;height:16px;color:var(--le-primary);flex-shrink:0;margin-top:2px;" aria-hidden="true"></i>
-                    <p class="mb-0">
-                        Mỗi đơn chờ hoàn có <strong class="fw-semibold">1 lượt cứu duy nhất trong 24 giờ</strong>
-                        tính từ thời điểm bắt đầu trạng thái chờ hoàn trước khi hệ thống chuyển hoàn về Shop.
-                        Shop có thể yêu cầu giao lại lần cuối, giảm COD rồi giao lại hoặc xác nhận hoàn ngay.
-                    </p>
+                <div id="rescue-rule-banner" class="d-none rounded-3 border px-3 py-2 align-items-center gap-2"
+                     style="background:var(--le-rose);border-color:var(--le-rose-line) !important;color:var(--le-wine);font-size:12px;">
+                    <i data-lucide="clock" style="width:15px;height:15px;color:var(--le-primary);flex-shrink:0;" aria-hidden="true"></i>
+                    <p class="mb-0">Mỗi đơn chờ hoàn có <strong class="fw-semibold">1 lượt cứu trong 24h</strong> trước khi tự động hoàn về Shop.</p>
                 </div>
 
                 <!-- 3. Single-Row Flat Filter Bar -->
@@ -90,7 +83,7 @@
                     <div style="width:215px;max-width:100%;">
                         <label for="filter-status" class="visually-hidden">Lọc theo trạng thái chi tiết</label>
                         <select id="filter-status" class="le-shop-select">
-                            <option value="">Tất cả 15 trạng thái</option>
+                            <option value="">Tất cả trạng thái</option>
                             <option value="CREATED">Mới tạo</option>
                             <option value="PICKUP_ASSIGNED">Đã phân công lấy</option>
                             <option value="PICKED_UP">Đã lấy hàng</option>

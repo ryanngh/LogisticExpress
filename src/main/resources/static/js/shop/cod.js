@@ -97,7 +97,8 @@
         document.getElementById('kpi-val-awaiting').textContent = common.formatVnd(awaiting);
         document.getElementById('kpi-val-settled').textContent = common.formatVnd(settled);
 
-        document.getElementById('cod-awaiting-pill').classList.toggle('d-none', awaiting <= 0);
+        const awaitingPill = document.getElementById('cod-awaiting-pill');
+        if (awaitingPill) awaitingPill.classList.toggle('d-none', awaiting <= 0);
 
         const debtCard = document.getElementById('kpi-card-debt');
         const debtVal = document.getElementById('kpi-val-debt');
@@ -110,13 +111,13 @@
             debtCard.classList.remove('is-neutral');
             debtCard.classList.add('is-danger-alert');
             debtBadge.classList.remove('d-none');
-            debtNote.textContent = 'Sẽ được tự động cấn trừ vào phiên thanh toán tiếp theo.';
+            debtNote.textContent = 'Tự động cấn trừ kỳ tới';
             if (debtIcon) debtIcon.setAttribute('data-lucide', 'alert-triangle');
         } else {
             debtCard.classList.remove('is-danger-alert');
             debtCard.classList.add('is-neutral');
             debtBadge.classList.add('d-none');
-            debtNote.textContent = 'Hiện không có công nợ cần cấn trừ.';
+            debtNote.textContent = 'Không có công nợ';
             if (debtIcon) debtIcon.setAttribute('data-lucide', 'scale');
         }
 
