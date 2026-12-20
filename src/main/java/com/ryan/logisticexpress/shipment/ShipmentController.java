@@ -158,12 +158,22 @@ public class ShipmentController {
         return ResponseEntity.ok(shipmentService.rescheduleDelivery(id, request, user.getId()));
     }
 
+    @GetMapping("/api/ops/shipments/code/{trackingCode}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'ACCOUNTANT')")
+    public ResponseEntity<ShipmentDetailResponse> getOpsShipmentDetailByCode(
+            @PathVariable String trackingCode,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(shipmentService.getShipmentDetail(trackingCode, user.getId(), true));
+    }
+
     @GetMapping("/api/ops/shipments")
     @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'ACCOUNTANT')")
     public ResponseEntity<Page<ShipmentResponse>> searchOpsShipments(
             @RequestParam(required = false) UUID hubId,
             @RequestParam(required = false) UUID shopId,
             @RequestParam(required = false) ShipmentStatus status,
+            @RequestParam(required = false) String slaStatus,
             @RequestParam(required = false) String trackingCode,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
@@ -172,7 +182,7 @@ public class ShipmentController {
     ) {
         UUID actorId = user != null ? user.getId() : null;
         Page<ShipmentResponse> page = shipmentService.searchOpsShipments(
-                actorId, hubId, shopId, status, trackingCode, fromDate, toDate, pageable
+                actorId, hubId, shopId, status, slaStatus, trackingCode, fromDate, toDate, pageable
         );
         return ResponseEntity.ok(page);
     }

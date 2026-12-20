@@ -140,8 +140,21 @@ public class KpiDashboardService {
                        COUNT(*) FILTER (WHERE s.current_status IN (
                            'ON_HOLD_FOR_RETURN', 'RETURN_INITIATED', 'IN_RETURN_TRANSIT', 'RETURNED'
                        )) AS return_cnt,
-                       COUNT(*) FILTER (WHERE s.current_status <> 'CANCELLED') AS active_total_cnt,
-                       COALESCE(SUM(s.shipping_fee), 0) AS total_revenue,
+                        COUNT(*) FILTER (WHERE s.current_status <> 'CANCELLED') AS active_total_cnt,
+                        COUNT(*) FILTER (WHERE s.current_status NOT IN ('DELIVERED', 'RETURNED', 'CANCELLED')
+                            AND s.sla_deadline IS NOT NULL AND s.sla_deadline <= NOW()) AS sla_overdue_cnt,
+                        COUNT(*) FILTER (WHERE s.current_status NOT IN ('DELIVERED', 'RETURNED', 'CANCELLED')
+                            AND s.sla_deadline IS NOT NULL AND s.sla_deadline > NOW()
+                            AND s.sla_deadline <= NOW() + INTERVAL '4 hours') AS sla_at_risk_cnt,
+                        COUNT(*) FILTER (WHERE s.current_status NOT IN ('DELIVERED', 'RETURNED', 'CANCELLED')
+                            AND (s.sla_deadline IS NULL OR s.sla_deadline > NOW() + INTERVAL '4 hours')) AS sla_on_track_cnt,
+                        COALESCE(SUM(
+                            CASE
+                                WHEN s.current_status = 'CANCELLED' THEN 0
+                                WHEN s.current_status = 'RETURNED' THEN s.shipping_fee + s.return_fee
+                                ELSE s.shipping_fee
+                            END
+                        ), 0) AS total_revenue,
                        COALESCE(AVG(EXTRACT(EPOCH FROM (s.delivered_at - s.created_at)) / 3600.0)
                            FILTER (WHERE s.current_status = 'DELIVERED' AND s.delivered_at IS NOT NULL AND s.delivered_at >= s.created_at), 0) AS avg_hours
                 """ + fromJoin + shipmentWhere,
@@ -153,7 +166,10 @@ public class KpiDashboardService {
                         rs.getLong("return_cnt"),
                         rs.getLong("active_total_cnt"),
                         nonNull(rs.getBigDecimal("total_revenue")),
-                        nonNull(rs.getBigDecimal("avg_hours")).setScale(2, RoundingMode.HALF_UP)
+                        nonNull(rs.getBigDecimal("avg_hours")).setScale(2, RoundingMode.HALF_UP),
+                        rs.getLong("sla_on_track_cnt"),
+                        rs.getLong("sla_at_risk_cnt"),
+                        rs.getLong("sla_overdue_cnt")
                 ),
                 shipmentArgs.toArray()
         );
@@ -189,9 +205,9 @@ public class KpiDashboardService {
                 batchArgs.toArray()
         );
 
-        // ponytail: avgCostPerOrder derives from shipping_fee; replace with operational cost ledger when cost accounting is added
-        BigDecimal avgCostPerOrder = agg.total() > 0
-                ? agg.totalRevenue().divide(BigDecimal.valueOf(agg.total()), 2, RoundingMode.HALF_UP)
+        // ponytail: avgCostPerOrder derives from shipping_fee (+ return_fee on RETURNED) over active (non-CANCELLED) shipments
+        BigDecimal avgCostPerOrder = agg.activeTotal() > 0
+                ? agg.totalRevenue().divide(BigDecimal.valueOf(agg.activeTotal()), 2, RoundingMode.HALF_UP)
                 : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
 
         BigDecimal firstAttemptRate = percent(agg.firstAttemptDelivered(), agg.attempted());
@@ -217,7 +233,10 @@ public class KpiDashboardService {
                 batchAgg.optimizedKm().setScale(2, RoundingMode.HALF_UP),
                 savedKm,
                 savedPct,
-                batchAgg.violations()
+                batchAgg.violations(),
+                agg.slaOnTrack(),
+                agg.slaAtRisk(),
+                agg.slaOverdue()
         );
 
         return new AnalyticsOverviewResponse(effectiveFrom, effectiveTo, statusCounts, dailyVolumes, kpi);
@@ -244,7 +263,10 @@ public class KpiDashboardService {
             long returnCount,
             long activeTotal,
             BigDecimal totalRevenue,
-            BigDecimal avgHours
+            BigDecimal avgHours,
+            long slaOnTrack,
+            long slaAtRisk,
+            long slaOverdue
     ) {
     }
 

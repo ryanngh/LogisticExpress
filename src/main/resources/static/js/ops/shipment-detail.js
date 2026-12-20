@@ -431,8 +431,29 @@
             });
         });
 
+        let opsA6ModalInstance = null;
         document.getElementById('btn-print-label')?.addEventListener('click', function () {
+            const root = document.getElementById('ops-a6-print-root');
+            const slot = document.getElementById('ops-a6-preview-slot');
+            if (root && slot && !slot.firstChild) {
+                slot.innerHTML = root.innerHTML;
+            }
+            if (!opsA6ModalInstance && global.bootstrap) {
+                const el = document.getElementById('opsA6LabelModal');
+                if (el) opsA6ModalInstance = new global.bootstrap.Modal(el);
+            }
+            if (opsA6ModalInstance) opsA6ModalInstance.show();
+            else {
+                document.body.classList.add('le-print-a6');
+                global.print();
+                setTimeout(function () { document.body.classList.remove('le-print-a6'); }, 500);
+            }
+        });
+        document.getElementById('btn-ops-a6-print-now')?.addEventListener('click', function () {
+            document.body.classList.remove('le-print-a4');
+            document.body.classList.add('le-print-a6');
             global.print();
+            setTimeout(function () { document.body.classList.remove('le-print-a6'); }, 500);
         });
 
         document.getElementById('btn-detail-assign-pickup')?.addEventListener('click', openAssignModal);
@@ -448,7 +469,133 @@
         document.getElementById('detail-reweigh-form')?.addEventListener('submit', handleReweighSubmit);
 
         initShipmentPinMap(mainEl);
+        initOpsRescueCountdown(mainEl);
     });
+
+    function formatCountdownHms(remainingSec) {
+        const clamped = Math.max(0, Math.floor(remainingSec));
+        const h = Math.floor(clamped / 3600);
+        const m = Math.floor((clamped % 3600) / 60);
+        const s = clamped % 60;
+        return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    }
+
+    function initOpsRescueCountdown(mainEl) {
+        const countdownEl = document.getElementById('ops-rescue-countdown');
+        if (!countdownEl || !mainEl) return;
+        const deadlineStr = mainEl.getAttribute('data-rescue-deadline') || '';
+        const serverStr = mainEl.getAttribute('data-server-time') || '';
+        const rescueCount = Number(mainEl.getAttribute('data-rescue-count') || 0);
+        const baseCod = Number(mainEl.getAttribute('data-cod-amount') || 0);
+
+        const badgeEl = document.getElementById('ops-rescue-status-badge');
+        const expiredBox = document.getElementById('ops-rescue-expired-notice');
+        const actionSel = document.getElementById('ops-rescue-action');
+        const codWrap = document.getElementById('ops-rescue-cod-wrap');
+        const addrWrap = document.getElementById('ops-rescue-addr-wrap');
+        const submitBtn = document.getElementById('btn-ops-rescue-submit');
+        const errBox = document.getElementById('ops-rescue-error');
+
+        const deadlineMs = deadlineStr ? Date.parse(deadlineStr) : NaN;
+        const serverMs = serverStr ? Date.parse(serverStr) : Date.now();
+        const serverOffsetMs = (isNaN(serverMs) ? Date.now() : serverMs) - Date.now();
+
+        function syncActionFields() {
+            const isReturn = actionSel && actionSel.value === 'CONFIRM_RETURN';
+            if (codWrap) codWrap.classList.toggle('d-none', isReturn);
+            if (addrWrap) addrWrap.classList.toggle('d-none', isReturn);
+        }
+
+        function tick() {
+            if (isNaN(deadlineMs)) {
+                countdownEl.textContent = 'Không xác định';
+                return;
+            }
+            const remainingSec = Math.floor((deadlineMs - (Date.now() + serverOffsetMs)) / 1000);
+            const expired = remainingSec <= 0;
+            const warning = !expired && remainingSec <= 4 * 3600;
+            countdownEl.textContent = expired ? '00:00:00' : formatCountdownHms(remainingSec);
+
+            if (badgeEl) {
+                if (expired) {
+                    badgeEl.className = 'le-badge le-badge-danger mb-1 d-inline-block';
+                    badgeEl.textContent = 'Đã hết thời hạn';
+                } else if (warning) {
+                    badgeEl.className = 'le-badge le-badge-warning mb-1 d-inline-block';
+                    badgeEl.textContent = 'Sắp hết thời hạn';
+                } else {
+                    badgeEl.className = 'le-badge le-badge-info mb-1 d-inline-block';
+                    badgeEl.textContent = 'Đang trong thời hạn cứu đơn';
+                }
+            }
+            if (expiredBox) expiredBox.classList.toggle('d-none', !expired);
+            if (actionSel) {
+                const redeliveryOpt = actionSel.querySelector('option[value="REDELIVER_FINAL"]');
+                if (redeliveryOpt) {
+                    redeliveryOpt.disabled = expired || rescueCount >= 1;
+                }
+                if ((expired || rescueCount >= 1) && actionSel.value === 'REDELIVER_FINAL') {
+                    actionSel.value = 'CONFIRM_RETURN';
+                    syncActionFields();
+                }
+            }
+        }
+
+        actionSel?.addEventListener('change', syncActionFields);
+        syncActionFields();
+        tick();
+        setInterval(tick, 1000);
+
+        submitBtn?.addEventListener('click', async function () {
+            if (errBox) { errBox.classList.add('d-none'); errBox.textContent = ''; }
+            const actionType = actionSel ? actionSel.value : 'CONFIRM_RETURN';
+            const reason = (document.getElementById('ops-rescue-reason')?.value || '').trim();
+            const payload = {
+                actionType: actionType,
+                reason: reason || (actionType === 'CONFIRM_RETURN' ? 'Ops xác nhận hoàn hàng' : 'Ops kích hoạt giao lại lần cuối')
+            };
+            if (actionType === 'REDELIVER_FINAL') {
+                const rawCod = (document.getElementById('ops-rescue-new-cod')?.value || '').trim();
+                if (rawCod !== '') {
+                    const numCod = Number(rawCod);
+                    if (isNaN(numCod) || numCod < 0 || numCod > baseCod) {
+                        if (errBox) {
+                            errBox.textContent = 'Số tiền COD mới phải từ 0 đến ' + global.opsCommon.formatVnd(baseCod) + '.';
+                            errBox.classList.remove('d-none');
+                        }
+                        return;
+                    }
+                    if (numCod !== baseCod) payload.newCodAmount = numCod;
+                }
+                const addrId = (document.getElementById('ops-rescue-addr-id')?.value || '').trim();
+                if (addrId) payload.newDeliveryAddressId = addrId;
+            }
+            submitBtn.disabled = true;
+            try {
+                const res = await global.apiFetch('/api/ops/dispatch/shipments/' + encodeURIComponent(shipmentId) + '/rescue', {
+                    method: 'POST',
+                    body: payload
+                });
+                const data = await res.json().catch(function () { return {}; });
+                if (!res.ok) {
+                    if (errBox) {
+                        errBox.textContent = data.message || 'Không thể thực hiện thao tác cứu đơn.';
+                        errBox.classList.remove('d-none');
+                    }
+                    return;
+                }
+                showToast(actionType === 'CONFIRM_RETURN' ? 'Đã xác nhận hoàn hàng.' : 'Đã cứu đơn và chuyển về Hub đích giao lại.');
+                setTimeout(function () { global.location.reload(); }, 400);
+            } catch (_) {
+                if (errBox) {
+                    errBox.textContent = 'Lỗi kết nối máy chủ.';
+                    errBox.classList.remove('d-none');
+                }
+            } finally {
+                submitBtn.disabled = false;
+            }
+        });
+    }
 
     function parseNumOrNull(val) {
         if (val == null || String(val).trim() === '') return null;

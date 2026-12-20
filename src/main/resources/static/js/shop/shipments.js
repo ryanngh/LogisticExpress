@@ -90,6 +90,51 @@
         }
     }
 
+    function formatRescueHms(sec) {
+        const clamped = Math.max(0, Math.floor(sec));
+        const h = Math.floor(clamped / 3600);
+        const m = Math.floor((clamped % 3600) / 60);
+        const s = clamped % 60;
+        return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    }
+
+    function refreshRescueCountdowns() {
+        document.querySelectorAll('[data-rescue-deadline]').forEach(function (el) {
+            const dlStr = el.getAttribute('data-rescue-deadline') || '';
+            if (!dlStr) return;
+            const dlMs = Date.parse(dlStr);
+            if (isNaN(dlMs)) return;
+            let offsetMs = Number(el.getAttribute('data-offset-ms'));
+            if (!el.hasAttribute('data-offset-ms')) {
+                const srvStr = el.getAttribute('data-server-time') || '';
+                const srvMs = srvStr ? Date.parse(srvStr) : Date.now();
+                offsetMs = (isNaN(srvMs) ? Date.now() : srvMs) - Date.now();
+                el.setAttribute('data-offset-ms', String(offsetMs));
+            }
+            const remSec = Math.floor((dlMs - (Date.now() + offsetMs)) / 1000);
+            const expired = remSec <= 0;
+            const warn = !expired && remSec <= 4 * 3600;
+            el.textContent = expired ? 'Hết hạn' : formatRescueHms(remSec);
+            if (el.id === 'shop-rescue-countdown') {
+                el.textContent = expired ? '00:00:00' : formatRescueHms(remSec);
+                const badge = document.getElementById('shop-rescue-status-badge');
+                if (badge) {
+                    badge.className = 'le-shop-badge ' + (expired ? 'le-badge-danger' : (warn ? 'le-badge-warning' : 'le-badge-info'));
+                    badge.textContent = expired ? 'Đã hết hạn' : (warn ? 'Sắp hết hạn' : 'Đang trong thời hạn');
+                }
+                if (expired) {
+                    document.querySelectorAll('input[name="rescue_option"][value="retry"], input[name="rescue_option"][value="modify"]').forEach(function (r) {
+                        r.disabled = true;
+                        if (r.checked) {
+                            const ret = document.querySelector('input[name="rescue_option"][value="return"]');
+                            if (ret) { ret.checked = true; ret.dispatchEvent(new Event('change')); }
+                        }
+                    });
+                }
+            }
+        });
+    }
+
     function getProgressText(s) {
         switch (s.currentStatus) {
             case 'CANCELLED':
@@ -101,8 +146,14 @@
             case 'RETURN_INITIATED':
             case 'IN_RETURN_TRANSIT':
                 return 'Đang hoàn hàng';
-            case 'ON_HOLD_FOR_RETURN':
-                return '<span class="fw-semibold" style="color:var(--le-primary-hover);">Cứu ' + (s.rescueCount || 0) + '/1</span>';
+            case 'ON_HOLD_FOR_RETURN': {
+                const baseTxt = 'Cứu ' + (s.rescueCount || 0) + '/1';
+                if (s.rescueDeadline) {
+                    return '<span class="fw-semibold" style="color:var(--le-primary-hover);">' + baseTxt + '</span>'
+                        + ' <span class="le-shop-badge le-badge-danger le-tabular ms-1" data-rescue-deadline="' + s.rescueDeadline + '" data-server-time="' + (s.serverTime || '') + '" style="font-size:10px;">—</span>';
+                }
+                return '<span class="fw-semibold" style="color:var(--le-primary-hover);">' + baseTxt + '</span>';
+            }
             case 'CREATED':
             case 'PICKUP_ASSIGNED':
             case 'PICKED_UP':
@@ -212,6 +263,11 @@
                 + '</td>'
                 + '</tr>';
         }).join('');
+
+        refreshRescueCountdowns();
+        if (!global.__shopRescueTicker) {
+            global.__shopRescueTicker = setInterval(refreshRescueCountdowns, 1000);
+        }
 
         tbody.querySelectorAll('[data-open-detail]').forEach(function (btn) {
             btn.addEventListener('click', function () {
@@ -564,7 +620,7 @@
                 + '    </div>'
                 + '    <div class="col-12 col-sm-6">'
                 + '      <label for="reschedule-date" class="le-shop-label">Ngày hẹn giao (tuỳ chọn)</label>'
-                + '      <input id="reschedule-date" type="date" class="le-shop-input le-tabular" value="' + global.shopCommon.escapeHtml(s.scheduledDeliveryDate || '') + '">'
+                + '      <input id="reschedule-date" type="date" min="' + new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date()) + '" class="le-shop-input le-tabular" value="' + global.shopCommon.escapeHtml(s.scheduledDeliveryDate || '') + '">'
                 + '    </div>'
                 + '    <div class="col-12">'
                 + '      <label for="reschedule-note" class="le-shop-label">Ghi chú cho Shipper (tuỳ chọn)</label>'
@@ -582,24 +638,37 @@
         // H4 Rescue Panel (05D)
         if (isRescue) {
             const alreadyRescued = (s.rescueCount || 0) >= 1;
+            const onHoldStr = s.onHoldAt ? global.shopCommon.formatDateTime(s.onHoldAt) : '—';
+            const deadlineStr = s.rescueDeadline ? global.shopCommon.formatDateTime(s.rescueDeadline) : '—';
+            const serverMs = s.serverTime ? Date.parse(s.serverTime) : Date.now();
+            const deadlineMs = s.rescueDeadline ? Date.parse(s.rescueDeadline) : NaN;
+            const isExpiredNow = !isNaN(deadlineMs) && deadlineMs <= serverMs;
+            const disableRedelivery = alreadyRescued || isExpiredNow;
             parts.push(
                 '<div class="p-4 border-bottom" style="border-color:var(--le-outline) !important;">'
                 + '<div class="rounded-3 border p-4 d-flex flex-column gap-3" style="background:var(--le-rose-soft);border-color:var(--le-rose-line) !important;">'
-                + '  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">'
-                + '    <div class="d-flex align-items-center gap-2">'
-                + '      <i data-lucide="life-buoy" style="width:16px;height:16px;color:var(--le-primary);" aria-hidden="true"></i>'
-                + '      <h3 class="fw-bold mb-0" style="font-size:15px;color:var(--le-wine);">Cứu đơn trước khi hoàn <span class="le-tabular">(Lượt cứu: ' + (s.rescueCount || 0) + '/1)</span></h3>'
+                + '  <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">'
+                + '    <div>'
+                + '      <div class="d-flex align-items-center gap-2">'
+                + '        <i data-lucide="life-buoy" style="width:16px;height:16px;color:var(--le-primary);" aria-hidden="true"></i>'
+                + '        <h3 class="fw-bold mb-0" style="font-size:15px;color:var(--le-wine);">Cứu đơn trước khi hoàn <span class="le-tabular">(Lượt cứu: ' + (s.rescueCount || 0) + '/1)</span></h3>'
+                + '      </div>'
+                + '      <p class="mb-0 mt-1 le-tabular" style="font-size:11.5px;color:var(--le-ink-nav);">Bắt đầu chờ: <strong>' + onHoldStr + '</strong> · Hạn 24h: <strong>' + deadlineStr + '</strong></p>'
                 + '    </div>'
-                + '    <span class="le-shop-badge le-badge-danger">Chờ xác nhận Shop</span>'
+                + '    <div class="text-end">'
+                + '      <span id="shop-rescue-status-badge" class="le-shop-badge le-badge-danger">' + (isExpiredNow ? 'Đã hết hạn' : 'Đang trong thời hạn') + '</span>'
+                + '      <div id="shop-rescue-countdown" class="font-monospace fw-bold le-tabular mt-1" style="font-size:16px;color:var(--le-wine);" data-rescue-deadline="' + (s.rescueDeadline || '') + '" data-server-time="' + (s.serverTime || '') + '">--:--:--</div>'
+                + '    </div>'
                 + '  </div>'
+                + (isExpiredNow ? '  <div class="alert alert-danger py-2 px-3 small mb-0">Đã hết thời hạn 24 giờ cứu đơn. Chỉ còn có thể xác nhận hoàn hàng về Shop.</div>' : '')
                 + '  <div class="d-flex flex-column gap-2" role="radiogroup" aria-label="Chọn phương án cứu đơn">'
                 + '    <label data-rescue-card="retry" class="rounded-3 border bg-white p-3 d-flex align-items-start gap-2" style="border-color:var(--le-outline) !important;cursor:pointer;">'
-                + '      <input type="radio" name="rescue_option" value="retry" class="form-check-input mt-1"' + (alreadyRescued ? ' disabled' : '') + '>'
+                + '      <input type="radio" name="rescue_option" value="retry" class="form-check-input mt-1"' + (disableRedelivery ? ' disabled' : '') + '>'
                 + '      <div><p class="fw-semibold mb-0" style="font-size:13px;">Giao lại lần cuối (giữ nguyên thông tin)</p>'
                 + '      <p class="mb-0 mt-1" style="font-size:12px;color:var(--le-ink-nav);">Chuyển đơn chờ hoàn về bưu cục đích để giao lại 1 lần cuối.</p></div>'
                 + '    </label>'
                 + '    <label data-rescue-card="modify" class="rounded-3 border bg-white p-3 d-flex align-items-start gap-2" style="border-color:var(--le-outline) !important;cursor:pointer;">'
-                + '      <input type="radio" name="rescue_option" value="modify" class="form-check-input mt-1"' + (alreadyRescued ? ' disabled' : '') + '>'
+                + '      <input type="radio" name="rescue_option" value="modify" class="form-check-input mt-1"' + (disableRedelivery ? ' disabled' : '') + '>'
                 + '      <div class="flex-grow-1"><p class="fw-semibold mb-0" style="font-size:13px;">Giảm tiền thu hộ COD &amp; Giao lại lần cuối</p>'
                 + '      <p class="mb-0 mt-1" style="font-size:12px;color:var(--le-ink-nav);">Điều chỉnh mức COD mới rồi chuyển đơn về bưu cục đích giao lại.</p>'
                 + '      <div id="rescue-modify-fields" class="mt-2 d-none">'
@@ -978,6 +1047,11 @@
             });
         }
 
+        refreshRescueCountdowns();
+        if (!global.__shopRescueTicker) {
+            global.__shopRescueTicker = setInterval(refreshRescueCountdowns, 1000);
+        }
+
         // Rescue radios & H4 rescue endpoint
         const btnRescue = document.getElementById('btn-rescue-submit');
         if (btnRescue) {
@@ -1055,6 +1129,11 @@
                 const startMin = Number(winVal[0]);
                 const endMin = Number(winVal[1]);
                 const dateVal = document.getElementById('reschedule-date')?.value || null;
+                const todayVn = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
+                if (dateVal && dateVal < todayVn) {
+                    global.shopCommon.showToast('Ngày hẹn giao hàng không được nhỏ hơn ngày hiện tại.', 'error');
+                    return;
+                }
                 const noteVal = document.getElementById('reschedule-note')?.value?.trim() || null;
                 const submitBtn = document.getElementById('btn-reschedule-submit');
                 if (submitBtn) submitBtn.disabled = true;

@@ -572,10 +572,48 @@
                                 <input type="date" id="md-route-date" class="form-control">
                             </div>
                         </div>
+                        <div id="md-shipper-load-panel" class="p-3 rounded border bg-light mb-3 d-none" aria-live="polite">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                <span class="small fw-semibold">Tải trọng ca hiện tại của Shipper (tính cả đơn đã chọn)</span>
+                                <span id="md-load-status-badge" class="le-badge le-badge-success">Đủ điều kiện nhận đơn</span>
+                            </div>
+                            <div class="row g-3 small">
+                                <div class="col-12 col-md-6">
+                                    <div class="d-flex justify-content-between mb-1">
+                                        <span class="text-muted">Tải trọng (kg)</span>
+                                        <span class="le-tabular fw-semibold" id="md-load-weight-text">0.0 / 0.0 kg (0% · còn 100%)</span>
+                                    </div>
+                                    <div class="progress" style="height:8px;" role="progressbar" aria-label="Tải trọng Shipper" aria-valuemin="0" aria-valuemax="100" id="md-load-weight-bar-wrap">
+                                        <div class="progress-bar bg-success" id="md-load-weight-bar" style="width:0%;"></div>
+                                    </div>
+                                </div>
+                                <div class="col-12 col-md-6">
+                                    <div class="d-flex justify-content-between mb-1">
+                                        <span class="text-muted">Số đơn / ca</span>
+                                        <span class="le-tabular fw-semibold" id="md-load-orders-text">0 / 0 đơn (0% · còn 100%)</span>
+                                    </div>
+                                    <div class="progress" style="height:8px;" role="progressbar" aria-label="Số đơn mỗi ca Shipper" aria-valuemin="0" aria-valuemax="100" id="md-load-orders-bar-wrap">
+                                        <div class="progress-bar bg-success" id="md-load-orders-bar" style="width:0%;"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="md-load-open-handover-alert" class="alert alert-danger py-2 px-3 small mt-2 mb-0 d-none" role="alert">
+                                Shipper đang có <strong>phiếu nộp quỹ OPEN</strong> chưa xác nhận. Không thể giao thêm đơn cho đến khi Thu ngân Hub kiểm đếm &amp; xác nhận phiếu.
+                            </div>
+                        </div>
                         <div class="mb-3">
                             <label class="form-label small fw-semibold">Vận đơn sẵn sàng giao (AT_DEST_HUB) *</label>
                             <div id="md-shipments-list" class="le-ward-picker-list">
                                 <div class="text-muted small py-3 text-center">Đang tải...</div>
+                            </div>
+                        </div>
+                        <div id="md-capacity-warning" class="alert alert-warning d-none py-2 px-3 small mb-3" role="alert">
+                            <div id="md-capacity-warning-text" class="fw-semibold mb-1"></div>
+                            <div class="form-check mb-0">
+                                <input class="form-check-input" type="checkbox" id="md-force-override">
+                                <label class="form-check-label" for="md-force-override">
+                                    Tôi xác nhận cho phép vượt định mức tải trọng / số đơn ca này của Shipper
+                                </label>
                             </div>
                         </div>
                         <div>
@@ -588,6 +626,38 @@
                         <button type="submit" id="btn-confirm-manual-dispatch" class="le-btn le-btn-primary">Xuất tuyến giao ngay</button>
                     </div>
                 </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 4: Confirm Cancel Planned Route (A2) -->
+    <div class="modal fade" id="cancelRouteConfirmModal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="cancelRouteConfirmTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div>
+                        <h2 class="modal-title h5 fw-bold text-danger" id="cancelRouteConfirmTitle">Xác nhận hủy tuyến PLANNED</h2>
+                        <div class="small text-muted" id="cr-subtitle">—</div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="cr-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
+                    <input type="hidden" id="cr-route-id">
+                    <p class="mb-2 small">
+                        Tuyến <strong id="cr-route-label">—</strong> có <strong class="le-tabular" id="cr-parcel-count">0</strong> vận đơn đang gắn trạng thái <code>PENDING</code>.
+                    </p>
+                    <p class="small text-muted mb-0">
+                        Khi hủy, toàn bộ các điểm dừng sẽ được giải phóng và vận đơn quay về hàng chờ <code>AT_DEST_HUB</code> để tối ưu lại VRPTW hoặc phân tuyến thủ công. Các tuyến đã xuất/đang giao không bị ảnh hưởng.
+                    </p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Đóng</button>
+                    <button type="button" id="btn-confirm-cancel-route" class="btn btn-danger btn-sm px-3">
+                        <span class="spinner-border spinner-border-sm me-1 d-none" id="cr-spinner" aria-hidden="true"></span>
+                        <span>Xác nhận hủy tuyến</span>
+                    </button>
+                </div>
             </div>
         </div>
     </div>

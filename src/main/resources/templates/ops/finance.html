@@ -91,7 +91,7 @@
                 <div class="col-6 col-xl-3">
                     <div class="le-kpi-card">
                         <div class="d-flex align-items-center justify-content-between gap-2">
-                            <span class="le-kpi-label" th:text="${hubAcc ? 'Chênh lệch kiểm đếm' : 'Chênh lệch &amp; Đối soát'}">Chênh lệch &amp; Đối soát</span>
+                            <span class="le-kpi-label" th:text="${hubAcc ? 'Chênh lệch kiểm đếm' : 'Thực chuyển Shop'}">Thực chuyển Shop</span>
                             <span class="le-dash-meta" id="fin-kpi-fourth-badge"></span>
                         </div>
                         <div class="le-kpi-value le-tabular" id="fin-kpi-fourth">--</div>
@@ -230,6 +230,14 @@
                                 </button>
                             </div>
                         </div>
+                        <div class="mt-3 pt-2 border-top d-flex flex-wrap align-items-center gap-2" id="ho-recovery-pills" role="group" aria-label="Theo dõi chênh lệch Shipper">
+                            <span class="small fw-semibold text-muted me-1">Theo dõi chênh lệch Shipper:</span>
+                            <button type="button" class="btn btn-sm btn-dark rounded-pill px-3" data-recovery-filter="ALL">Tất cả</button>
+                            <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3" data-recovery-filter="PENDING_RECOVERY">Chờ thu hồi</button>
+                            <button type="button" class="btn btn-sm btn-outline-warning rounded-pill px-3" data-recovery-filter="PARTIAL_RECOVERY">Thu hồi một phần</button>
+                            <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3" data-recovery-filter="RECOVERED">Đã thu bù</button>
+                            <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-3" data-recovery-filter="OVERAGE">Thừa tiền</button>
+                        </div>
                     </div>
 
                     <div id="ho-error-box" class="alert alert-danger m-3 d-none py-2 small d-flex justify-content-between align-items-center" role="alert">
@@ -241,12 +249,12 @@
                         <table class="table le-table">
                             <thead>
                                 <tr>
-                                    <th>Ngày ca</th>
+                                    <th>Mã / Ngày ca</th>
                                     <th>Shipper</th>
                                     <th>Hub nhận</th>
                                     <th class="text-end">COD dự kiến</th>
                                     <th class="text-end">Thực nhận</th>
-                                    <th class="text-end">Chênh lệch</th>
+                                    <th class="text-end">Chênh lệch / Thu bù</th>
                                     <th>Trạng thái</th>
                                     <th>Xác nhận bởi</th>
                                     <th class="text-end">Thao tác</th>
@@ -280,13 +288,25 @@
                      th:if="${isAdmin || centralAcc}">
                 <div class="le-card p-3 p-lg-4" th:if="${centralAcc}">
                     <div class="row g-2 align-items-end">
-                        <div class="col-12 col-md-5">
+                        <div class="col-12 col-md-4">
                             <label for="stl-create-shop-id" class="form-label small fw-medium mb-1">Tạo lô đối soát cho Shop</label>
                             <select id="stl-create-shop-id" class="form-select form-select-sm">
                                 <option value="">Chọn Shop</option>
                             </select>
                         </div>
-                        <div class="col-12 col-md-7 d-flex justify-content-md-end">
+                        <div class="col-6 col-md-2">
+                            <label for="stl-preview-from" class="form-label small fw-medium mb-1">Từ ngày</label>
+                            <input type="date" id="stl-preview-from" class="form-control form-control-sm">
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label for="stl-preview-to" class="form-label small fw-medium mb-1">Đến ngày</label>
+                            <input type="date" id="stl-preview-to" class="form-control form-control-sm">
+                        </div>
+                        <div class="col-12 col-md-4 d-flex flex-wrap justify-content-md-end gap-2">
+                            <button type="button" id="btn-preview-settlement" class="le-btn le-btn-tertiary flex-shrink-0">
+                                <i data-lucide="eye" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                <span>Xem trước đối soát</span>
+                            </button>
                             <button type="button" id="btn-create-settlement" class="le-btn le-btn-primary flex-shrink-0">
                                 <i data-lucide="file-plus" style="width:14px;height:14px;" aria-hidden="true"></i>
                                 <span>Tạo lô nháp</span>
@@ -612,11 +632,17 @@
                 </div>
             </section>
 
+            <!-- B2: A4 Print Sheet — Cash Handover Receipt -->
+            <section id="handover-print-sheet" class="le-a4-print-root le-a4-doc d-none" aria-label="Biên bản bàn giao tiền mặt cuối ca"></section>
+
+            <!-- B3: A4 Print Sheet — Shop Settlement Statement -->
+            <section id="settlement-print-sheet" class="le-a4-print-root le-a4-doc d-none" aria-label="Bảng kê đối soát Shop"></section>
+
         </main>
     </div>
 
     <!-- Modal 1: Create New Rate Card Version (ADMIN) -->
-    <div class="modal fade" id="rateCardModal" tabindex="-1" aria-labelledby="rateCardModalTitle" aria-hidden="true">
+    <div class="modal fade" id="rateCardModal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="rateCardModalTitle" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-centered">
             <div class="modal-content">
                 <form id="rate-card-form" novalidate>
@@ -675,7 +701,7 @@
     </div>
 
     <!-- Modal 2: Create / Edit Service Type (ADMIN) -->
-    <div class="modal fade" id="serviceTypeModal" tabindex="-1" aria-labelledby="serviceTypeModalTitle" aria-hidden="true">
+    <div class="modal fade" id="serviceTypeModal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="serviceTypeModalTitle" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
                 <form id="service-type-form" novalidate>
@@ -718,7 +744,7 @@
     </div>
 
     <!-- Modal 3: Hub Cash Handover Verification & Confirmation (HUB ACCOUNTANT ONLY) -->
-    <div class="modal fade" id="confirmHandoverModal" tabindex="-1" aria-labelledby="confirmHandoverModalTitle" aria-hidden="true">
+    <div class="modal fade" id="confirmHandoverModal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="confirmHandoverModalTitle" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
             <div class="modal-content">
                 <form id="confirm-handover-form" novalidate>
@@ -772,7 +798,7 @@
                             <div class="d-flex align-items-start gap-2 mb-2 small" style="color:var(--le-primary-hover);">
                                 <i data-lucide="alert-triangle" style="width:16px;height:16px;flex-shrink:0;" aria-hidden="true"></i>
                                 <span>
-                                    Số tiền thực nhận khác COD dự kiến. Hệ thống sẽ ghi nhận trạng thái <strong>Chênh lệch</strong> và tạo bút toán điều chỉnh đối chiếu (chưa tự động kết luận công nợ Shipper).
+                                    Số tiền thực nhận khác COD dự kiến. Hệ thống sẽ ghi nhận trạng thái <strong>Chênh lệch</strong> trực tiếp trên phiếu bàn giao của Shipper (<strong>không</strong> gắn vào sổ cái của Shop). Nếu thiếu tiền, khoản thiếu sẽ ở trạng thái <strong>Chờ thu hồi</strong> để thu bù từng lần.
                                 </span>
                             </div>
                             <label for="ch-discrepancy-reason" class="form-label small fw-semibold">Lý do chênh lệch *</label>
@@ -806,7 +832,7 @@
     </div>
 
     <!-- Modal 4: Handover Detail Inspection (Read-only audit modal for Hub / Central / Admin) -->
-    <div class="modal fade" id="handoverDetailModal" tabindex="-1" aria-labelledby="handoverDetailModalTitle" aria-hidden="true">
+    <div class="modal fade" id="handoverDetailModal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="handoverDetailModalTitle" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
             <div class="modal-content">
                 <div class="modal-header">
@@ -827,7 +853,7 @@
     </div>
 
     <!-- Modal 5: Settlement Batch Detail -->
-    <div class="modal fade" id="settlementDetailModal" tabindex="-1" aria-labelledby="settlementDetailModalTitle" aria-hidden="true">
+    <div class="modal fade" id="settlementDetailModal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="settlementDetailModalTitle" aria-hidden="true">
         <div class="modal-dialog modal-xl modal-dialog-scrollable">
             <div class="modal-content">
                 <div class="modal-header">
@@ -842,6 +868,80 @@
                 </div>
                 <div class="modal-footer" id="sd-footer">
                     <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Đóng</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 6: Recover Shipper Cash Shortage (A2 - HUB ACCOUNTANT ONLY) -->
+    <div class="modal fade" id="recoverShortageModal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="recoverShortageModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="recover-shortage-form" novalidate>
+                    <div class="modal-header">
+                        <div>
+                            <h2 class="modal-title h5 fw-bold" id="recoverShortageModalTitle">Thu bù thiếu hụt COD Shipper</h2>
+                            <div class="small text-muted" id="rs-subtitle">—</div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div id="rs-form-error" class="alert alert-danger d-none py-2 small" role="alert" tabindex="-1"></div>
+                        <input type="hidden" id="rs-handover-id">
+                        <input type="hidden" id="rs-remaining-raw">
+                        <input type="hidden" id="rs-idempotency-key">
+                        <div class="row g-2 mb-3 small">
+                            <div class="col-6">
+                                <div class="le-metric-box p-2">
+                                    <div class="text-muted">Đã thu bù</div>
+                                    <div class="fw-bold le-tabular" id="rs-recovered-display">0 đ</div>
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <div class="le-metric-box is-rose p-2">
+                                    <div class="text-muted">Còn thiếu phải thu</div>
+                                    <div class="fw-bold le-tabular" style="color:var(--le-primary-hover);" id="rs-remaining-display">0 đ</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label for="rs-amount" class="form-label small fw-semibold">Số tiền thu bù lần này (VNĐ) *</label>
+                            <input type="number" id="rs-amount" class="form-control le-tabular" min="1" step="1" required>
+                            <div class="form-text">Không được vượt quá số tiền còn thiếu. Có thể thu bù nhiều lần.</div>
+                        </div>
+                        <div>
+                            <label for="rs-note" class="form-label small fw-semibold">Ghi chú biên nhận thu bù</label>
+                            <textarea id="rs-note" class="form-control form-control-sm" rows="2" maxlength="500" placeholder="VD: Shipper nộp bù tiền mặt đợt 1 tại quầy Hub..."></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
+                        <button type="submit" id="btn-recover-shortage-submit" class="le-btn le-btn-primary">Ghi nhận thu bù</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <!-- Modal 7: Settlement Preview Before Creating Draft Batch (B4) -->
+    <div class="modal fade" id="settlementPreviewModal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="settlementPreviewModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div>
+                        <h2 class="modal-title h5 fw-bold" id="settlementPreviewModalTitle">Xem trước đối soát trước khi tạo lô nháp</h2>
+                        <div class="small text-muted" id="spv-subtitle">—</div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body" id="spv-body">
+                    <div class="text-center py-4 text-muted">Đang tính toán dữ liệu đối soát...</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Đóng</button>
+                    <button type="button" id="btn-confirm-create-from-preview" class="le-btn le-btn-primary" disabled>
+                        <span class="spinner-border spinner-border-sm me-1 d-none" id="spv-spinner" aria-hidden="true"></span>
+                        <span>Xác nhận tạo lô nháp</span>
+                    </button>
                 </div>
             </div>
         </div>

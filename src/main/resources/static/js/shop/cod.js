@@ -1014,6 +1014,17 @@
             loadLedgerTable();
         });
         document.getElementById('ledger-reset-btn').addEventListener('click', resetLedgerFilters);
+        document.getElementById('ledger-export-csv-btn')?.addEventListener('click', function () {
+            const qs = new URLSearchParams();
+            const txType = document.getElementById('ledger-tx-type')?.value || '';
+            const fromDate = document.getElementById('ledger-from-date')?.value || '';
+            const toDate = document.getElementById('ledger-to-date')?.value || '';
+            if (txType) qs.set('txType', txType);
+            if (fromDate) qs.set('fromDate', fromDate);
+            if (toDate) qs.set('toDate', toDate);
+            const q = qs.toString();
+            global.location.href = '/api/shop/cod/ledger/export-csv' + (q ? ('?' + q) : '');
+        });
 
         // Slide-over drawer close triggers
         const drawer = document.getElementById('cod-batch-drawer');

@@ -6,6 +6,7 @@ import com.ryan.logisticexpress.shipment.entity.Shipment;
 import com.ryan.logisticexpress.shipment.enums.ShipmentStatus;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -52,13 +53,54 @@ public record ShipmentResponse(
         Integer rescueCount,
         Instant createdAt,
         Instant deliveredAt,
+        Instant slaDeadline,
+        String slaStatus,
+        Long slaRemainingSeconds,
+        Instant onHoldAt,
+        Instant rescueDeadline,
+        Instant serverTime,
         List<String> allowedActions
 ) {
+    public static final long SLA_AT_RISK_SECONDS = 4L * 3600L;
+
+    public static String computeSlaStatus(ShipmentStatus status, Instant slaDeadline, Instant now) {
+        if (status == ShipmentStatus.CANCELLED) {
+            return "CANCELLED";
+        }
+        if (status == ShipmentStatus.DELIVERED || status == ShipmentStatus.RETURNED) {
+            return "COMPLETED";
+        }
+        if (slaDeadline == null) {
+            return "ON_TRACK";
+        }
+        long remaining = Duration.between(now, slaDeadline).getSeconds();
+        if (remaining <= 0) {
+            return "OVERDUE";
+        }
+        if (remaining <= SLA_AT_RISK_SECONDS) {
+            return "AT_RISK";
+        }
+        return "ON_TRACK";
+    }
+
+    public static Long computeSlaRemainingSeconds(ShipmentStatus status, Instant slaDeadline, Instant now) {
+        if (status == ShipmentStatus.CANCELLED
+                || status == ShipmentStatus.DELIVERED
+                || status == ShipmentStatus.RETURNED
+                || slaDeadline == null) {
+            return null;
+        }
+        return Duration.between(now, slaDeadline).getSeconds();
+    }
+
     public static ShipmentResponse from(Shipment s) {
         return from(s, List.of());
     }
 
     public static ShipmentResponse from(Shipment s, List<String> allowedActions) {
+        Instant now = Instant.now();
+        String slaStatus = computeSlaStatus(s.getCurrentStatus(), s.getSlaDeadline(), now);
+        Long slaRemaining = computeSlaRemainingSeconds(s.getCurrentStatus(), s.getSlaDeadline(), now);
         return new ShipmentResponse(
                 s.getId(),
                 s.getTrackingCode(),
@@ -100,6 +142,12 @@ public record ShipmentResponse(
                 s.getRescueCount(),
                 s.getCreatedAt(),
                 s.getDeliveredAt(),
+                s.getSlaDeadline(),
+                slaStatus,
+                slaRemaining,
+                s.getOnHoldAt(),
+                s.getRescueDeadline(),
+                now,
                 allowedActions != null ? allowedActions : List.of()
         );
     }

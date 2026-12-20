@@ -297,6 +297,8 @@
         if (senderAddrEl) senderAddrEl.textContent = formatFullAddress(s.pickupAddress);
         if (receiverLineEl) receiverLineEl.textContent = (s.receiverName || '—') + ' · ' + (s.receiverPhone || '—');
         if (receiverAddrEl) receiverAddrEl.textContent = formatFullAddress(s.deliveryAddress);
+        const codEl = document.getElementById('a6-cod-amount');
+        if (codEl) codEl.textContent = formatVnd(s.codAmount || 0);
         if (amountEl) amountEl.textContent = formatVnd(s.amountToCollect || 0);
         if (weightNoteEl) {
             const payerText = s.feePayer === 'RECEIVER' ? 'Người nhận trả cước' : 'Shop trả cước';

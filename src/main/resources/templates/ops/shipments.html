@@ -36,6 +36,10 @@
                     <button type="button" id="btn-refresh-shipments" class="le-btn le-btn-tertiary le-dash-btn-icon" title="Làm mới" aria-label="Làm mới">
                         <i data-lucide="refresh-cw" style="width:15px;height:15px;" aria-hidden="true"></i>
                     </button>
+                    <button type="button" id="btn-batch-print-a6" class="le-btn le-btn-tertiary d-none" title="In tem A6 cho các đơn đã chọn">
+                        <i data-lucide="printer" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>In tem A6 (<span id="batch-a6-count">0</span>)</span>
+                    </button>
                     <button type="button" id="btn-export-shipments-csv" class="le-btn le-btn-tertiary" title="Xuất CSV">
                         <i data-lucide="file-spreadsheet" style="width:15px;height:15px;" aria-hidden="true"></i>
                         <span>Xuất CSV</span>
@@ -175,11 +179,21 @@
                         </div>
 
                         <div class="col-6 col-lg-2">
+                            <label for="f-sla-status" class="form-label small fw-medium mb-1">Cảnh báo SLA</label>
+                            <select id="f-sla-status" class="form-select" style="font-size:13px;">
+                                <option value="">Tất cả SLA</option>
+                                <option value="OVERDUE">Quá hạn SLA</option>
+                                <option value="AT_RISK">Sắp trễ SLA (≤4h)</option>
+                                <option value="ON_TRACK">Đúng SLA (&gt;4h)</option>
+                            </select>
+                        </div>
+
+                        <div class="col-6 col-lg-1">
                             <label for="f-from-date" class="form-label small fw-semibold mb-1">Từ ngày</label>
                             <input type="date" id="f-from-date" class="form-control" style="font-size:13px;">
                         </div>
 
-                        <div class="col-6 col-lg-2">
+                        <div class="col-6 col-lg-1">
                             <label for="f-to-date" class="form-label small fw-semibold mb-1">Đến ngày</label>
                             <input type="date" id="f-to-date" class="form-control" style="font-size:13px;">
                         </div>
@@ -204,6 +218,7 @@
                     <table class="table le-table">
                         <thead>
                             <tr>
+                                <th style="width:36px;"><input type="checkbox" class="form-check-input" id="ship-check-all" aria-label="Chọn tất cả vận đơn trên trang"></th>
                                 <th>Mã vận đơn</th>
                                 <th>Gửi – Nhận</th>
                                 <th>Tuyến Hub</th>
@@ -215,7 +230,7 @@
                         </thead>
                         <tbody id="shipments-table-body">
                             <tr>
-                                <td colspan="7" class="py-4">
+                                <td colspan="8" class="py-4">
                                     <div class="d-flex flex-column gap-2">
                                         <div class="le-skeleton" style="height:24px;width:100%;"></div>
                                         <div class="le-skeleton" style="height:24px;width:95%;"></div>
@@ -244,6 +259,9 @@
                     </nav>
                 </div>
             </section>
+
+            <!-- Batch A6 Thermal Print Root (must live inside main for print isolation) -->
+            <section id="batch-a6-print-root" class="le-a6-print-root d-none" aria-label="Danh sách tem nhiệt A6 in hàng loạt"></section>
 
         </main>
     </div>
@@ -330,6 +348,25 @@
                         <button type="submit" id="btn-submit-intake" class="le-btn le-btn-primary">Xác nhận nhập Hub</button>
                     </div>
                 </form>
+            </div>
+        </div>
+    </div>
+    <!-- Batch A6 Thermal Print Preview Modal (A1) -->
+    <div class="modal fade le-no-print" id="opsBatchA6Modal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="opsBatchA6ModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h6 fw-bold mb-0" id="opsBatchA6ModalTitle">Xem trước in tem nhiệt A6 hàng loạt (105 × 148 mm)</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body bg-light d-flex flex-wrap justify-content-center gap-3 p-3" id="ops-batch-a6-preview"></div>
+                <div class="modal-footer">
+                    <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Đóng</button>
+                    <button type="button" id="btn-ops-batch-a6-print-now" class="le-btn le-btn-primary">
+                        <i data-lucide="printer" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>In tất cả tem</span>
+                    </button>
+                </div>
             </div>
         </div>
     </div>

@@ -6,6 +6,7 @@ import com.ryan.logisticexpress.cod.enums.SettlementStatus;
 import com.ryan.logisticexpress.cod.enums.ShiftHandoverStatus;
 import com.ryan.logisticexpress.cod.service.CodLedgerService;
 import com.ryan.logisticexpress.cod.service.SettlementService;
+import com.ryan.logisticexpress.common.csv.CsvExportHelper;
 import com.ryan.logisticexpress.security.CustomUserDetails;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +22,9 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -96,12 +100,13 @@ public class CodController {
             @RequestParam(required = false) UUID hubId,
             @RequestParam(required = false) UUID shipperId,
             @RequestParam(required = false) ShiftHandoverStatus status,
+            @RequestParam(required = false) String recoveryFilter,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate shiftDate,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable,
             @AuthenticationPrincipal CustomUserDetails user
     ) {
         return ResponseEntity.ok(
-                codLedgerService.listHandoversForOps(hubId, shipperId, status, shiftDate, user.getId(), pageable)
+                codLedgerService.listHandoversForOps(hubId, shipperId, status, recoveryFilter, shiftDate, user.getId(), pageable)
         );
     }
 
@@ -122,6 +127,16 @@ public class CodController {
             @AuthenticationPrincipal CustomUserDetails user
     ) {
         return ResponseEntity.ok(codLedgerService.confirmShiftHandover(id, request, user.getId()));
+    }
+
+    @PostMapping("/api/ops/cod/handovers/{id}/recover")
+    @PreAuthorize("hasRole('ACCOUNTANT')")
+    public ResponseEntity<ShiftHandoverDetailResponse> recoverShiftShortage(
+            @PathVariable UUID id,
+            @Valid @RequestBody RecoverShortageRequest request,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(codLedgerService.recoverShiftShortage(id, request, user.getId()));
     }
 
     @GetMapping("/api/ops/cod/shippers/{shipperId}/balance")
@@ -195,6 +210,17 @@ public class CodController {
         return ResponseEntity.ok(settlementService.getBatchDetail(id, user.getId(), false));
     }
 
+    @GetMapping("/api/ops/cod/settlements/preview")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
+    public ResponseEntity<SettlementPreviewResponse> previewSettlementBatch(
+            @RequestParam UUID shopId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(settlementService.previewDraftBatch(shopId, fromDate, toDate, user.getId()));
+    }
+
     @PostMapping("/api/ops/cod/settlements")
     @PreAuthorize("hasRole('ACCOUNTANT')")
     public ResponseEntity<SettlementBatchDetailResponse> createSettlementBatch(
@@ -202,7 +228,139 @@ public class CodController {
             @AuthenticationPrincipal CustomUserDetails user
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(settlementService.createDraftBatch(request.shopId(), user.getId()));
+                .body(settlementService.createDraftBatch(request, user.getId()));
+    }
+
+    @GetMapping("/api/ops/cod/settlements/{id}/export-csv")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
+    public ResponseEntity<byte[]> exportOpsSettlementCsv(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        SettlementBatchDetailResponse detail = settlementService.getBatchDetail(id, user.getId(), true);
+        return buildSettlementCsvResponse(detail);
+    }
+
+    @GetMapping("/api/shop/cod/settlements/{id}/export-csv")
+    @PreAuthorize("hasRole('SHOP')")
+    public ResponseEntity<byte[]> exportShopSettlementCsv(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        SettlementBatchDetailResponse detail = settlementService.getBatchDetail(id, user.getId(), false);
+        return buildSettlementCsvResponse(detail);
+    }
+
+    @GetMapping("/api/ops/cod/ledger/export-csv")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
+    public ResponseEntity<byte[]> exportOpsLedgerCsv(
+            @RequestParam(required = false) UUID hubId,
+            @RequestParam(required = false) UUID shopId,
+            @RequestParam(required = false) UUID shipperId,
+            @RequestParam(required = false) UUID shipmentId,
+            @RequestParam(required = false) CodTxType txType,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        List<CodTransactionResponse> rows = codLedgerService.searchLedgerForOps(
+                hubId, shopId, shipperId, shipmentId, txType, fromDate, toDate, user.getId(),
+                org.springframework.data.domain.PageRequest.of(0, 5000, Sort.by(Sort.Direction.DESC, "createdAt"))
+        ).getContent();
+        return buildLedgerCsvResponse(rows, true);
+    }
+
+    @GetMapping("/api/shop/cod/ledger/export-csv")
+    @PreAuthorize("hasRole('SHOP')")
+    public ResponseEntity<byte[]> exportShopLedgerCsv(
+            @RequestParam(required = false) UUID shipmentId,
+            @RequestParam(required = false) CodTxType txType,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        List<CodTransactionResponse> rows = codLedgerService.searchLedger(
+                user.getId(), null, shipmentId, txType, fromDate, toDate,
+                org.springframework.data.domain.PageRequest.of(0, 5000, Sort.by(Sort.Direction.DESC, "createdAt"))
+        ).getContent();
+        return buildLedgerCsvResponse(rows, false);
+    }
+
+    private ResponseEntity<byte[]> buildSettlementCsvResponse(SettlementBatchDetailResponse detail) {
+        String dateTag = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).format(DateTimeFormatter.BASIC_ISO_DATE);
+        String filename = "bang-ke-doi-soat-" + detail.code() + "-" + dateTag + ".csv";
+        return CsvExportHelper.csvResponse(filename, writer -> {
+            CsvExportHelper.writeRow(writer, List.of(
+                    "Mã lô", "Mã vận đơn", "Trạng thái đơn", "Bên trả cước",
+                    "COD", "Phí vận chuyển", "Phí hoàn", "Điều chỉnh", "Công nợ cũ", "Net payout lô", "Mã CK"
+            ));
+            for (SettlementBatchItemResponse it : detail.items()) {
+                CsvExportHelper.writeRow(writer, List.of(
+                        detail.code(),
+                        it.trackingCode(),
+                        it.shipmentStatus(),
+                        it.feePayer(),
+                        it.codAmount(),
+                        it.shippingFeeDeducted(),
+                        it.returnFeeDeducted(),
+                        "0.00",
+                        detail.previousDebtDeducted(),
+                        detail.netPayoutAmount(),
+                        detail.paymentReference() != null ? detail.paymentReference() : ""
+                ));
+            }
+            if (detail.items().isEmpty()) {
+                CsvExportHelper.writeRow(writer, List.of(
+                        detail.code(), "", "", "", detail.totalCodCollected(),
+                        detail.totalShippingFeeDeducted(), detail.totalReturnFeeDeducted(),
+                        "0.00", detail.previousDebtDeducted(), detail.netPayoutAmount(),
+                        detail.paymentReference() != null ? detail.paymentReference() : ""
+                ));
+            }
+        });
+    }
+
+    private ResponseEntity<byte[]> buildLedgerCsvResponse(List<CodTransactionResponse> rows, boolean includeShipperId) {
+        String dateTag = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).format(DateTimeFormatter.BASIC_ISO_DATE);
+        String filename = "so-cai-cod-" + dateTag + ".csv";
+        return CsvExportHelper.csvResponse(filename, writer -> {
+            if (includeShipperId) {
+                CsvExportHelper.writeRow(writer, List.of(
+                        "Transaction ID", "Shipment ID", "Tracking Code", "Shop ID", "Shipper ID",
+                        "Transaction Type", "Amount", "Shipping Fee Collected", "Goods COD", "Direction",
+                        "Reason", "Created At", "Reference ID"
+                ));
+            } else {
+                CsvExportHelper.writeRow(writer, List.of(
+                        "Transaction ID", "Shipment ID", "Tracking Code", "Shop ID",
+                        "Transaction Type", "Amount", "Shipping Fee Collected", "Goods COD", "Direction",
+                        "Reason", "Created At", "Reference ID"
+                ));
+            }
+            for (CodTransactionResponse r : rows) {
+                String refId = r.settlementBatchId() != null ? r.settlementBatchId().toString()
+                        : (r.shiftHandoverId() != null ? r.shiftHandoverId().toString()
+                        : (r.relatedTxId() != null ? r.relatedTxId().toString() : ""));
+                if (includeShipperId) {
+                    CsvExportHelper.writeRow(writer, List.of(
+                            r.id(), r.shipmentId(), r.trackingCode(), r.shopId(),
+                            r.shipperId() != null ? r.shipperId() : "",
+                            r.txType(), r.amount(), r.shippingFeeCollected(), r.goodsCodAmount(),
+                            r.direction() != null ? r.direction() : "",
+                            r.reason() != null ? r.reason() : "",
+                            r.createdAt(), refId
+                    ));
+                } else {
+                    CsvExportHelper.writeRow(writer, List.of(
+                            r.id(), r.shipmentId(), r.trackingCode(), r.shopId(),
+                            r.txType(), r.amount(), r.shippingFeeCollected(), r.goodsCodAmount(),
+                            r.direction() != null ? r.direction() : "",
+                            r.reason() != null ? r.reason() : "",
+                            r.createdAt(), refId
+                    ));
+                }
+            }
+        });
     }
 
     @GetMapping("/api/ops/cod/settlements")

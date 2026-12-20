@@ -213,6 +213,25 @@
                         <span class="le-dash-meta" id="perf-health-badge"></span>
                     </div>
                 </div>
+
+                <!-- A3: Real-time SLA Alerts Summary Strip -->
+                <div class="le-card px-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2" aria-label="Cảnh báo SLA theo thời gian thực">
+                    <div class="d-flex align-items-center gap-2 small fw-semibold">
+                        <i data-lucide="clock-alert" style="width:16px;height:16px;color:var(--le-primary);" aria-hidden="true"></i>
+                        <span>Cảnh báo SLA:</span>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center gap-2 le-tabular">
+                        <a th:href="@{/ops/shipments(slaStatus='OVERDUE')}" class="le-badge le-badge-danger text-decoration-none">
+                            Quá hạn SLA: <strong id="sla-count-overdue" class="ms-1">0</strong>
+                        </a>
+                        <a th:href="@{/ops/shipments(slaStatus='AT_RISK')}" class="le-badge le-badge-warning text-decoration-none">
+                            Sắp trễ SLA (≤4h): <strong id="sla-count-at-risk" class="ms-1">0</strong>
+                        </a>
+                        <a th:href="@{/ops/shipments(slaStatus='ON_TRACK')}" class="le-badge le-badge-success text-decoration-none">
+                            Đúng SLA (&gt;4h): <strong id="sla-count-on-track" class="ms-1">0</strong>
+                        </a>
+                    </div>
+                </div>
             </section>
 
             <!-- Tier 2: Analytics (Asymmetric Grid) -->

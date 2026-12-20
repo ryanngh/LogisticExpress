@@ -235,12 +235,12 @@
 
 <!-- A6 Thermal Print Label Modal Fragment (05F) -->
 <th:block th:fragment="a6LabelModal">
-    <div class="modal fade" id="shopA6LabelModal" tabindex="-1" aria-labelledby="shopA6LabelModalTitle" aria-hidden="true">
+    <div class="modal fade" id="shopA6LabelModal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="shopA6LabelModalTitle" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered" style="max-width:500px;">
             <div class="modal-content" style="border-radius:12px;border:1px solid var(--le-outline);">
                 <div class="modal-header px-4 py-3 border-bottom" style="border-color:var(--le-outline) !important;">
                     <h2 class="modal-title fw-bold mb-0" id="shopA6LabelModalTitle" style="font-size:15px;color:var(--le-on-surface);">
-                        In nhãn vận đơn <span class="fw-normal" style="color:var(--le-ink-nav);">(Khổ nhiệt A6 — 100×150mm)</span>
+                        In nhãn vận đơn <span class="fw-normal" style="color:var(--le-ink-nav);">(Khổ nhiệt A6 — 105×148mm)</span>
                     </h2>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
                 </div>
@@ -276,9 +276,10 @@
                         <div class="border-top border-dark pt-2 d-flex align-items-center justify-content-between gap-3"
                              style="border-width:2px !important;">
                             <div class="min-w-0">
-                                <p class="fw-bold text-uppercase mb-0" style="font-size:10px;letter-spacing:0.04em;">TIỀN THU NGƯỜI NHẬN:</p>
-                                <p id="a6-amount-collect" class="fw-bold mb-0 le-tabular" style="font-size:21px;line-height:26px;">0 đ</p>
-                                <p id="a6-weight-note" class="mb-0 le-tabular" style="font-size:11px;">KL tính cước: 0g</p>
+                                <p class="fw-bold text-uppercase mb-0" style="font-size:10px;letter-spacing:0.04em;">THU HỘ COD: <span id="a6-cod-amount">0 đ</span></p>
+                                <p class="fw-bold text-uppercase mb-0" style="font-size:9px;letter-spacing:0.04em;">TIỀN THU NGƯỜI NHẬN:</p>
+                                <p id="a6-amount-collect" class="fw-bold mb-0 le-tabular" style="font-size:20px;line-height:24px;">0 đ</p>
+                                <p id="a6-weight-note" class="mb-0 le-tabular" style="font-size:10.5px;">KL tính cước: 0g</p>
                             </div>
                             <img id="a6-qr-img" class="le-a6-qr-img" alt="Mã QR vận đơn" src="">
                         </div>

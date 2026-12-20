@@ -71,16 +71,23 @@ public interface ShipmentRepository extends JpaRepository<Shipment, UUID>, JpaSp
     @Query("""
             SELECT s.id FROM Shipment s
             WHERE s.currentStatus = :holdStatus
-              AND EXISTS (
-                  SELECT 1 FROM TrackingEvent te
-                  WHERE te.shipment = s
-                    AND te.status = :holdStatus
-                    AND te.occurredAt <= :cutoff
+              AND (
+                  (s.rescueDeadline IS NOT NULL AND s.rescueDeadline <= :now)
+                  OR (
+                      s.rescueDeadline IS NULL
+                      AND EXISTS (
+                          SELECT 1 FROM TrackingEvent te
+                          WHERE te.shipment = s
+                            AND te.status = :holdStatus
+                            AND te.occurredAt <= :legacyCutoff
+                      )
+                  )
               )
             """)
     List<UUID> findExpiredOnHoldShipmentIds(
             @Param("holdStatus") ShipmentStatus holdStatus,
-            @Param("cutoff") Instant cutoff
+            @Param("now") Instant now,
+            @Param("legacyCutoff") Instant legacyCutoff
     );
 
     @Override

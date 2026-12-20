@@ -5,12 +5,15 @@ import com.ryan.logisticexpress.cod.entity.CodTransaction;
 import com.ryan.logisticexpress.cod.entity.SettlementBatch;
 import com.ryan.logisticexpress.cod.entity.SettlementBatchItem;
 import com.ryan.logisticexpress.cod.entity.ShiftHandover;
+import com.ryan.logisticexpress.cod.entity.ShiftHandoverRecovery;
 import com.ryan.logisticexpress.cod.enums.CodTxDirection;
 import com.ryan.logisticexpress.cod.enums.CodTxType;
 import com.ryan.logisticexpress.cod.enums.SettlementStatus;
 import com.ryan.logisticexpress.cod.enums.ShiftHandoverStatus;
+import com.ryan.logisticexpress.cod.enums.ShortageRecoveryStatus;
 import com.ryan.logisticexpress.pricing.enums.FeePayer;
 import com.ryan.logisticexpress.shipment.enums.ShipmentStatus;
+import com.ryan.logisticexpress.user.entity.User;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
@@ -61,7 +64,59 @@ public final class CodDtos {
 
     public record CreateSettlementBatchRequest(
             @NotNull(message = "Shop ID is required")
-            UUID shopId
+            UUID shopId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            Integer expectedEligibleCount,
+            BigDecimal expectedNetPayout
+    ) {
+        public CreateSettlementBatchRequest(UUID shopId) {
+            this(shopId, null, null, null, null);
+        }
+    }
+
+    public record EligibleShipmentPreview(
+            UUID shipmentId,
+            String trackingCode,
+            ShipmentStatus shipmentStatus,
+            FeePayer feePayer,
+            BigDecimal codAmount,
+            BigDecimal shippingFeeDeducted,
+            BigDecimal returnFeeDeducted,
+            Instant createdAt
+    ) {
+    }
+
+    public record ExcludedShipmentPreview(
+            UUID shipmentId,
+            String trackingCode,
+            ShipmentStatus shipmentStatus,
+            BigDecimal codAmount,
+            String reason
+    ) {
+    }
+
+    public record SettlementPreviewResponse(
+            UUID shopId,
+            String shopUsername,
+            String shopName,
+            String bankName,
+            String bankAccountNo,
+            String bankAccountHolder,
+            LocalDate fromDate,
+            LocalDate toDate,
+            int eligibleCount,
+            int excludedCount,
+            BigDecimal totalCodCollected,
+            BigDecimal totalShippingFeeDeducted,
+            BigDecimal totalReturnFeeDeducted,
+            BigDecimal totalAdjustment,
+            BigDecimal previousDebtDeducted,
+            BigDecimal netPayoutAmount,
+            boolean eligibleForPayout,
+            List<String> warnings,
+            List<EligibleShipmentPreview> eligibleItems,
+            List<ExcludedShipmentPreview> excludedItems
     ) {
     }
 
@@ -69,6 +124,51 @@ public final class CodDtos {
             @Size(max = 100, message = "Payment reference must be at most 100 characters")
             String paymentReference
     ) {
+    }
+
+    public record RecoverShortageRequest(
+            @NotNull(message = "Số tiền thu bù là bắt buộc")
+            @DecimalMin(value = "0.01", message = "Số tiền thu bù phải > 0")
+            BigDecimal amount,
+
+            @Size(max = 500, message = "Ghi chú tối đa 500 ký tự")
+            String note,
+
+            @Size(max = 100, message = "Idempotency key tối đa 100 ký tự")
+            String idempotencyKey
+    ) {
+    }
+
+    public record ShiftHandoverRecoveryResponse(
+            UUID id,
+            UUID shiftHandoverId,
+            UUID shipperId,
+            UUID hubId,
+            BigDecimal amount,
+            UUID receivedByStaffId,
+            String receivedByStaffUsername,
+            String receivedByStaffFullName,
+            String note,
+            Instant createdAt
+    ) {
+        public static ShiftHandoverRecoveryResponse from(ShiftHandoverRecovery r) {
+            User staff = r.getReceivedByStaff();
+            String staffName = staff != null
+                    ? (staff.getProfile() != null ? staff.getProfile().getFullName() : staff.getUsername())
+                    : null;
+            return new ShiftHandoverRecoveryResponse(
+                    r.getId(),
+                    r.getShiftHandover().getId(),
+                    r.getShipper().getId(),
+                    r.getHub().getId(),
+                    r.getAmount(),
+                    staff != null ? staff.getId() : null,
+                    staff != null ? staff.getUsername() : null,
+                    staffName,
+                    r.getNote(),
+                    r.getCreatedAt()
+            );
+        }
     }
 
     public record ShiftHandoverResponse(
@@ -85,6 +185,9 @@ public final class CodDtos {
             LocalDate shiftDate,
             BigDecimal totalCodExpected,
             BigDecimal totalCodRemitted,
+            BigDecimal recoveredAmount,
+            BigDecimal remainingShortageAmount,
+            ShortageRecoveryStatus recoveryStatus,
             BigDecimal discrepancyAmount,
             String discrepancyReason,
             Integer totalFailedParcelsReturned,
@@ -96,6 +199,11 @@ public final class CodDtos {
         public static ShiftHandoverResponse from(ShiftHandover h) {
             BigDecimal expected = moneyOrZero(h.getTotalCodExpected());
             BigDecimal remitted = moneyOrZero(h.getTotalCodRemitted());
+            BigDecimal recovered = moneyOrZero(h.getRecoveredAmount());
+            BigDecimal remainingShortage = moneyOrZero(h.getRemainingShortageAmount());
+            ShortageRecoveryStatus recStatus = h.getRecoveryStatus() != null
+                    ? h.getRecoveryStatus()
+                    : ShortageRecoveryStatus.NONE;
             BigDecimal discrepancy = h.getStatus() == ShiftHandoverStatus.OPEN
                     ? null
                     : remitted.subtract(expected).setScale(2, RoundingMode.HALF_UP);
@@ -121,6 +229,9 @@ public final class CodDtos {
                     h.getShiftDate(),
                     expected,
                     h.getStatus() == ShiftHandoverStatus.OPEN ? null : remitted,
+                    recovered,
+                    remainingShortage,
+                    recStatus,
                     discrepancy,
                     h.getDiscrepancyReason(),
                     h.getTotalFailedParcelsReturned(),
@@ -150,6 +261,9 @@ public final class CodDtos {
             LocalDate shiftDate,
             BigDecimal totalCodExpected,
             BigDecimal totalCodRemitted,
+            BigDecimal recoveredAmount,
+            BigDecimal remainingShortageAmount,
+            ShortageRecoveryStatus recoveryStatus,
             BigDecimal discrepancyAmount,
             String discrepancyReason,
             Integer totalFailedParcelsReturned,
@@ -157,9 +271,18 @@ public final class CodDtos {
             Long version,
             Instant createdAt,
             Instant confirmedAt,
-            List<CodTransactionResponse> items
+            List<CodTransactionResponse> items,
+            List<ShiftHandoverRecoveryResponse> recoveries
     ) {
         public static ShiftHandoverDetailResponse from(ShiftHandover h, List<CodTransaction> transactions) {
+            return from(h, transactions, List.of());
+        }
+
+        public static ShiftHandoverDetailResponse from(
+                ShiftHandover h,
+                List<CodTransaction> transactions,
+                List<ShiftHandoverRecovery> recoveries
+        ) {
             ShiftHandoverResponse base = ShiftHandoverResponse.from(h);
             return new ShiftHandoverDetailResponse(
                     base.id(),
@@ -175,6 +298,9 @@ public final class CodDtos {
                     base.shiftDate(),
                     base.totalCodExpected(),
                     base.totalCodRemitted(),
+                    base.recoveredAmount(),
+                    base.remainingShortageAmount(),
+                    base.recoveryStatus(),
                     base.discrepancyAmount(),
                     base.discrepancyReason(),
                     base.totalFailedParcelsReturned(),
@@ -182,7 +308,8 @@ public final class CodDtos {
                     base.version(),
                     base.createdAt(),
                     base.confirmedAt(),
-                    transactions.stream().map(CodTransactionResponse::from).toList()
+                    transactions.stream().map(CodTransactionResponse::from).toList(),
+                    recoveries != null ? recoveries.stream().map(ShiftHandoverRecoveryResponse::from).toList() : List.of()
             );
         }
     }
@@ -233,8 +360,23 @@ public final class CodDtos {
             BigDecimal totalCollected,
             BigDecimal totalRemitted,
             BigDecimal holdingBalance,
+            BigDecimal unremittedBalance,
+            BigDecimal outstandingShortage,
+            BigDecimal overageAmount,
             boolean hasOpenHandover
     ) {
+        public ShipperBalanceResponse(
+                UUID shipperId,
+                String shipperUsername,
+                BigDecimal totalCollected,
+                BigDecimal totalRemitted,
+                BigDecimal holdingBalance,
+                boolean hasOpenHandover
+        ) {
+            this(shipperId, shipperUsername, totalCollected, totalRemitted, holdingBalance,
+                    holdingBalance, BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
+                    BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP), hasOpenHandover);
+        }
     }
 
     public record ShopCodSummaryResponse(
@@ -272,6 +414,8 @@ public final class CodDtos {
             BigDecimal totalCollected,
             BigDecimal totalRemitted,
             BigDecimal holdingBalance,
+            BigDecimal unremittedBalance,
+            BigDecimal outstandingShortage,
             boolean hasOpenHandover,
             UUID openHandoverId,
             BigDecimal openHandoverExpected
@@ -292,6 +436,10 @@ public final class CodDtos {
             BigDecimal discrepancyShortageAmount,
             BigDecimal discrepancyOverageAmount,
             BigDecimal totalSettledToShop,
+            BigDecimal totalGoodsCodSettled,
+            BigDecimal totalShippingFeeDeducted,
+            BigDecimal totalReturnFeeDeducted,
+            BigDecimal totalNetPayoutPaidToShop,
             long pendingSettlementBatchCount,
             BigDecimal totalShopDebtBalance,
             List<HubCodSummaryRow> hubSummaries,
@@ -339,7 +487,8 @@ public final class CodDtos {
             UUID createdBy,
             Long version,
             Instant createdAt,
-            Instant paidAt
+            Instant paidAt,
+            String paymentReference
     ) {
         public static SettlementBatchResponse from(SettlementBatch b) {
             return new SettlementBatchResponse(
@@ -356,7 +505,8 @@ public final class CodDtos {
                     b.getCreatedBy().getId(),
                     b.getVersion(),
                     b.getCreatedAt(),
-                    b.getPaidAt()
+                    b.getPaidAt(),
+                    b.getPaymentReference()
             );
         }
     }
@@ -366,6 +516,10 @@ public final class CodDtos {
             String code,
             UUID shopId,
             String shopUsername,
+            String shopName,
+            String bankName,
+            String bankAccountNo,
+            String bankAccountHolder,
             BigDecimal totalCodCollected,
             BigDecimal totalShippingFeeDeducted,
             BigDecimal totalReturnFeeDeducted,
@@ -376,14 +530,20 @@ public final class CodDtos {
             Long version,
             Instant createdAt,
             Instant paidAt,
+            String paymentReference,
             List<SettlementBatchItemResponse> items
     ) {
         public static SettlementBatchDetailResponse from(SettlementBatch b, List<SettlementBatchItem> items) {
+            var sp = b.getShop() != null ? b.getShop().getShopProfile() : null;
             return new SettlementBatchDetailResponse(
                     b.getId(),
                     b.getCode(),
                     b.getShop().getId(),
                     b.getShop().getUsername(),
+                    sp != null ? sp.getShopName() : b.getShop().getUsername(),
+                    sp != null ? sp.getBankName() : null,
+                    sp != null ? sp.getBankAccountNo() : null,
+                    sp != null ? sp.getBankAccountHolder() : null,
                     b.getTotalCodCollected(),
                     b.getTotalShippingFeeDeducted(),
                     b.getTotalReturnFeeDeducted(),
@@ -394,6 +554,7 @@ public final class CodDtos {
                     b.getVersion(),
                     b.getCreatedAt(),
                     b.getPaidAt(),
+                    b.getPaymentReference(),
                     items.stream().map(SettlementBatchItemResponse::from).toList()
             );
         }

@@ -4,6 +4,7 @@ import com.ryan.logisticexpress.address.entity.Address;
 import com.ryan.logisticexpress.address.enums.NormalizationStatus;
 import com.ryan.logisticexpress.address.service.AddressService;
 import com.ryan.logisticexpress.common.exception.BadRequestException;
+import com.ryan.logisticexpress.common.exception.ConflictException;
 import com.ryan.logisticexpress.common.exception.ForbiddenException;
 import com.ryan.logisticexpress.hub.entity.Hub;
 import com.ryan.logisticexpress.hub.enums.HubLevel;
@@ -112,6 +113,15 @@ public class ShipmentRescueService {
             throw new InvalidShipmentStateTransitionException("Shipment rescue limit already reached");
         }
 
+        Instant now = Instant.now();
+        Instant deadline = shipment.getRescueDeadline();
+        if (deadline != null && !now.isBefore(deadline)) {
+            throw new ConflictException(
+                    "RESCUE_WINDOW_EXPIRED",
+                    "Thời hạn 24 giờ cứu đơn đã hết. Vui lòng xác nhận hoàn hàng."
+            );
+        }
+
         StringBuilder noteBuilder = new StringBuilder("Rescue final redelivery");
 
         if (request.newDeliveryAddressId() != null) {
@@ -176,10 +186,11 @@ public class ShipmentRescueService {
         autoReturnExpiredBefore(Instant.now().minus(RESCUE_WINDOW));
     }
 
-    public int autoReturnExpiredBefore(Instant cutoff) {
+    public int autoReturnExpiredBefore(Instant legacyCutoff) {
         List<UUID> expiredIds = shipmentRepository.findExpiredOnHoldShipmentIds(
                 ShipmentStatus.ON_HOLD_FOR_RETURN,
-                cutoff
+                legacyCutoff.plus(RESCUE_WINDOW),
+                legacyCutoff
         );
         int transitioned = 0;
         for (UUID id : expiredIds) {

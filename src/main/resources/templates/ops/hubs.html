@@ -904,6 +904,68 @@
             </div>
         </div>
     </div>
+
+    <!-- Modal 6: Resolve Missing Parcel on DISCREPANCY Manifest (B3) -->
+    <div class="modal fade" id="resolveMissingModal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="resolveMissingModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="resolve-missing-form" novalidate>
+                    <div class="modal-header">
+                        <div>
+                            <h2 class="modal-title h5 fw-bold" id="resolveMissingModalTitle">Xử lý kiện báo thiếu</h2>
+                            <div class="small text-muted" id="rsm-subtitle">—</div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div id="rsm-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
+                        <input type="hidden" id="rsm-manifest-id">
+                        <input type="hidden" id="rsm-shipment-id">
+                        <div class="mb-3">
+                            <label for="rsm-action" class="form-label small fw-semibold">Hướng xử lý ngoại lệ *</label>
+                            <select id="rsm-action" class="form-select form-select-sm" required></select>
+                            <div class="form-text">Hệ thống chỉ cho phép xử lý nếu kiện hàng chưa chuyển sang bước vận hành khác.</div>
+                        </div>
+                        <div>
+                            <label for="rsm-note" class="form-label small fw-semibold">Ghi chú kiểm tra / audit</label>
+                            <textarea id="rsm-note" class="form-control form-control-sm" rows="2" maxlength="500" placeholder="Ghi rõ nơi tìm thấy kiện hoặc lý do hoàn..."></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
+                        <button type="submit" id="btn-rsm-submit" class="le-btn le-btn-primary">Xác nhận xử lý</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 7: Confirm Remove Item / Cancel OPEN Manifest (A2) -->
+    <div class="modal fade" id="manifestActionConfirmModal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="manifestActionConfirmTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div>
+                        <h2 class="modal-title h5 fw-bold text-danger" id="manifestActionConfirmTitle">Xác nhận thao tác bao hàng</h2>
+                        <div class="small text-muted" id="mac-subtitle">—</div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="mac-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
+                    <p class="mb-2 small" id="mac-message">—</p>
+                    <p class="small text-muted mb-0" id="mac-hint">Chỉ áp dụng cho bao Manifest đang ở trạng thái <code>OPEN</code>.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Đóng</button>
+                    <button type="button" id="btn-mac-confirm" class="btn btn-danger btn-sm px-3">
+                        <span class="spinner-border spinner-border-sm me-1 d-none" id="mac-spinner" aria-hidden="true"></span>
+                        <span id="mac-confirm-label">Xác nhận</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 </th:block>
 
 <th:block th:fragment="extraScripts">

@@ -32,8 +32,18 @@ public final class DispatchDtos {
             List<UUID> shipmentIds,
             UUID hubId,
             LocalDate routeDate,
-            String note
+            String note,
+            Boolean forceOverrideCapacity
     ) {
+        public AssignRouteRequest(
+                UUID shipperId,
+                List<UUID> shipmentIds,
+                UUID hubId,
+                LocalDate routeDate,
+                String note
+        ) {
+            this(shipperId, shipmentIds, hubId, routeDate, note, false);
+        }
     }
 
     public record DeliverStopRequest(
@@ -223,6 +233,22 @@ public final class DispatchDtos {
             List<String> onHoldReturnedTrackingCodes,
             BigDecimal expectedCodTotal,
             List<ShiftCodItem> deliveredCodItems
+    ) {
+    }
+
+    public record ShipperDispatchLoadResponse(
+            UUID shipperId,
+            String username,
+            String fullName,
+            String vehiclePlate,
+            UUID hubId,
+            LocalDate routeDate,
+            int currentOrders,
+            int maxOrdersPerShift,
+            int currentWeightGram,
+            int maxCapacityGram,
+            boolean hasOpenHandover,
+            boolean eligible
     ) {
     }
 }

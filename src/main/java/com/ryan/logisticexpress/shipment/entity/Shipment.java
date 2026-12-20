@@ -164,6 +164,12 @@ public class Shipment {
     @Column(name = "sla_deadline")
     private Instant slaDeadline;
 
+    @Column(name = "on_hold_at")
+    private Instant onHoldAt;
+
+    @Column(name = "rescue_deadline")
+    private Instant rescueDeadline;
+
     @Column(name = "idempotency_key", length = 100, updatable = false)
     private String idempotencyKey;
 
@@ -196,6 +202,11 @@ public class Shipment {
 
     public void incrementRescueCount() {
         this.rescueCount++;
+    }
+
+    public void markOnHoldForReturn(Instant onHoldAt, Instant rescueDeadline) {
+        this.onHoldAt = onHoldAt;
+        this.rescueDeadline = rescueDeadline;
     }
 
     public void updateEditableDetails(
