@@ -158,6 +158,10 @@ public class DispatchService {
             throw new BadRequestException("SHIPPER_HUB_MISMATCH", "Shipper chỉ được giao hàng thuộc bưu cục trực thuộc của mình.");
         }
 
+        if (codLedgerService != null) {
+            codLedgerService.assertNoOpenShiftHandover(shipper.getId());
+        }
+
         List<UUID> orderedUniqueIds = request.shipmentIds().stream()
                 .filter(Objects::nonNull)
                 .distinct()
@@ -168,22 +172,10 @@ public class DispatchService {
         }
 
         LocalDate routeDate = request.routeDate() != null ? request.routeDate() : LocalDate.now(VN_ZONE);
-        DispatchRoute route = dispatchRouteRepository.saveAndFlush(DispatchRoute.builder()
-                .optimizationBatchId(null)
-                .hub(hub)
-                .shipper(shipper)
-                .routeDate(routeDate)
-                .status(RouteStatus.IN_PROGRESS)
-                .optimizedDistanceKm(BigDecimal.ZERO)
-                .totalParcels(0)
-                .totalWeightGram(0)
-                .build());
 
-        List<DeliveryStop> stops = new ArrayList<>();
-        int totalWeight = 0;
-        int seq = 1;
-        String note = hasText(request.note()) ? request.note().trim() : "Assigned to shipper " + shipper.getUsername();
-
+        // Lock and validate all shipments before checking capacity or creating route rows
+        List<Shipment> validatedShipments = new ArrayList<>(orderedUniqueIds.size());
+        int newWeightGram = 0;
         for (UUID shipmentId : orderedUniqueIds) {
             Shipment shipment = shipmentService.getShipmentForUpdateOrThrow(shipmentId);
             if (shipment.getCurrentStatus() == ShipmentStatus.OUT_FOR_DELIVERY) {
@@ -198,7 +190,39 @@ public class DispatchService {
                 throw new BadRequestException("SHIPMENT_HUB_MISMATCH",
                         "Shipment " + shipment.getTrackingCode() + " is not located at hub " + hub.getCode());
             }
+            validatedShipments.add(shipment);
+            newWeightGram += shipment.getChargeableWeightGram() != null
+                    ? shipment.getChargeableWeightGram()
+                    : shipment.getActualWeightGram();
+        }
 
+        boolean capacityOverridden = checkManualDispatchCapacity(
+                shipper,
+                hub,
+                routeDate,
+                validatedShipments.size(),
+                newWeightGram,
+                Boolean.TRUE.equals(request.forceOverrideCapacity())
+        );
+
+        DispatchRoute route = dispatchRouteRepository.saveAndFlush(DispatchRoute.builder()
+                .optimizationBatchId(null)
+                .hub(hub)
+                .shipper(shipper)
+                .routeDate(routeDate)
+                .status(RouteStatus.IN_PROGRESS)
+                .optimizedDistanceKm(null)
+                .totalParcels(0)
+                .totalWeightGram(0)
+                .build());
+
+        List<DeliveryStop> stops = new ArrayList<>();
+        int totalWeight = 0;
+        int seq = 1;
+        String baseNote = hasText(request.note()) ? request.note().trim() : "Assigned to shipper " + shipper.getUsername();
+        String note = capacityOverridden ? baseNote + " [Vượt định mức được xác nhận]" : baseNote;
+
+        for (Shipment shipment : validatedShipments) {
             shipment.assignDeliveryShipper(shipper);
             Shipment transitioned = shipmentStateMachine.validateAndTransition(
                     shipment,
@@ -230,6 +254,124 @@ public class DispatchService {
                 .map(s -> DeliveryStopResponse.from(s, ShipmentResponse.from(s.getShipment())))
                 .toList();
         return DispatchRouteResponse.from(savedRoute, stopResponses);
+    }
+
+    private record ActiveShipperLoad(int orders, int weightGram) {
+    }
+
+    private ActiveShipperLoad computeActiveLoad(UUID shipperId, UUID hubId, LocalDate routeDate) {
+        List<DispatchRoute> activeRoutes = dispatchRouteRepository.findByShipperIdAndHubIdAndRouteDateAndStatusIn(
+                shipperId,
+                hubId,
+                routeDate,
+                List.of(RouteStatus.PLANNED, RouteStatus.IN_PROGRESS)
+        );
+        int existingOrders = 0;
+        int existingWeightGram = 0;
+        if (activeRoutes != null && !activeRoutes.isEmpty()) {
+            List<UUID> routeIds = activeRoutes.stream().map(DispatchRoute::getId).toList();
+            List<DeliveryStop> existingStops = deliveryStopRepository.findByRouteIdInOrderByStopSequenceAsc(routeIds);
+            Set<UUID> countedShipmentIds = new HashSet<>();
+            for (DeliveryStop st : existingStops) {
+                if (st.getStopStatus() != null && st.getStopStatus().isActive()) {
+                    Shipment s = st.getShipment();
+                    UUID shId = s != null ? s.getId() : null;
+                    if (shId != null && !countedShipmentIds.add(shId)) {
+                        continue;
+                    }
+                    existingOrders++;
+                    if (s != null) {
+                        existingWeightGram += s.getChargeableWeightGram() != null
+                                ? s.getChargeableWeightGram()
+                                : (s.getActualWeightGram() != null ? s.getActualWeightGram() : 0);
+                    }
+                }
+            }
+        }
+        return new ActiveShipperLoad(existingOrders, existingWeightGram);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ShipperDispatchLoadResponse> listShipperDispatchLoads(
+            UUID requestedHubId,
+            LocalDate routeDate,
+            UUID actorUserId
+    ) {
+        User actor = userService.getUserEntityById(actorUserId);
+        Hub hub = resolveActorHub(actor, requestedHubId);
+        if (hub == null) {
+            return List.of();
+        }
+        LocalDate effectiveDate = routeDate != null ? routeDate : LocalDate.now(VN_ZONE);
+        return userService.listStaff(Role.ROLE_SHIPPER, hub.getId()).stream()
+                .filter(s -> s.status() == Status.ACTIVE)
+                .map(s -> {
+                    ActiveShipperLoad load = computeActiveLoad(s.id(), hub.getId(), effectiveDate);
+                    int maxOrders = s.staffProfile() != null && s.staffProfile().maxOrdersPerShift() != null
+                            ? s.staffProfile().maxOrdersPerShift() : 0;
+                    int maxCap = s.staffProfile() != null && s.staffProfile().maxCapacityGram() != null
+                            ? s.staffProfile().maxCapacityGram() : 0;
+                    String plate = s.staffProfile() != null ? s.staffProfile().vehiclePlate() : null;
+                    boolean hasOpen = codLedgerService != null && codLedgerService.hasOpenShiftHandover(s.id());
+                    boolean eligible = !hasOpen
+                            && (maxOrders <= 0 || load.orders() < maxOrders)
+                            && (maxCap <= 0 || load.weightGram() < maxCap);
+                    return new ShipperDispatchLoadResponse(
+                            s.id(),
+                            s.username(),
+                            s.fullName(),
+                            plate,
+                            hub.getId(),
+                            effectiveDate,
+                            load.orders(),
+                            maxOrders,
+                            load.weightGram(),
+                            maxCap,
+                            hasOpen,
+                            eligible
+                    );
+                })
+                .toList();
+    }
+
+    private boolean checkManualDispatchCapacity(
+            User shipper,
+            Hub hub,
+            LocalDate routeDate,
+            int newOrdersCount,
+            int newWeightGram,
+            boolean forceOverride
+    ) {
+        if (shipper.getStaffProfile() == null) {
+            return false;
+        }
+        Integer maxCapacityGram = shipper.getStaffProfile().getMaxCapacityGram();
+        Integer maxOrdersPerShift = shipper.getStaffProfile().getMaxOrdersPerShift();
+        if (maxCapacityGram == null && maxOrdersPerShift == null) {
+            return false;
+        }
+
+        ActiveShipperLoad load = computeActiveLoad(shipper.getId(), hub.getId(), routeDate);
+        int projectedOrders = load.orders() + newOrdersCount;
+        int projectedWeight = load.weightGram() + newWeightGram;
+        List<String> violations = new ArrayList<>();
+        if (maxCapacityGram != null && maxCapacityGram > 0 && projectedWeight > maxCapacityGram) {
+            violations.add(String.format("tải trọng %.1f kg / %.1f kg", projectedWeight / 1000.0, maxCapacityGram / 1000.0));
+        }
+        if (maxOrdersPerShift != null && maxOrdersPerShift > 0 && projectedOrders > maxOrdersPerShift) {
+            violations.add(String.format("số đơn %d / %d đơn", projectedOrders, maxOrdersPerShift));
+        }
+        if (violations.isEmpty()) {
+            return false;
+        }
+        if (!forceOverride) {
+            throw new BadRequestException(
+                    "CAPACITY_LIMIT_EXCEEDED",
+                    "Vượt định mức ca của Shipper " + shipper.getUsername() + ": " + String.join(", ", violations)
+                            + ". Vui lòng giảm bớt đơn hoặc xác nhận vượt định mức."
+            );
+        }
+        return true;
     }
 
     @Transactional(readOnly = true)
@@ -331,10 +473,43 @@ public class DispatchService {
     }
 
     @Transactional
+    public DispatchRouteResponse cancelPlannedRoute(UUID routeId, UUID actorUserId) {
+        DispatchRoute route = getRouteOrThrow(routeId);
+        User actor = userService.getUserEntityById(actorUserId);
+        assertHubAccess(actor, route.getHub());
+
+        if (route.getStatus() != RouteStatus.PLANNED) {
+            throw new ConflictException(
+                    "INVALID_ROUTE_STATUS",
+                    "Chỉ được phép hủy tuyến ở trạng thái PLANNED (hiện tại: " + route.getStatus() + ")"
+            );
+        }
+
+        List<DeliveryStop> stops = deliveryStopRepository.findByRouteIdOrderByStopSequenceAsc(routeId);
+        for (DeliveryStop stop : stops) {
+            if (stop.getStopStatus() != null && stop.getStopStatus().isActive()) {
+                stop.markSkipped("ROUTE_CANCELLED");
+            }
+        }
+        deliveryStopRepository.saveAllAndFlush(stops);
+
+        route.markCancelled();
+        DispatchRoute saved = dispatchRouteRepository.saveAndFlush(route);
+
+        List<DeliveryStopResponse> stopDtos = stops.stream()
+                .map(s -> DeliveryStopResponse.from(s, ShipmentResponse.from(s.getShipment())))
+                .toList();
+        return DispatchRouteResponse.from(saved, stopDtos);
+    }
+
+    @Transactional
     public ShipperTasksResponse getShipperTasks(UUID shipperUserId, LocalDate routeDate) {
         LocalDate targetDate = routeDate != null ? routeDate : LocalDate.now(VN_ZONE);
         List<DispatchRoute> routes = dispatchRouteRepository
-                .findByShipperIdAndRouteDateOrderByIdAsc(shipperUserId, targetDate);
+                .findByShipperIdAndRouteDateOrderByIdAsc(shipperUserId, targetDate)
+                .stream()
+                .filter(r -> r.getStatus() != RouteStatus.CANCELLED)
+                .toList();
 
         List<UUID> routeIds = routes.stream().map(DispatchRoute::getId).toList();
         Map<UUID, List<DeliveryStop>> stopsByRoute = new HashMap<>();
@@ -466,6 +641,9 @@ public class DispatchService {
             if (!isAssignedShipper && !isShopOwner && !isDeliveredReceiver) {
                 throw new ForbiddenException("ACCESS_DENIED", "You do not have permission to view this POD image");
             }
+        } else {
+            User actor = userService.getUserEntityById(actorUserId);
+            assertCanViewShipmentForOps(actor, stop.getShipment());
         }
 
         Path path = podStorageDir.resolve(filename).normalize();
@@ -816,6 +994,40 @@ public class DispatchService {
             return null;
         }
         return hubOperationService.getHubOrThrow(targetHubId);
+    }
+
+    private void assertCanViewShipmentForOps(User actor, Shipment shipment) {
+        if (hubScopeService != null) {
+            hubScopeService.assertCanViewShipment(actor, shipment);
+            return;
+        }
+        if (actor.hasRole(Role.ROLE_ADMIN)) {
+            return;
+        }
+        if (actor.hasRole(Role.ROLE_ACCOUNTANT) && !actor.hasRole(Role.ROLE_DISPATCHER)) {
+            UserService.FinanceAccess fa = UserService.requireFinanceAccess(actor);
+            if (fa.isCentral()) {
+                return;
+            }
+            UUID staffHubId = fa.hubId();
+            UUID originId = shipment.getOriginHub() != null ? shipment.getOriginHub().getId() : null;
+            UUID destId = shipment.getDestHub() != null ? shipment.getDestHub().getId() : null;
+            UUID currentId = shipment.getCurrentHub() != null ? shipment.getCurrentHub().getId() : null;
+            if (staffHubId != null && (staffHubId.equals(originId) || staffHubId.equals(destId) || staffHubId.equals(currentId))) {
+                return;
+            }
+            throw new ForbiddenException("HUB_ACCESS_DENIED", "Đơn hàng không thuộc phạm vi Hub của bạn.");
+        }
+        UUID staffHubId = actor.getStaffProfile() != null ? actor.getStaffProfile().getHubId() : null;
+        if (staffHubId == null) {
+            throw new ForbiddenException("HUB_NOT_ASSIGNED", "Tài khoản điều phối chưa được gán Hub.");
+        }
+        UUID originId = shipment.getOriginHub() != null ? shipment.getOriginHub().getId() : null;
+        UUID destId = shipment.getDestHub() != null ? shipment.getDestHub().getId() : null;
+        UUID currentId = shipment.getCurrentHub() != null ? shipment.getCurrentHub().getId() : null;
+        if (!staffHubId.equals(originId) && !staffHubId.equals(destId) && !staffHubId.equals(currentId)) {
+            throw new ForbiddenException("HUB_ACCESS_DENIED", "Đơn hàng không thuộc phạm vi Hub của bạn.");
+        }
     }
 
     private void assertHubAccess(User actor, Hub requiredHub) {

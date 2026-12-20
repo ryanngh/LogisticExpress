@@ -205,10 +205,21 @@ public class RouteSimulatorService {
             return false;
         }
         User actor = userService.getUserEntityById(user.getId());
-        for (Role role : OPS_ROLES) {
-            if (actor.hasRole(role)) {
-                return true;
+        if (actor.hasRole(Role.ROLE_ADMIN)) {
+            return true;
+        }
+        if (actor.hasRole(Role.ROLE_DISPATCHER)) {
+            if (hubScopeService != null) {
+                return hubScopeService.canViewShipment(actor, shipment);
             }
+            UUID staffHubId = actor.getStaffProfile() != null ? actor.getStaffProfile().getHubId() : null;
+            if (staffHubId == null) {
+                return false;
+            }
+            UUID originId = shipment.getOriginHub() != null ? shipment.getOriginHub().getId() : null;
+            UUID destId = shipment.getDestHub() != null ? shipment.getDestHub().getId() : null;
+            UUID currentId = shipment.getCurrentHub() != null ? shipment.getCurrentHub().getId() : null;
+            return staffHubId.equals(originId) || staffHubId.equals(destId) || staffHubId.equals(currentId);
         }
         if (shipment.getAssignedDeliveryShipper() != null
                 && actor.getId().equals(shipment.getAssignedDeliveryShipper().getId())) {

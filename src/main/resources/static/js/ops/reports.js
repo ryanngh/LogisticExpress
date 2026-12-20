@@ -79,7 +79,8 @@
 
     function renderSummaryAndKpis(items) {
         const c = global.opsCommon;
-        const total = items.length;
+        let total = items.length;
+        let activeTotal = 0;
         let delivered = 0;
         let failedOrReturn = 0;
         let inProgress = 0;
@@ -111,14 +112,17 @@
                 exceptions++;
             }
 
-            revenue += Number(s.shippingFee || 0);
-            baseFee += Number(s.baseFee || 0);
-            insFee += Number(s.insuranceFee || 0);
-            if (TERMINAL_FAILED.has(st) && st !== 'CANCELLED') {
-                returnFee += Number(s.returnFee || 0);
-            }
             if (st !== 'CANCELLED') {
+                activeTotal++;
+                revenue += Number(s.shippingFee || 0);
+                baseFee += Number(s.baseFee || 0);
+                insFee += Number(s.insuranceFee || 0);
                 totalCod += Number(s.codAmount || 0);
+            }
+            if (st === 'RETURNED') {
+                const rf = Number(s.returnFee || 0);
+                returnFee += rf;
+                revenue += rf;
             }
             totalWeight += Number(s.chargeableWeightGram || s.actualWeightGram || 0);
 
@@ -136,13 +140,14 @@
 
         const finished = delivered + failedOrReturn;
         const successRate = finished > 0 ? (delivered / finished) * 100 : 0;
-        const returnRate = total > 0 ? (failedOrReturn / total) * 100 : 0;
-        const avgFee = total > 0 ? Math.round(revenue / total) : 0;
+        const returnRate = activeTotal > 0 ? (failedOrReturn / activeTotal) * 100 : 0;
+        const avgFee = activeTotal > 0 ? Math.round(revenue / activeTotal) : 0;
         const avgWeight = total > 0 ? Math.round(totalWeight / total) : 0;
         const avgHours = durCount > 0 ? (durHoursSum / durCount).toFixed(1).replace('.', ',') + ' giờ' : '—';
 
         const svcFilter = document.getElementById('rep-service-filter')?.value || '';
         const kpi = (!svcFilter && state.analytics && state.analytics.kpi) ? state.analytics.kpi : null;
+        const displayRevenue = kpi ? Number(kpi.totalShippingRevenue || 0) : revenue;
 
         setText('rep-strip-success', formatPct(successRate));
         setText('rep-strip-avg-hours', (kpi && Number(kpi.avgDeliveryHours || 0) > 0)
@@ -164,7 +169,7 @@
         setText('rep-kpi-range-badge', rangeLabels[state.activeRange] || 'Báo cáo');
         setText('rep-kpi-total', c.formatNumber(total));
         setText('rep-kpi-total-sub', 'Đã giao: ' + c.formatNumber(delivered) + ' · Đang xử lý: ' + c.formatNumber(inProgress));
-        setText('rep-kpi-revenue', c.formatVnd(revenue));
+        setText('rep-kpi-revenue', c.formatVnd(displayRevenue));
         setText('rep-kpi-ins-sub', 'Bảo hiểm / khai giá: ' + c.formatVnd(insFee));
         setText('rep-kpi-cod', c.formatVnd(totalCod));
         setText('rep-kpi-cod-sub', 'COD đã giao thành công: ' + c.formatVnd(deliveredCod));
@@ -269,7 +274,12 @@
             }
             const bucket = map[code];
             bucket.count++;
-            bucket.revenue += Number(s.shippingFee || 0);
+            if (s.currentStatus !== 'CANCELLED') {
+                bucket.revenue += Number(s.shippingFee || 0);
+            }
+            if (s.currentStatus === 'RETURNED') {
+                bucket.revenue += Number(s.returnFee || 0);
+            }
             if (s.currentStatus === 'DELIVERED') {
                 bucket.delivered++;
                 if (s.createdAt && s.deliveredAt) {
@@ -375,8 +385,13 @@
             if (s.originHubId && stats[s.originHubId]) {
                 const o = stats[s.originHubId];
                 o.originCount++;
-                o.revenue += Number(s.shippingFee || 0);
-                if (st !== 'CANCELLED') o.cod += Number(s.codAmount || 0);
+                if (st !== 'CANCELLED') {
+                    o.revenue += Number(s.shippingFee || 0);
+                    o.cod += Number(s.codAmount || 0);
+                }
+                if (st === 'RETURNED') {
+                    o.revenue += Number(s.returnFee || 0);
+                }
             }
             if (s.destHubId && stats[s.destHubId]) {
                 const d = stats[s.destHubId];
@@ -439,8 +454,13 @@
             r.count++;
             if (s.currentStatus === 'DELIVERED') r.delivered++;
             r.weightSum += Number(s.chargeableWeightGram || s.actualWeightGram || 0);
-            r.revenue += Number(s.shippingFee || 0);
-            if (s.currentStatus !== 'CANCELLED') r.cod += Number(s.codAmount || 0);
+            if (s.currentStatus !== 'CANCELLED') {
+                r.revenue += Number(s.shippingFee || 0);
+                r.cod += Number(s.codAmount || 0);
+            }
+            if (s.currentStatus === 'RETURNED') {
+                r.revenue += Number(s.returnFee || 0);
+            }
         });
 
         const top = Object.values(routeMap).sort(function (a, b) {

@@ -63,8 +63,11 @@
     }
 
     function computeNetPayout(s) {
+        if (s.currentStatus === 'CANCELLED') return 0;
         const cod = Number(s.codAmount || 0);
         const shipFee = Number(s.shippingFee || 0);
+        const retFee = Number(s.returnFee || 0);
+        if (s.currentStatus === 'RETURNED') return -(shipFee + retFee);
         return s.feePayer === 'RECEIVER' ? cod : (cod - shipFee);
     }
 

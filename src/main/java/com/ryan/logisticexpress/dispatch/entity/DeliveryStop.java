@@ -90,4 +90,9 @@ public class DeliveryStop {
     public void markSkipped() {
         this.stopStatus = StopStatus.SKIPPED;
     }
+
+    public void markSkipped(String reasonCode) {
+        this.failureReasonCode = reasonCode;
+        this.stopStatus = StopStatus.SKIPPED;
+    }
 }

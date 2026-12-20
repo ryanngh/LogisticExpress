@@ -7,6 +7,7 @@ import com.ryan.logisticexpress.security.CustomUserDetails;
 import com.ryan.logisticexpress.shipment.dto.ShipmentDetailResponse;
 import com.ryan.logisticexpress.shipment.dto.ShipmentResponse;
 import com.ryan.logisticexpress.shipment.dto.TrackingEventResponse;
+import com.ryan.logisticexpress.shipment.enums.FailureReasonCode;
 import com.ryan.logisticexpress.shipment.enums.ShipmentStatus;
 import com.ryan.logisticexpress.shipment.exceptions.ShipmentNotFoundException;
 import com.ryan.logisticexpress.shipment.service.ShipmentService;
@@ -23,7 +24,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.ResponseBody;
 
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -92,7 +92,7 @@ public class PublicPageController {
                     .map(ev -> new PublicTrackingEvent(
                             ev.status() != null ? ev.status().name() : "",
                             ev.hubName(),
-                            ev.note(),
+                            describePublicEvent(ev.status(), ev.reasonCode()),
                             ev.occurredAt() != null ? VN_DATE_TIME.format(ev.occurredAt()) : "—",
                             ev.occurredAt()
                     ))
@@ -110,8 +110,6 @@ public class PublicPageController {
                     maskNameOrDash(s.receiverName()),
                     maskPhoneOrDash(s.receiverPhone()),
                     s.chargeableWeightGram() != null ? s.chargeableWeightGram() : s.actualWeightGram(),
-                    s.codAmount() != null ? s.codAmount() : BigDecimal.ZERO,
-                    s.amountToCollect() != null ? s.amountToCollect() : BigDecimal.ZERO,
                     s.createdAt() != null ? VN_DATE_TIME.format(s.createdAt()) : "—",
                     s.deliveredAt() != null ? VN_DATE_TIME.format(s.deliveredAt()) : null,
                     publicEvents
@@ -192,6 +190,79 @@ public class PublicPageController {
         return StringUtils.hasText(phone) ? phoneMaskingService.maskPhone(phone) : "—";
     }
 
+    // Never expose raw tracking_events.note publicly (may contain PII, addresses, phone numbers, or COD adjustments).
+    private String describePublicEvent(ShipmentStatus status, String reasonCode) {
+        if (reasonCode != null && !reasonCode.isBlank()) {
+            String code = reasonCode.trim().toUpperCase();
+            switch (code) {
+                case "CREATED" -> { return "Đơn hàng đã được khởi tạo trên hệ thống."; }
+                case "PICKUP_ASSIGNED" -> { return "Đã phân công nhân viên đến lấy hàng."; }
+                case "PICKED_UP" -> { return "Nhân viên đã lấy hàng thành công."; }
+                case "HUB_INTAKE" -> { return "Kiện hàng đã nhập kho bưu cục."; }
+                case "LINEHAUL_DISPATCH" -> { return "Kiện hàng đã xuất chuyến trung chuyển."; }
+                case "TRANSIT_HUB_SCAN" -> { return "Kiện hàng đã qua trạm trung chuyển."; }
+                case "MANIFEST_RECEIVED" -> { return "Bưu cục đã tiếp nhận kiện hàng từ bao trung chuyển."; }
+                case "OUT_FOR_DELIVERY" -> { return "Nhân viên đang giao hàng tới người nhận."; }
+                case "DELIVERED" -> { return "Giao hàng thành công."; }
+                case "DELIVERY_RESCHEDULED" -> { return "Lịch hẹn giao hàng đã được cập nhật."; }
+                case "COD_ADJUSTED" -> { return "Người gửi đã cập nhật thông tin đơn hàng."; }
+                case "RESCUED", "REDELIVER_FINAL" -> { return "Kiện hàng đang được sắp xếp giao lại."; }
+                case "SHOP_RETURN_REQUESTED", "RETURN_INITIATED", "MANIFEST_MISSING_EXCEPTION" -> { return "Đơn hàng đã được chuyển sang quy trình hoàn trả."; }
+                case "MISSING_PARCEL_FOUND_AT_DEST", "MISSING_PARCEL_FOUND_AT_ORIGIN" -> { return "Kiện hàng đã được tìm thấy và cập nhật lại hành trình."; }
+                case "RETURN_IN_TRANSIT" -> { return "Kiện hàng đang trên đường hoàn trả người gửi."; }
+                case "RETURNED" -> { return "Kiện hàng đã hoàn trả thành công về người gửi."; }
+                case "CANCELLED" -> { return "Đơn hàng đã bị hủy."; }
+                case "REWEIGHED", "REWEIGH" -> { return "Kiện hàng đã được kiểm tra khối lượng tại bưu cục."; }
+                default -> {
+                    String mappedFailure = describeFailureReason(code);
+                    if (mappedFailure != null) {
+                        return mappedFailure;
+                    }
+                }
+            }
+        }
+        if (status == null) {
+            return "Cập nhật trạng thái vận đơn.";
+        }
+        return switch (status) {
+            case CREATED -> "Đơn hàng đã được khởi tạo trên hệ thống.";
+            case PICKUP_ASSIGNED -> "Đã phân công nhân viên đến lấy hàng.";
+            case PICKED_UP -> "Nhân viên đã lấy hàng thành công.";
+            case AT_ORIGIN_HUB -> "Kiện hàng đã nhập kho bưu cục gốc.";
+            case IN_LINEHAUL -> "Kiện hàng đang được trung chuyển liên bưu cục.";
+            case AT_DEST_HUB -> "Kiện hàng đã đến bưu cục phát hàng.";
+            case OUT_FOR_DELIVERY -> "Nhân viên đang giao hàng tới người nhận.";
+            case DELIVERED -> "Giao hàng thành công.";
+            case DELIVERY_FAILED -> "Giao hàng chưa thành công.";
+            case REFUSED -> "Người nhận từ chối nhận hàng.";
+            case ON_HOLD_FOR_RETURN -> "Đơn hàng đang chờ xác nhận giao lại hoặc hoàn trả.";
+            case RETURN_INITIATED -> "Đơn hàng đã được chuyển sang quy trình hoàn trả.";
+            case IN_RETURN_TRANSIT -> "Kiện hàng đang trên đường hoàn trả người gửi.";
+            case RETURNED -> "Kiện hàng đã hoàn trả thành công về người gửi.";
+            case CANCELLED -> "Đơn hàng đã bị hủy.";
+        };
+    }
+
+    private String describeFailureReason(String code) {
+        try {
+            FailureReasonCode parsed = FailureReasonCode.valueOf(code);
+            return switch (parsed) {
+                case RECEIVER_ABSENT -> "Người nhận tạm vắng khi giao hàng.";
+                case CUSTOMER_UNREACHABLE -> "Chưa liên lạc được với người nhận.";
+                case RESCHEDULE_REQUESTED -> "Người nhận hẹn giao vào thời điểm khác.";
+                case WRONG_ADDRESS -> "Cần xác minh lại địa chỉ giao hàng.";
+                case WRONG_PHONE -> "Cần xác minh lại số điện thoại liên hệ.";
+                case RECEIVER_REFUSED -> "Người nhận từ chối nhận hàng.";
+                case COD_DISPUTE -> "Cần xác minh lại thông tin đơn hàng.";
+                case DAMAGED_PACKAGE -> "Kiện hàng đang được kiểm tra ngoại quan.";
+                case INCOMPLETE_ORDER -> "Cần xác minh lại kiện hàng.";
+                case OTHER -> "Chưa hoàn tất giao nhận, hệ thống đang xử lý.";
+            };
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
     public record PublicTrackingPayload(
             String trackingCode,
             String serviceTypeCode,
@@ -204,8 +275,6 @@ public class PublicPageController {
             String maskedReceiverName,
             String maskedReceiverPhone,
             Integer weightGram,
-            BigDecimal codAmount,
-            BigDecimal amountToCollect,
             String createdAtFormatted,
             String deliveredAtFormatted,
             List<PublicTrackingEvent> events

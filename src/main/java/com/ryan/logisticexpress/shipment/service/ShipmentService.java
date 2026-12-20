@@ -357,6 +357,20 @@ public class ShipmentService {
             LocalDate toDate,
             Pageable pageable
     ) {
+        return searchOpsShipments(actorUserId, requestedHubId, shopId, status, null, trackingCode, fromDate, toDate, pageable);
+    }
+
+    public Page<ShipmentResponse> searchOpsShipments(
+            UUID actorUserId,
+            UUID requestedHubId,
+            UUID shopId,
+            ShipmentStatus status,
+            String slaStatus,
+            String trackingCode,
+            LocalDate fromDate,
+            LocalDate toDate,
+            Pageable pageable
+    ) {
         User actor = actorUserId != null ? userService.getUserEntityById(actorUserId) : null;
         Set<UUID> viewableHubIds;
         if (hubScopeService != null) {
@@ -377,6 +391,34 @@ public class ShipmentService {
         }
 
         Specification<Shipment> spec = buildFilterSpecification(status, trackingCode, fromDate, toDate);
+        if (slaStatus != null && !slaStatus.isBlank()) {
+            String normSla = slaStatus.trim().toUpperCase(java.util.Locale.ROOT);
+            Instant now = Instant.now();
+            Instant atRiskThreshold = now.plusSeconds(ShipmentResponse.SLA_AT_RISK_SECONDS);
+            List<ShipmentStatus> terminal = List.of(ShipmentStatus.DELIVERED, ShipmentStatus.RETURNED, ShipmentStatus.CANCELLED);
+            if ("OVERDUE".equals(normSla)) {
+                spec = spec.and((root, query, cb) -> cb.and(
+                        cb.not(root.get("currentStatus").in(terminal)),
+                        cb.isNotNull(root.get("slaDeadline")),
+                        cb.lessThanOrEqualTo(root.get("slaDeadline"), now)
+                ));
+            } else if ("AT_RISK".equals(normSla)) {
+                spec = spec.and((root, query, cb) -> cb.and(
+                        cb.not(root.get("currentStatus").in(terminal)),
+                        cb.isNotNull(root.get("slaDeadline")),
+                        cb.greaterThan(root.get("slaDeadline"), now),
+                        cb.lessThanOrEqualTo(root.get("slaDeadline"), atRiskThreshold)
+                ));
+            } else if ("ON_TRACK".equals(normSla)) {
+                spec = spec.and((root, query, cb) -> cb.and(
+                        cb.not(root.get("currentStatus").in(terminal)),
+                        cb.or(
+                                cb.isNull(root.get("slaDeadline")),
+                                cb.greaterThan(root.get("slaDeadline"), atRiskThreshold)
+                        )
+                ));
+            }
+        }
         if (shopId != null) {
             spec = spec.and((root, query, cb) -> cb.equal(root.get("shop").get("id"), shopId));
         }
@@ -998,6 +1040,13 @@ public class ShipmentService {
                     "Delivery time window must satisfy 0 <= start < end <= 600"
             );
         }
+        if (request.scheduledDeliveryDate() != null
+                && request.scheduledDeliveryDate().isBefore(LocalDate.now(VN_ZONE))) {
+            throw new BadRequestException(
+                    "PAST_DELIVERY_DATE",
+                    "Ngày hẹn giao hàng không được nhỏ hơn ngày hiện tại"
+            );
+        }
 
         shipment.updateDeliverySchedule(start, end, request.scheduledDeliveryDate());
         Shipment saved = shipmentRepository.save(shipment);
@@ -1027,6 +1076,28 @@ public class ShipmentService {
             );
         }
         return maskSenderForReceiver(saved);
+    }
+
+    @Transactional
+    public void recordAuditTrackingEvent(
+            Shipment shipment,
+            User actor,
+            Hub hub,
+            String reasonCode,
+            String note
+    ) {
+        if (shipment == null) {
+            return;
+        }
+        trackingEventRepository.saveAndFlush(TrackingEvent.builder()
+                .shipment(shipment)
+                .status(shipment.getCurrentStatus())
+                .actor(actor)
+                .hub(hub != null ? hub : shipment.getCurrentHub())
+                .reasonCode(reasonCode)
+                .note(note)
+                .occurredAt(Instant.now())
+                .build());
     }
 
     private boolean isReceiverOwner(Shipment shipment, UUID userId) {
@@ -1099,6 +1170,12 @@ public class ShipmentService {
                 raw.rescueCount(),
                 raw.createdAt(),
                 raw.deliveredAt(),
+                raw.slaDeadline(),
+                raw.slaStatus(),
+                raw.slaRemainingSeconds(),
+                raw.onHoldAt(),
+                raw.rescueDeadline(),
+                raw.serverTime(),
                 raw.allowedActions()
         );
     }
@@ -1178,6 +1255,19 @@ public class ShipmentService {
                 null
         );
         return ShipmentResponse.from(updated);
+    }
+
+    @Transactional
+    public ShipmentResponse completeReturn(UUID shipmentId, CompleteReturnRequest request, UUID actorUserId) {
+        return ShipmentResponse.from(completeReturnEntity(shipmentId, request, actorUserId));
+    }
+
+    @Transactional
+    public ShipmentResponse completeReturnForShipper(UUID shipmentId, CompleteReturnRequest request, UUID shipperUserId) {
+        Shipment returned = completeReturnEntity(shipmentId, request, shipperUserId);
+        return phoneMaskingService != null
+                ? phoneMaskingService.maskForShipper(returned, shipperUserId)
+                : ShipmentResponse.from(returned);
     }
 
     @Transactional

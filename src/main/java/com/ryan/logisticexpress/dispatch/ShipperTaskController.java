@@ -116,7 +116,6 @@ public class ShipperTaskController {
             @RequestBody(required = false) CompleteReturnRequest request,
             @AuthenticationPrincipal CustomUserDetails user
     ) {
-        Shipment returned = shipmentService.completeReturnEntity(shipmentId, request, user.getId());
-        return ResponseEntity.ok(phoneMaskingService.maskForShipper(returned, user.getId()));
+        return ResponseEntity.ok(shipmentService.completeReturnForShipper(shipmentId, request, user.getId()));
     }
 }

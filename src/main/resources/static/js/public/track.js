@@ -162,7 +162,8 @@
         document.getElementById('res-recipient').textContent = data.maskedReceiverName || '—';
         document.getElementById('res-phone').textContent = data.maskedReceiverPhone || '—';
         document.getElementById('res-weight').textContent = formatGram(data.weightGram);
-        document.getElementById('res-cod').textContent = formatDong(data.codAmount);
+        const codEl = document.getElementById('res-cod');
+        if (codEl) codEl.textContent = 'Đăng nhập để xem';
 
         const step4Label = document.getElementById('res-step4-label');
         const step4Sub = document.getElementById('res-step4-sub');

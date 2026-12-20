@@ -77,13 +77,21 @@ public class SettlementBatch {
     @Column(name = "paid_at")
     private Instant paidAt;
 
+    @Column(name = "payment_reference", length = 100)
+    private String paymentReference;
+
     public void confirm() {
         this.status = SettlementStatus.CONFIRMED;
     }
 
     public void markPaid(Instant paidAt) {
+        markPaid(paidAt, null);
+    }
+
+    public void markPaid(Instant paidAt, String paymentReference) {
         this.status = SettlementStatus.PAID;
         this.paidAt = paidAt;
+        this.paymentReference = paymentReference;
     }
 
     @PrePersist

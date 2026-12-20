@@ -73,15 +73,26 @@
         try {
             const dateParam = state.routeDate ? ('?date=' + encodeURIComponent(state.routeDate)) : '';
             const [tasksRes, balRes] = await Promise.all([
-                global.apiFetch('/api/shipper/tasks' + dateParam),
-                global.apiFetch('/api/shipper/cod/balance')
+                global.apiFetch('/api/shipper/tasks' + dateParam, { cache: 'no-store' }),
+                global.apiFetch('/api/shipper/cod/balance', { cache: 'no-store' })
             ]);
 
             if (tasksRes && tasksRes.ok) {
                 const data = await tasksRes.json();
                 state.routes = Array.isArray(data.routes) ? data.routes : [];
-                state.pickupTasks = Array.isArray(data.pickupTasks) ? data.pickupTasks : [];
-                state.returnTasks = Array.isArray(data.returnTasks) ? data.returnTasks : [];
+                // Deduplicate pickupTasks and returnTasks by id to prevent double counting in tab badges
+                const seenPickups = new Set();
+                state.pickupTasks = (Array.isArray(data.pickupTasks) ? data.pickupTasks : []).filter(function (p) {
+                    if (!p || !p.id || seenPickups.has(p.id)) return false;
+                    seenPickups.add(p.id);
+                    return true;
+                });
+                const seenReturns = new Set();
+                state.returnTasks = (Array.isArray(data.returnTasks) ? data.returnTasks : []).filter(function (r) {
+                    if (!r || !r.id || seenReturns.has(r.id)) return false;
+                    seenReturns.add(r.id);
+                    return true;
+                });
 
                 const flattened = [];
                 state.routes.forEach(function (route) {
@@ -921,6 +932,14 @@
                 return;
             }
 
+            const updatedPickup = await res.json().catch(function () { return null; });
+            if (updatedPickup && updatedPickup.id) {
+                state.pickupTasks = state.pickupTasks.map(function (item) {
+                    return item.id === updatedPickup.id ? updatedPickup : item;
+                });
+                renderSummary();
+                renderTasks();
+            }
             document.getElementById('sheet-pickup').hidden = true;
             sc.showToast(isSuccess ? ('Đã lấy hàng đơn ' + s.trackingCode) : ('Đã báo lấy thất bại ' + s.trackingCode));
             await loadAllData();

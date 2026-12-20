@@ -48,7 +48,9 @@ public class ShipmentStateMachine {
             )),
             Map.entry(ShipmentStatus.IN_LINEHAUL, Set.of(
                     ShipmentStatus.IN_LINEHAUL,
-                    ShipmentStatus.AT_DEST_HUB
+                    ShipmentStatus.AT_DEST_HUB,
+                    ShipmentStatus.AT_ORIGIN_HUB,
+                    ShipmentStatus.RETURN_INITIATED
             )),
             Map.entry(ShipmentStatus.AT_DEST_HUB, Set.of(
                     ShipmentStatus.OUT_FOR_DELIVERY,
@@ -178,6 +180,7 @@ public class ShipmentStateMachine {
                 recordEvent(shipment, ShipmentStatus.RETURN_INITIATED, actor, eventHub, reasonCode,
                         "Redelivery after rescue failed — auto-initiated return", lat, lng, now);
             } else if (shipment.getAttemptCount() >= MAX_DELIVERY_ATTEMPTS) {
+                shipment.markOnHoldForReturn(now, now.plus(java.time.Duration.ofHours(24)));
                 shipment.transitionToStatus(ShipmentStatus.ON_HOLD_FOR_RETURN);
                 recordEvent(shipment, ShipmentStatus.ON_HOLD_FOR_RETURN, actor, eventHub, reasonCode,
                         "Delivery failed 3 times — held for return/rescue confirmation", lat, lng, now);
@@ -192,6 +195,9 @@ public class ShipmentStateMachine {
             ShipmentStatus followUp = shipment.getRescueCount() >= MAX_RESCUE_COUNT
                     ? ShipmentStatus.RETURN_INITIATED
                     : ShipmentStatus.ON_HOLD_FOR_RETURN;
+            if (followUp == ShipmentStatus.ON_HOLD_FOR_RETURN) {
+                shipment.markOnHoldForReturn(now, now.plus(java.time.Duration.ofHours(24)));
+            }
             shipment.transitionToStatus(followUp);
             recordEvent(shipment, followUp, actor, eventHub, reasonCode,
                     followUp == ShipmentStatus.RETURN_INITIATED
@@ -228,7 +234,7 @@ public class ShipmentStateMachine {
                 .lng(lng)
                 .occurredAt(occurredAt)
                 .build();
-        trackingEventRepository.save(event);
+        trackingEventRepository.saveAndFlush(event);
         if (outboxPublisherService != null) {
             outboxPublisherService.publishShipmentStatusEvent(
                     shipment,

@@ -198,11 +198,18 @@
                 let diffLine = '';
                 if (isDiscrepancy && diff !== null) {
                     const diffPrefix = diff < 0 ? 'Thiếu ' : 'Thừa ';
+                    const recStatusLabel = h.recoveryStatus === 'RECOVERED'
+                        ? 'Đã thu bù'
+                        : (h.recoveryStatus === 'PENDING_RECOVERY' ? 'Chờ thu hồi' : '');
+                    const recInfo = (diff < 0 && recStatusLabel)
+                        ? ('<div class="mt-1">Trạng thái: <strong>' + recStatusLabel + '</strong> · Đã thu bù: ' + sc.formatVnd(h.recoveredAmount || 0) + ' · Còn thiếu: ' + sc.formatVnd(h.remainingShortageAmount || 0) + '</div>')
+                        : '';
                     diffLine = '<div class="mt-2 p-2 rounded-3" style="background:var(--le-rose-soft);border:1px solid var(--le-rose-line);font-size:12px;">' +
                         '<div class="d-flex justify-content-between align-items-center">' +
                         '<span class="fw-semibold" style="color:var(--le-primary-hover);">Chênh lệch kiểm đếm</span>' +
                         '<strong class="le-tabular" style="color:var(--le-primary-hover);">' + diffPrefix + sc.formatVnd(Math.abs(diff)) + '</strong>' +
                         '</div>' +
+                        recInfo +
                         (h.discrepancyReason ? ('<div class="mt-1 text-muted">Lý do: ' + sc.escapeHtml(h.discrepancyReason) + '</div>') : '') +
                         '</div>';
                 }
@@ -330,7 +337,21 @@
                         '<span>Chênh lệch (' + (diff < 0 ? 'Thiếu' : 'Thừa') + ')</span>' +
                         '<span class="le-tabular">' + sc.formatVnd(Math.abs(diff)) + '</span>' +
                         '</div>' +
+                        (diff < 0
+                            ? ('<div class="mt-1 small">Đã thu bù: <strong>' + sc.formatVnd(d.recoveredAmount || 0) + '</strong> · Còn thiếu: <strong>' + sc.formatVnd(d.remainingShortageAmount || 0) + '</strong></div>')
+                            : '') +
                         '<div class="mt-1 small">Lý do: ' + sc.escapeHtml(d.discrepancyReason || '—') + '</div>' +
+                       '</div>')
+                    : '') +
+                (Array.isArray(d.recoveries) && d.recoveries.length > 0
+                    ? ('<div class="p-2 rounded-3 border small" style="background:var(--le-surface-alt);">' +
+                        '<div class="fw-bold mb-1">Lịch sử thu bù (' + d.recoveries.length + ')</div>' +
+                        d.recoveries.map(function (r) {
+                            return '<div class="d-flex justify-content-between py-1 border-top">' +
+                                '<span>' + sc.escapeHtml(sc.formatDateTime(r.createdAt)) + (r.note ? (' · ' + sc.escapeHtml(r.note)) : '') + '</span>' +
+                                '<strong class="le-tabular" style="color:var(--le-success);">' + sc.formatVnd(r.amount) + '</strong>' +
+                                '</div>';
+                        }).join('') +
                        '</div>')
                     : '') +
                 '<div class="p-2 rounded-3 border small" style="background:var(--le-surface-alt);">' +

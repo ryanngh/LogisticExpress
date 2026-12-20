@@ -68,6 +68,19 @@ public final class LinehaulDtos {
     ) {
     }
 
+    public enum MissingResolutionAction {
+        FOUND_AT_DEST,
+        FOUND_AT_ORIGIN,
+        RETURN_TO_SHOP
+    }
+
+    public record ResolveMissingItemRequest(
+            @NotNull(message = "Resolution action is required")
+            MissingResolutionAction action,
+            String note
+    ) {
+    }
+
     public record ManifestItemResponse(
             UUID id,
             UUID shipmentId,
@@ -75,7 +88,10 @@ public final class LinehaulDtos {
             Instant scanOutAt,
             Instant scanInAt,
             boolean isMissing,
-            boolean isExtra
+            boolean isExtra,
+            String resolutionAction,
+            String resolutionNote,
+            Instant resolvedAt
     ) {
         public static ManifestItemResponse from(ManifestItem item) {
             return new ManifestItemResponse(
@@ -85,7 +101,10 @@ public final class LinehaulDtos {
                     item.getScanOutAt(),
                     item.getScanInAt(),
                     item.isMissing(),
-                    item.isExtra()
+                    item.isExtra(),
+                    item.getResolutionAction(),
+                    item.getResolutionNote(),
+                    item.getResolvedAt()
             );
         }
     }
