@@ -42,7 +42,9 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -89,52 +91,84 @@ public class SettlementService {
         this.realtimePublisher = realtimePublisher;
     }
 
-    public SettlementBatchDetailResponse createDraftBatch(UUID shopId, UUID actorUserId) {
-        try {
-            return transactionTemplate.execute(status -> createDraftBatchInTx(shopId, actorUserId));
-        } catch (DataIntegrityViolationException ex) {
-            throw new ConflictException(
-                    "SETTLEMENT_BATCH_CONFLICT",
-                    "An active settlement batch already exists for this shop or a shipment is already assigned to a batch"
-            );
-        }
+    private record ComputedBatch(
+            List<ComputedItem> eligibleItems,
+            List<ExcludedShipmentPreview> excludedItems,
+            BigDecimal totalCodCollected,
+            BigDecimal totalShippingFeeDeducted,
+            BigDecimal totalReturnFeeDeducted,
+            BigDecimal previousDebt,
+            BigDecimal netPayout
+    ) {
     }
 
-    private SettlementBatchDetailResponse createDraftBatchInTx(UUID shopId, UUID actorUserId) {
-        User actor = userService.getUserEntityById(actorUserId);
-        UserService.requireCentralFinanceAccess(actor);
-        User shop = userService.getUserEntityById(shopId);
-        if (!shop.hasRole(Role.ROLE_SHOP)) {
-            throw new BadRequestException("INVALID_SHOP", "Target user does not have shop role");
-        }
+    private ComputedBatch computeSettlement(
+            UUID shopId,
+            ShopProfile shopProfile,
+            LocalDate fromDate,
+            LocalDate toDate,
+            boolean collectExcluded
+    ) {
+        Instant fromInclusive = fromDate != null ? fromDate.atStartOfDay(VN_ZONE).toInstant() : null;
+        Instant toExclusive = toDate != null ? toDate.plusDays(1).atStartOfDay(VN_ZONE).toInstant() : null;
 
-        // Lock shop_profiles row before aggregating eligible shipments and previous debt
-        ShopProfile shopProfile = userService.getShopProfileForUpdateOrThrow(shopId);
+        List<Shipment> eligible;
+        List<ExcludedShipmentPreview> excluded = new ArrayList<>();
 
-        List<Shipment> eligible = settlementBatchItemRepository.findEligibleShipmentsForSettlement(
-                shopId,
-                ShipmentStatus.DELIVERED,
-                ShipmentStatus.RETURNED,
-                CodTxType.REMITTED_TO_HUB,
-                BigDecimal.ZERO
-        );
-        if (eligible.isEmpty()) {
-            throw new BadRequestException(
-                    "NO_ELIGIBLE_SHIPMENTS",
-                    "No eligible delivered or returned shipments available for settlement"
-            );
+        if (collectExcluded) {
+            List<Shipment> allShopShipments = settlementBatchItemRepository.findAllNonCancelledShipmentsByShopId(
+                    shopId, ShipmentStatus.CANCELLED);
+            Set<UUID> batchedIds = new HashSet<>(settlementBatchItemRepository.findAlreadyBatchedShipmentIdsByShopId(shopId));
+            Set<UUID> remittedIds = new HashSet<>(settlementBatchItemRepository.findRemittedShipmentIdsByShopId(
+                    shopId, CodTxType.REMITTED_TO_HUB));
+            eligible = new ArrayList<>();
+            for (Shipment s : allShopShipments) {
+                Instant created = s.getCreatedAt();
+                boolean inDateRange = (fromInclusive == null || (created != null && !created.isBefore(fromInclusive)))
+                        && (toExclusive == null || (created != null && created.isBefore(toExclusive)));
+                if (batchedIds.contains(s.getId())) {
+                    excluded.add(new ExcludedShipmentPreview(s.getId(), s.getTrackingCode(), s.getCurrentStatus(),
+                            money(s.getCodAmount()), "Đã nằm trong lô đối soát khác"));
+                } else if (!inDateRange) {
+                    excluded.add(new ExcludedShipmentPreview(s.getId(), s.getTrackingCode(), s.getCurrentStatus(),
+                            money(s.getCodAmount()), "Ngoài khoảng ngày đối soát đã chọn"));
+                } else if (s.getCurrentStatus() == ShipmentStatus.RETURNED) {
+                    eligible.add(s);
+                } else if (s.getCurrentStatus() == ShipmentStatus.DELIVERED) {
+                    if (money(s.getAmountToCollect()).compareTo(BigDecimal.ZERO) == 0 || remittedIds.contains(s.getId())) {
+                        eligible.add(s);
+                    } else {
+                        excluded.add(new ExcludedShipmentPreview(s.getId(), s.getTrackingCode(), s.getCurrentStatus(),
+                                money(s.getCodAmount()), "Shipper chưa nộp tiền COD về Hub (chưa có REMITTED_TO_HUB)"));
+                    }
+                } else {
+                    excluded.add(new ExcludedShipmentPreview(s.getId(), s.getTrackingCode(), s.getCurrentStatus(),
+                            money(s.getCodAmount()), "Chưa hoàn tất giao/hoàn (" + s.getCurrentStatus().name() + ")"));
+                }
+            }
+        } else {
+            eligible = settlementBatchItemRepository.findEligibleShipmentsForSettlement(
+                    shopId,
+                    ShipmentStatus.DELIVERED,
+                    ShipmentStatus.RETURNED,
+                    CodTxType.REMITTED_TO_HUB,
+                    BigDecimal.ZERO
+            ).stream().filter(s -> {
+                Instant created = s.getCreatedAt();
+                boolean inFrom = fromInclusive == null || (created != null && !created.isBefore(fromInclusive));
+                boolean inTo = toExclusive == null || (created != null && created.isBefore(toExclusive));
+                return inFrom && inTo;
+            }).toList();
         }
 
         BigDecimal totalCodCollected = ZERO_MONEY;
         BigDecimal totalShippingFeeDeducted = ZERO_MONEY;
         BigDecimal totalReturnFeeDeducted = ZERO_MONEY;
-
         List<ComputedItem> computedItems = new ArrayList<>(eligible.size());
         for (Shipment shipment : eligible) {
             BigDecimal itemCod;
             BigDecimal itemShippingFeeDeducted;
             BigDecimal itemReturnFeeDeducted;
-
             if (shipment.getCurrentStatus() == ShipmentStatus.DELIVERED) {
                 itemCod = money(shipment.getCodAmount());
                 itemShippingFeeDeducted = shipment.getFeePayer() == FeePayer.SENDER
@@ -146,7 +180,6 @@ public class SettlementService {
                 itemShippingFeeDeducted = money(shipment.getShippingFee());
                 itemReturnFeeDeducted = money(shipment.getReturnFee());
             }
-
             totalCodCollected = totalCodCollected.add(itemCod);
             totalShippingFeeDeducted = totalShippingFeeDeducted.add(itemShippingFeeDeducted);
             totalReturnFeeDeducted = totalReturnFeeDeducted.add(itemReturnFeeDeducted);
@@ -161,6 +194,147 @@ public class SettlementService {
                 .subtract(totalShippingFeeDeducted)
                 .subtract(totalReturnFeeDeducted)
                 .subtract(previousDebt));
+
+        return new ComputedBatch(computedItems, excluded, totalCodCollected, totalShippingFeeDeducted,
+                totalReturnFeeDeducted, previousDebt, netPayout);
+    }
+
+    @Transactional(readOnly = true)
+    public SettlementPreviewResponse previewDraftBatch(
+            UUID shopId,
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID actorUserId
+    ) {
+        User actor = userService.getUserEntityById(actorUserId);
+        if (!actor.hasRole(Role.ROLE_ADMIN)) {
+            UserService.requireCentralFinanceAccess(actor);
+        }
+        User shop = userService.getUserEntityById(shopId);
+        if (!shop.hasRole(Role.ROLE_SHOP)) {
+            throw new BadRequestException("INVALID_SHOP", "Target user does not have shop role");
+        }
+        ShopProfile sp = shop.getShopProfile();
+        if (sp == null) {
+            throw new BadRequestException("SHOP_PROFILE_MISSING", "Shop chưa có hồ sơ cấu hình");
+        }
+
+        ComputedBatch cb = computeSettlement(shopId, sp, fromDate, toDate, true);
+        List<String> warnings = new ArrayList<>();
+        boolean missingBankAcc = sp.getBankAccountNo() == null || sp.getBankAccountNo().isBlank();
+        boolean missingBankMeta = sp.getBankName() == null || sp.getBankName().isBlank()
+                || sp.getBankAccountHolder() == null || sp.getBankAccountHolder().isBlank();
+        if (missingBankAcc) {
+            warnings.add("Shop chưa cập nhật số tài khoản ngân hàng — không thể thanh toán nếu thực chuyển > 0.");
+        } else if (missingBankMeta) {
+            warnings.add("Shop còn thiếu tên ngân hàng hoặc tên chủ tài khoản.");
+        }
+        if (cb.eligibleItems().isEmpty()) {
+            warnings.add("Không có vận đơn đủ điều kiện đối soát trong khoảng đã chọn.");
+        }
+        if (settlementBatchRepository.findByShopIdAndStatusIn(shopId, List.of(SettlementStatus.DRAFT, SettlementStatus.CONFIRMED)).isPresent()) {
+            warnings.add("Shop đang có một lô đối soát DRAFT/CONFIRMED chưa hoàn tất.");
+        }
+        if (cb.previousDebt().compareTo(BigDecimal.ZERO) > 0) {
+            warnings.add("Shop có công nợ cũ " + cb.previousDebt() + " đ sẽ được cấn trừ vào lô này.");
+        }
+        if (cb.netPayout().compareTo(BigDecimal.ZERO) < 0) {
+            warnings.add("Thực chuyển âm (" + cb.netPayout() + " đ) — khoản chênh sẽ ghi tăng công nợ Shop sau khi thanh toán.");
+        }
+        boolean eligibleForPayout = !cb.eligibleItems().isEmpty()
+                && (cb.netPayout().compareTo(BigDecimal.ZERO) <= 0 || !missingBankAcc);
+
+        List<EligibleShipmentPreview> eligiblePreviews = cb.eligibleItems().stream()
+                .map(ci -> new EligibleShipmentPreview(
+                        ci.shipment().getId(),
+                        ci.shipment().getTrackingCode(),
+                        ci.shipment().getCurrentStatus(),
+                        ci.shipment().getFeePayer(),
+                        ci.codAmount(),
+                        ci.shippingFeeDeducted(),
+                        ci.returnFeeDeducted(),
+                        ci.shipment().getCreatedAt()
+                ))
+                .toList();
+
+        return new SettlementPreviewResponse(
+                shop.getId(),
+                shop.getUsername(),
+                sp.getShopName(),
+                sp.getBankName(),
+                sp.getBankAccountNo(),
+                sp.getBankAccountHolder(),
+                fromDate,
+                toDate,
+                cb.eligibleItems().size(),
+                cb.excludedItems().size(),
+                cb.totalCodCollected(),
+                cb.totalShippingFeeDeducted(),
+                cb.totalReturnFeeDeducted(),
+                ZERO_MONEY,
+                cb.previousDebt(),
+                cb.netPayout(),
+                eligibleForPayout,
+                warnings,
+                eligiblePreviews,
+                cb.excludedItems()
+        );
+    }
+
+    public SettlementBatchDetailResponse createDraftBatch(UUID shopId, UUID actorUserId) {
+        return createDraftBatch(new CreateSettlementBatchRequest(shopId), actorUserId);
+    }
+
+    public SettlementBatchDetailResponse createDraftBatch(CreateSettlementBatchRequest request, UUID actorUserId) {
+        try {
+            return transactionTemplate.execute(status -> createDraftBatchInTx(request, actorUserId));
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictException(
+                    "SETTLEMENT_BATCH_CONFLICT",
+                    "An active settlement batch already exists for this shop or a shipment is already assigned to a batch"
+            );
+        }
+    }
+
+    private SettlementBatchDetailResponse createDraftBatchInTx(CreateSettlementBatchRequest request, UUID actorUserId) {
+        UUID shopId = request.shopId();
+        User actor = userService.getUserEntityById(actorUserId);
+        UserService.requireCentralFinanceAccess(actor);
+        User shop = userService.getUserEntityById(shopId);
+        if (!shop.hasRole(Role.ROLE_SHOP)) {
+            throw new BadRequestException("INVALID_SHOP", "Target user does not have shop role");
+        }
+
+        // Lock shop_profiles row before aggregating eligible shipments and previous debt
+        ShopProfile shopProfile = userService.getShopProfileForUpdateOrThrow(shopId);
+
+        ComputedBatch cb = computeSettlement(shopId, shopProfile, request.fromDate(), request.toDate(), false);
+        if (cb.eligibleItems().isEmpty()) {
+            throw new BadRequestException(
+                    "NO_ELIGIBLE_SHIPMENTS",
+                    "No eligible delivered or returned shipments available for settlement"
+            );
+        }
+        if (request.expectedEligibleCount() != null && cb.eligibleItems().size() != request.expectedEligibleCount()) {
+            throw new ConflictException(
+                    "PREVIEW_STALE",
+                    "Số lượng đơn đủ điều kiện đã thay đổi sau khi xem trước (dự kiến "
+                            + request.expectedEligibleCount() + ", hiện tại " + cb.eligibleItems().size() + "). Vui lòng xem trước lại."
+            );
+        }
+        if (request.expectedNetPayout() != null && cb.netPayout().compareTo(money(request.expectedNetPayout())) != 0) {
+            throw new ConflictException(
+                    "PREVIEW_STALE",
+                    "Số tiền thực chuyển dự kiến đã thay đổi sau khi xem trước. Vui lòng xem trước lại trước khi tạo lô."
+            );
+        }
+
+        List<ComputedItem> computedItems = cb.eligibleItems();
+        BigDecimal totalCodCollected = cb.totalCodCollected();
+        BigDecimal totalShippingFeeDeducted = cb.totalShippingFeeDeducted();
+        BigDecimal totalReturnFeeDeducted = cb.totalReturnFeeDeducted();
+        BigDecimal previousDebt = cb.previousDebt();
+        BigDecimal netPayout = cb.netPayout();
 
         SettlementBatch batch = SettlementBatch.builder()
                 .code(generateUniqueBatchCode())
@@ -311,10 +485,9 @@ public class SettlementService {
             userService.saveShopProfile(shopProfile);
         }
 
-        batch.markPaid(Instant.now());
+        batch.markPaid(Instant.now(), ref);
         SettlementBatch paidBatch = settlementBatchRepository.saveAndFlush(batch);
 
-        // ponytail: persist bank ref on cod_transactions.reason without schema migration; add column on settlement_batches if 0-COD batches need persisted bank refs
         String txReason = ref != null ? "CK: " + ref : null;
         List<CodTransaction> settledTxs = items.stream()
                 .filter(item -> item.getShipment().getCurrentStatus() == ShipmentStatus.DELIVERED

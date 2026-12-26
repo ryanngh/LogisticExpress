@@ -432,11 +432,23 @@
         let baseFeeSum = 0;
         let insFeeSum = 0;
         state.shipments.forEach(function (s) {
+            if (s.currentStatus === 'CANCELLED') return;
             baseFeeSum += Number(s.baseFee || 0);
             insFeeSum += Number(s.insuranceFee || 0);
-            if (!kpi) shippingRevenue += Number(s.shippingFee || 0);
+            if (!kpi) {
+                shippingRevenue += Number(s.shippingFee || 0);
+                if (s.currentStatus === 'RETURNED') {
+                    shippingRevenue += Number(s.returnFee || 0);
+                }
+            }
         });
         setText('kpi-total-revenue', formatCompactVnd(shippingRevenue));
+        if (state.analytics && state.analytics.kpi) {
+            const k = state.analytics.kpi;
+            setText('sla-count-overdue', c.formatNumber(k.slaOverdue || 0));
+            setText('sla-count-at-risk', c.formatNumber(k.slaAtRisk || 0));
+            setText('sla-count-on-track', c.formatNumber(k.slaOnTrack || 0));
+        }
         if (state.shipments.length > 0) {
             setText('kpi-revenue-sub', 'Cước ' + formatCompactVnd(baseFeeSum) + ' · BH ' + formatCompactVnd(insFeeSum));
         } else {
@@ -827,7 +839,8 @@
         const c = global.opsCommon;
         const kpi = (state.analytics && state.analytics.kpi) || null;
         const totalRevenue = kpi ? Number(kpi.totalShippingRevenue || 0) : state.shipments.reduce(function (acc, s) {
-            return acc + Number(s.shippingFee || 0);
+            if (s.currentStatus === 'CANCELLED') return acc;
+            return acc + Number(s.shippingFee || 0) + (s.currentStatus === 'RETURNED' ? Number(s.returnFee || 0) : 0);
         }, 0);
 
         if (state.shipments.length === 0 && totalRevenue === 0) {
@@ -841,7 +854,8 @@
         let insSum = 0;
         const dayMap = {};
         state.shipments.forEach(function (s) {
-            const fee = Number(s.shippingFee || 0);
+            if (s.currentStatus === 'CANCELLED') return;
+            const fee = Number(s.shippingFee || 0) + (s.currentStatus === 'RETURNED' ? Number(s.returnFee || 0) : 0);
             baseSum += Number(s.baseFee || 0);
             insSum += Number(s.insuranceFee || 0);
             if (s.createdAt) {

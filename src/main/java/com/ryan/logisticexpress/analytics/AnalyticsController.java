@@ -61,7 +61,10 @@ public class AnalyticsController {
                     kpi.optimizedDistanceKm(),
                     kpi.distanceSavedKm(),
                     kpi.distanceSavedPercent(),
-                    kpi.totalTimeWindowViolations()
+                    kpi.totalTimeWindowViolations(),
+                    kpi.slaOnTrack(),
+                    kpi.slaAtRisk(),
+                    kpi.slaOverdue()
             );
             response = new AnalyticsOverviewResponse(
                     response.fromDate(),

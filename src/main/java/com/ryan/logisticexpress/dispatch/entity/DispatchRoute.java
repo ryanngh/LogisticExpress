@@ -45,9 +45,8 @@ public class DispatchRoute {
     @Builder.Default
     private RouteStatus status = RouteStatus.PLANNED;
 
-    @Builder.Default
-    @Column(name = "optimized_distance_km", nullable = false, precision = 10, scale = 2)
-    private BigDecimal optimizedDistanceKm = BigDecimal.ZERO;
+    @Column(name = "optimized_distance_km", precision = 10, scale = 2)
+    private BigDecimal optimizedDistanceKm;
 
     @Builder.Default
     @Column(name = "total_parcels", nullable = false)
@@ -72,5 +71,9 @@ public class DispatchRoute {
 
     public void markHandedOver() {
         this.status = RouteStatus.HANDED_OVER;
+    }
+
+    public void markCancelled() {
+        this.status = RouteStatus.CANCELLED;
     }
 }

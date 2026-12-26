@@ -443,8 +443,8 @@
         if (typeof global.apiFetch !== 'function') return;
         try {
             const [balRes, tasksRes] = await Promise.all([
-                global.apiFetch('/api/shipper/cod/balance'),
-                global.apiFetch('/api/shipper/tasks')
+                global.apiFetch('/api/shipper/cod/balance', { cache: 'no-store' }),
+                global.apiFetch('/api/shipper/tasks', { cache: 'no-store' })
             ]);
             if (balRes && balRes.ok) {
                 const bal = await balRes.json();

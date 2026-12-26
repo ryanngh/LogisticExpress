@@ -105,9 +105,23 @@ public class OpsPageController {
 
             BigDecimal cod = safeAmount(shipment.codAmount());
             BigDecimal shippingFee = safeAmount(shipment.shippingFee());
-            BigDecimal netPayout = shipment.feePayer() == FeePayer.RECEIVER
-                    ? cod
-                    : cod.subtract(shippingFee);
+            BigDecimal returnFee = safeAmount(shipment.returnFee());
+            BigDecimal netPayout;
+            String netPayoutFormula;
+            if (shipment.currentStatus() == ShipmentStatus.CANCELLED) {
+                netPayout = BigDecimal.ZERO;
+                netPayoutFormula = "Đơn đã hủy";
+            } else if (shipment.currentStatus() == ShipmentStatus.RETURNED) {
+                netPayout = shippingFee.add(returnFee).negate();
+                netPayoutFormula = "−(cước + phí hoàn)";
+            } else if (shipment.feePayer() == FeePayer.RECEIVER) {
+                netPayout = cod;
+                netPayoutFormula = "= COD";
+            } else {
+                netPayout = cod.subtract(shippingFee);
+                netPayoutFormula = "COD − cước";
+            }
+            boolean isNegativeNet = netPayout.signum() < 0;
 
             model.addAttribute("notFound", false);
             model.addAttribute("shipment", shipment);
@@ -128,6 +142,12 @@ public class OpsPageController {
 
             model.addAttribute("createdAtFormatted", formatVnTime(shipment.createdAt()));
             model.addAttribute("deliveredAtFormatted", formatVnTime(shipment.deliveredAt()));
+            model.addAttribute("onHoldAtFormatted", formatVnTime(shipment.onHoldAt()));
+            model.addAttribute("rescueDeadlineFormatted", formatVnTime(shipment.rescueDeadline()));
+            model.addAttribute("slaDeadlineFormatted", formatVnTime(shipment.slaDeadline()));
+            boolean isAdminOrDispatcher = auth != null && auth.getAuthorities().stream()
+                    .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()) || "ROLE_DISPATCHER".equals(a.getAuthority()));
+            model.addAttribute("canRescueOps", shipment.currentStatus() == ShipmentStatus.ON_HOLD_FOR_RETURN && isAdminOrDispatcher);
             model.addAttribute("pickupAddressText", formatAddress(shipment.pickupAddress()));
             model.addAttribute("deliveryAddressText", formatAddress(shipment.deliveryAddress()));
 
@@ -139,6 +159,8 @@ public class OpsPageController {
             model.addAttribute("returnFeeFormatted", formatVnd(shipment.returnFee()));
             model.addAttribute("amountToCollectFormatted", formatVnd(shipment.amountToCollect()));
             model.addAttribute("netPayoutFormatted", formatVnd(netPayout));
+            model.addAttribute("isNegativeNet", isNegativeNet);
+            model.addAttribute("netPayoutFormula", netPayoutFormula);
         } catch (ShipmentNotFoundException ex) {
             model.addAttribute("notFound", true);
             model.addAttribute("shipment", null);

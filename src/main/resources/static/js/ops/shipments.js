@@ -162,21 +162,21 @@
                 deliveryLabel = 'Chưa giao';
                 break;
             case 'AT_ORIGIN_HUB':
-                orderLabel = 'Đang vận chuyển';
+                orderLabel = 'Tại Hub gốc';
                 orderCls = 'le-badge-teal';
                 locationLabel = s.currentHubName || s.originHubName || 'Hub gốc';
                 locationPillCls = 'is-at-hub';
                 deliveryLabel = 'Chưa giao';
                 break;
             case 'IN_LINEHAUL':
-                orderLabel = 'Đang vận chuyển';
+                orderLabel = 'Đang trung chuyển';
                 orderCls = 'le-badge-info';
                 locationLabel = s.currentHubName || 'Hub trung chuyển';
                 locationPillCls = 'is-at-hub';
                 deliveryLabel = 'Chưa giao';
                 break;
             case 'AT_DEST_HUB':
-                orderLabel = 'Đang vận chuyển';
+                orderLabel = 'Tại Hub đích';
                 orderCls = 'le-badge-teal';
                 locationLabel = s.currentHubName || s.destHubName || 'Hub đích';
                 locationPillCls = 'is-at-hub';
@@ -405,7 +405,7 @@
                 document.getElementById('f-to-date')?.value
             );
             tbody.innerHTML =
-                '<tr><td colspan="7" class="text-center py-5">' +
+                '<tr><td colspan="8" class="text-center py-5">' +
                 '<div class="fw-semibold mb-1">' + (hasFilter ? 'Không tìm thấy vận đơn phù hợp' : 'Chưa có vận đơn nào trong hệ thống') + '</div>' +
                 '<div class="small text-muted mb-3">' + (hasFilter ? 'Thử thay đổi mã vận đơn, trạng thái, vị trí hoặc khoảng thời gian tìm kiếm.' : 'Vận đơn do Shop tạo mới sẽ tự động xuất hiện tại đây.') + '</div>' +
                 (hasFilter ? '<button type="button" class="le-btn le-btn-tertiary" data-action="clear-filters">Xóa toàn bộ bộ lọc</button>' : '') +
@@ -467,6 +467,7 @@
 
             return '<tr>' +
                 // 1. Mã vận đơn & Dịch vụ
+                '<td><input type="checkbox" class="form-check-input ship-row-chk" value="' + esc(s.trackingCode) + '" aria-label="Chọn vận đơn ' + esc(s.trackingCode) + '"></td>' +
                 '<td>' +
                     '<div class="le-ship-code-row">' +
                         '<a href="' + detailUrl + '" class="fw-bold font-monospace text-decoration-none" style="color:var(--le-primary-hover);">' +
@@ -506,6 +507,9 @@
                 '<td>' +
                     '<div class="le-status-stack">' +
                         '<span class="le-badge ' + stateMeta.orderCls + '">' + esc(stateMeta.orderLabel) + '</span>' +
+                        (s.currentStatus === 'ON_HOLD_FOR_RETURN' && s.rescueDeadline
+                            ? '<div class="mt-1"><span class="le-badge le-badge-danger le-tabular" style="font-size:10.5px;" data-rescue-deadline="' + esc(s.rescueDeadline) + '" data-server-time="' + esc(s.serverTime || '') + '">Cứu đơn: --:--:--</span></div>'
+                            : '') +
                         '<div class="le-status-meta">Vị trí: <strong class="text-dark">' + esc(stateMeta.locationLabel) + '</strong></div>' +
                         '<div class="le-status-meta">Giao hàng: ' + esc(stateMeta.deliveryLabel) + '</div>' +
                     '</div>' +
@@ -517,10 +521,11 @@
                     '<div class="small text-muted mt-1">Cước vận chuyển: <span class="text-dark fw-semibold">' + esc(c.formatVnd(s.shippingFee)) + '</span></div>' +
                     '<div style="font-size:11px;color:var(--le-muted);">' + esc(feePayerLabel) + '</div>' +
                 '</td>' +
-                // 6. Thời gian tạo (giữ trung thực vì API chưa có updatedAt)
+                // 6. Thời gian tạo + Cảnh báo SLA theo serverTime
                 '<td class="small le-tabular">' +
                     '<div class="fw-semibold text-dark">' + esc(formatDateTimeCompact(s.createdAt)) + '</div>' +
-                    (relAge ? '<div class="text-muted mt-1" style="font-size:11px;">' + esc(relAge) + (isOverdueOpen ? ' · <span class="fw-semibold" style="color:var(--le-primary-hover);">Quá 48h</span>' : '') + '</div>' : '') +
+                    (relAge ? '<div class="text-muted mt-1" style="font-size:11px;">' + esc(relAge) + '</div>' : '') +
+                    renderSlaBadgeHtml(s, esc) +
                 '</td>' +
                 // 7. Thao tác (tooltip rõ ràng + menu ...)
                 '<td class="text-end">' +
@@ -545,6 +550,158 @@
 
         refreshIcons();
         initTooltips();
+        tickOpsRescueBadges();
+        syncBatchPrintSelection();
+    }
+
+    function syncBatchPrintSelection() {
+        const checked = document.querySelectorAll('.ship-row-chk:checked');
+        const btn = document.getElementById('btn-batch-print-a6');
+        const cnt = document.getElementById('batch-a6-count');
+        if (cnt) cnt.textContent = String(checked.length);
+        if (btn) btn.classList.toggle('d-none', checked.length === 0);
+    }
+
+    function buildA6LabelHtml(detail, esc, c) {
+        const s = detail.shipment || {};
+        const origin = s.originHubName || (s.pickupAddress && s.pickupAddress.provinceName) || 'Gốc';
+        const dest = s.destHubName || (s.deliveryAddress && s.deliveryAddress.provinceName) || 'Đích';
+        const payer = s.feePayer === 'RECEIVER' ? 'NN trả cước' : 'Shop trả cước';
+        const barcode = detail.barcodeBase64 ? ('<img src="data:image/png;base64,' + detail.barcodeBase64 + '" alt="Barcode" class="le-a6-barcode-img mx-auto">') : '';
+        const qr = detail.qrCodeBase64 ? ('<img src="data:image/png;base64,' + detail.qrCodeBase64 + '" alt="QR Code" class="le-a6-qr-img">') : '';
+        return '<div class="le-a6-sheet">' +
+            '<div class="d-flex justify-content-between align-items-center pb-1 mb-1" style="border-bottom:1.5px solid #000;">' +
+                '<div><div class="fw-bold" style="font-size:13px;">UTE EXPRESS</div><div style="font-size:10px;text-transform:uppercase;">' + esc(s.serviceTypeName || s.serviceTypeCode || 'TIÊU CHUẨN') + '</div></div>' +
+                '<div class="text-end"><div class="fw-bold font-monospace" style="font-size:11px;">' + esc(s.trackingCode) + '</div></div>' +
+            '</div>' +
+            '<div class="text-center py-1">' + barcode + '<div class="fw-bold font-monospace mt-1" style="font-size:12px;">' + esc(s.trackingCode) + '</div></div>' +
+            '<div class="text-center py-1 my-1 fw-bold" style="border-top:1.5px solid #000;border-bottom:1.5px solid #000;font-size:12px;">' + esc(origin) + ' &rarr; ' + esc(dest) + '</div>' +
+            '<div style="font-size:10.5px;">' +
+                '<div class="pb-1 mb-1" style="border-bottom:1px solid #000;"><strong>TỪ:</strong> ' + esc(s.senderName || '—') + ' · ' + esc(s.senderPhone || '—') + '<div>' + esc(formatFullAddress(s.pickupAddress)) + '</div></div>' +
+                '<div class="pb-1 mb-1" style="border-bottom:1px solid #000;"><strong>ĐẾN:</strong> ' + esc(s.receiverName || '—') + ' · ' + esc(s.receiverPhone || '—') + '<div>' + esc(formatFullAddress(s.deliveryAddress)) + '</div></div>' +
+            '</div>' +
+            '<div class="d-flex justify-content-between align-items-center gap-2 pt-1">' +
+                '<div style="font-size:10px;"><div class="fw-bold text-uppercase" style="font-size:9px;">Thu hộ COD: ' + esc(c.formatVnd(s.codAmount || 0)) + '</div>' +
+                '<div class="fw-bold" style="font-size:16px;line-height:1.15;">' + esc(c.formatVnd(s.amountToCollect || 0)) + '</div>' +
+                '<div style="font-size:9.5px;">KL: ' + esc(c.formatNumber(s.chargeableWeightGram || 0)) + ' g · ' + esc(payer) + '</div></div>' +
+                qr +
+            '</div>' +
+        '</div>';
+    }
+
+    let opsBatchA6Modal = null;
+    async function openBatchPrintA6Modal() {
+        const codes = Array.from(document.querySelectorAll('.ship-row-chk:checked')).map(function (el) { return el.value; }).filter(Boolean);
+        if (codes.length === 0) return;
+        const btn = document.getElementById('btn-batch-print-a6');
+        if (btn) btn.disabled = true;
+        try {
+            const details = await Promise.all(codes.map(async function (code) {
+                const res = await global.apiFetch('/api/ops/shipments/code/' + encodeURIComponent(code));
+                return res.ok ? await res.json() : null;
+            }));
+            const valid = details.filter(Boolean);
+            if (valid.length === 0) {
+                showPageAlert('danger', 'Không tải được dữ liệu tem cho các đơn đã chọn.');
+                return;
+            }
+            const esc = global.opsCommon.escapeHtml;
+            const html = valid.map(function (d) { return buildA6LabelHtml(d, esc, global.opsCommon); }).join('');
+            const printRoot = document.getElementById('batch-a6-print-root');
+            const preview = document.getElementById('ops-batch-a6-preview');
+            if (printRoot) printRoot.innerHTML = html;
+            if (preview) preview.innerHTML = html;
+            if (!opsBatchA6Modal && global.bootstrap) {
+                const el = document.getElementById('opsBatchA6Modal');
+                if (el) opsBatchA6Modal = new global.bootstrap.Modal(el);
+            }
+            opsBatchA6Modal?.show();
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
+    function formatOpsHms(sec) {
+        const clamped = Math.max(0, Math.floor(sec));
+        const h = Math.floor(clamped / 3600);
+        const m = Math.floor((clamped % 3600) / 60);
+        const s = clamped % 60;
+        return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    }
+
+    function formatSlaRemaining(sec) {
+        if (sec == null || isNaN(sec)) return '';
+        const abs = Math.abs(Math.floor(sec));
+        const d = Math.floor(abs / 86400);
+        const h = Math.floor((abs % 86400) / 3600);
+        const m = Math.floor((abs % 3600) / 60);
+        if (d > 0) return d + 'n ' + h + 'g';
+        if (h > 0) return h + 'g ' + m + 'p';
+        return Math.max(1, m) + 'p';
+    }
+
+    function computeSlaMeta(status, deadlineIso, serverOffsetMs) {
+        if (status === 'CANCELLED') return { key: 'CANCELLED', label: 'Đã hủy', cls: 'le-badge-neutral', remText: '' };
+        if (status === 'DELIVERED' || status === 'RETURNED') return { key: 'COMPLETED', label: 'Đã xử lý', cls: 'le-badge-neutral', remText: '' };
+        if (!deadlineIso) return { key: 'ON_TRACK', label: 'Đúng SLA', cls: 'le-badge-success', remText: '' };
+        const dlMs = Date.parse(deadlineIso);
+        if (isNaN(dlMs)) return { key: 'ON_TRACK', label: 'Đúng SLA', cls: 'le-badge-success', remText: '' };
+        const remSec = Math.floor((dlMs - (Date.now() + serverOffsetMs)) / 1000);
+        if (remSec <= 0) return { key: 'OVERDUE', label: 'Quá hạn SLA', cls: 'le-badge-danger', remText: 'Trễ ' + formatSlaRemaining(remSec) };
+        if (remSec <= 4 * 3600) return { key: 'AT_RISK', label: 'Sắp trễ SLA', cls: 'le-badge-warning', remText: 'Còn ' + formatSlaRemaining(remSec) };
+        return { key: 'ON_TRACK', label: 'Đúng SLA', cls: 'le-badge-success', remText: 'Còn ' + formatSlaRemaining(remSec) };
+    }
+
+    function renderSlaBadgeHtml(s, esc) {
+        const srvMs = s.serverTime ? Date.parse(s.serverTime) : Date.now();
+        const offsetMs = (isNaN(srvMs) ? Date.now() : srvMs) - Date.now();
+        const meta = computeSlaMeta(s.currentStatus, s.slaDeadline, offsetMs);
+        const dlText = s.slaDeadline ? ('Hạn SLA: ' + formatDateTimeCompact(s.slaDeadline)) : 'Chưa gắn hạn SLA';
+        return '<div class="mt-1">' +
+            '<span class="le-badge ' + meta.cls + ' le-tabular" style="font-size:10.5px;" ' +
+            'data-sla-status="' + esc(s.currentStatus || '') + '" ' +
+            'data-sla-deadline="' + esc(s.slaDeadline || '') + '" ' +
+            'data-sla-offset-ms="' + String(offsetMs) + '" ' +
+            'data-ship-tooltip="1" title="' + esc(dlText) + '">' +
+            esc(meta.label) + (meta.remText ? (' · ' + esc(meta.remText)) : '') +
+            '</span></div>';
+    }
+
+    function tickOpsSlaBadges() {
+        document.querySelectorAll('[data-sla-deadline]').forEach(function (el) {
+            const st = el.getAttribute('data-sla-status') || '';
+            const dl = el.getAttribute('data-sla-deadline') || '';
+            const offsetMs = Number(el.getAttribute('data-sla-offset-ms') || 0);
+            const meta = computeSlaMeta(st, dl, offsetMs);
+            el.className = 'le-badge ' + meta.cls + ' le-tabular';
+            el.textContent = meta.label + (meta.remText ? (' · ' + meta.remText) : '');
+        });
+    }
+
+    function tickOpsRescueBadges() {
+        document.querySelectorAll('[data-rescue-deadline]').forEach(function (el) {
+            const dlStr = el.getAttribute('data-rescue-deadline') || '';
+            const dlMs = dlStr ? Date.parse(dlStr) : NaN;
+            if (isNaN(dlMs)) return;
+            let offsetMs = Number(el.getAttribute('data-offset-ms'));
+            if (!el.hasAttribute('data-offset-ms')) {
+                const srvStr = el.getAttribute('data-server-time') || '';
+                const srvMs = srvStr ? Date.parse(srvStr) : Date.now();
+                offsetMs = (isNaN(srvMs) ? Date.now() : srvMs) - Date.now();
+                el.setAttribute('data-offset-ms', String(offsetMs));
+            }
+            const remSec = Math.floor((dlMs - (Date.now() + offsetMs)) / 1000);
+            if (remSec <= 0) {
+                el.className = 'le-badge le-badge-danger le-tabular';
+                el.textContent = 'Cứu đơn: Hết hạn';
+            } else if (remSec <= 4 * 3600) {
+                el.className = 'le-badge le-badge-warning le-tabular';
+                el.textContent = 'Cứu đơn: ' + formatOpsHms(remSec);
+            } else {
+                el.className = 'le-badge le-badge-info le-tabular';
+                el.textContent = 'Cứu đơn: ' + formatOpsHms(remSec);
+            }
+        });
     }
 
     function renderPagination() {
@@ -591,7 +748,7 @@
         const tbody = document.getElementById('shipments-table-body');
         if (tbody) {
             tbody.innerHTML =
-                '<tr><td colspan="7" class="py-4"><div class="d-flex flex-column gap-2">' +
+                '<tr><td colspan="8" class="py-4"><div class="d-flex flex-column gap-2">' +
                 '<div class="le-skeleton" style="height:24px;width:100%;"></div>' +
                 '<div class="le-skeleton" style="height:24px;width:95%;"></div>' +
                 '<div class="le-skeleton" style="height:24px;width:90%;"></div>' +
@@ -605,11 +762,13 @@
 
         const trackingCode = (document.getElementById('f-tracking-code')?.value || '').trim();
         const status = document.getElementById('f-status')?.value || '';
+        const slaStatus = document.getElementById('f-sla-status')?.value || '';
         const fromDate = document.getElementById('f-from-date')?.value || '';
         const toDate = document.getElementById('f-to-date')?.value || '';
 
         if (trackingCode) params.set('trackingCode', trackingCode);
         if (status) params.set('status', status);
+        if (slaStatus) params.set('slaStatus', slaStatus);
         if (fromDate) params.set('fromDate', fromDate);
         if (toDate) params.set('toDate', toDate);
 
@@ -843,6 +1002,8 @@
         document.getElementById('f-tracking-code').value = '';
         document.getElementById('f-status').value = '';
         document.getElementById('f-location').value = '';
+        const slaSel = document.getElementById('f-sla-status');
+        if (slaSel) slaSel.value = '';
         document.getElementById('f-from-date').value = '';
         document.getElementById('f-to-date').value = '';
         loadShipments(0);
@@ -857,12 +1018,35 @@
             loadShipments(currentPage);
         });
         document.getElementById('btn-export-shipments-csv')?.addEventListener('click', exportShipmentsCsv);
+        document.getElementById('btn-batch-print-a6')?.addEventListener('click', openBatchPrintA6Modal);
+        document.getElementById('btn-ops-batch-a6-print-now')?.addEventListener('click', function () {
+            document.body.classList.remove('le-print-a4');
+            document.body.classList.add('le-print-a6');
+            global.print();
+            setTimeout(function () { document.body.classList.remove('le-print-a6'); }, 500);
+        });
+        document.getElementById('ship-check-all')?.addEventListener('change', function (e) {
+            document.querySelectorAll('.ship-row-chk').forEach(function (chk) { chk.checked = e.target.checked; });
+            syncBatchPrintSelection();
+        });
+        document.getElementById('shipments-table-body')?.addEventListener('change', function (e) {
+            if (e.target && e.target.classList.contains('ship-row-chk')) syncBatchPrintSelection();
+        });
         document.getElementById('btn-reset-shipment-filters')?.addEventListener('click', resetFilters);
         document.getElementById('btn-open-quick-intake')?.addEventListener('click', function () {
             openIntakeModal(null);
         });
 
         document.getElementById('f-status')?.addEventListener('change', function () {
+            loadShipments(0);
+        });
+        document.getElementById('f-sla-status')?.addEventListener('change', function (e) {
+            try {
+                const url = new URL(global.location.href);
+                if (e.target.value) url.searchParams.set('slaStatus', e.target.value);
+                else url.searchParams.delete('slaStatus');
+                global.history.replaceState({}, '', url.toString());
+            } catch (_) { /* ignore */ }
             loadShipments(0);
         });
         document.getElementById('f-location')?.addEventListener('change', function () {
@@ -943,6 +1127,10 @@
             const sel = document.getElementById('f-status');
             if (sel) sel.value = urlParams.get('status');
         }
+        if (urlParams.get('slaStatus')) {
+            const slaSel = document.getElementById('f-sla-status');
+            if (slaSel) slaSel.value = urlParams.get('slaStatus').toUpperCase();
+        }
         if (urlParams.get('trackingCode')) {
             const inp = document.getElementById('f-tracking-code');
             if (inp) inp.value = urlParams.get('trackingCode');
@@ -950,5 +1138,7 @@
 
         bindEvents();
         loadShipments(0);
+        setInterval(tickOpsRescueBadges, 1000);
+        setInterval(tickOpsSlaBadges, 30000);
     });
 })(window);

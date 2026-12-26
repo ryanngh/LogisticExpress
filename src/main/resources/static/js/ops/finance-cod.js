@@ -31,6 +31,7 @@
     let hoPage = 0;
     let hoTotalPages = 1;
     let hoTotalElements = 0;
+    let hoRecoveryFilter = 'ALL';
 
     let ledgerRows = [];
     let ledgerPage = 0;
@@ -49,7 +50,41 @@
     let confirmModal = null;
     let handoverDetailModal = null;
     let settlementDetailModal = null;
+    let recoverShortageModal = null;
+    let settlementPreviewModal = null;
     let pendingSettlementAction = null;
+    let currentHandoverDetail = null;
+    let currentSettlementDetail = null;
+    let currentPreviewData = null;
+
+    const RECOVERY_META = {
+        NONE: { label: '', cls: '' },
+        PENDING_RECOVERY: { label: 'Chờ thu hồi', cls: 'le-badge-danger' },
+        PARTIAL_RECOVERY: { label: 'Thu hồi một phần', cls: 'le-badge-warning' },
+        RECOVERED: { label: 'Đã thu bù', cls: 'le-badge-success' },
+        OVERAGE: { label: 'Thừa tiền chờ xử lý', cls: 'le-badge-info' }
+    };
+
+    function getHandoverRecoveryBadge(h) {
+        if (!h || h.status !== 'DISCREPANCY') return { key: 'NONE', label: '', cls: '' };
+        const diff = Number(h.discrepancyAmount || 0);
+        const rec = Number(h.recoveredAmount || 0);
+        if (diff > 0) return { key: 'OVERAGE', ...RECOVERY_META.OVERAGE };
+        if (h.recoveryStatus === 'RECOVERED') return { key: 'RECOVERED', ...RECOVERY_META.RECOVERED };
+        if (h.recoveryStatus === 'PENDING_RECOVERY' && rec > 0) return { key: 'PARTIAL_RECOVERY', ...RECOVERY_META.PARTIAL_RECOVERY };
+        if (h.recoveryStatus === 'PENDING_RECOVERY') return { key: 'PENDING_RECOVERY', ...RECOVERY_META.PENDING_RECOVERY };
+        return { key: 'NONE', label: '', cls: '' };
+    }
+
+    function shortHandoverCode(id) {
+        return id ? ('HO-' + String(id).replace(/-/g, '').slice(0, 6).toUpperCase()) : '—';
+    }
+
+    function genIdemKey() {
+        return (global.crypto && global.crypto.randomUUID)
+            ? global.crypto.randomUUID()
+            : ('rec-' + Date.now() + '-' + Math.random().toString(16).slice(2));
+    }
 
     function refreshIcons() {
         if (global.lucide && typeof global.lucide.createIcons === 'function') {
@@ -138,14 +173,20 @@
                 badgeEl.textContent = discCount > 0 ? 'Chênh lệch' : 'Khớp';
             }
         } else {
-            const settled = Number(summaryData.totalSettledToShop || 0);
+            const netPaid = Number(summaryData.totalNetPayoutPaidToShop ?? summaryData.totalSettledToShop ?? 0);
+            const goodsCod = Number(summaryData.totalGoodsCodSettled || 0);
+            const shipDed = Number(summaryData.totalShippingFeeDeducted || 0);
+            const retDed = Number(summaryData.totalReturnFeeDeducted || 0);
             const pendingStl = Number(summaryData.pendingSettlementBatchCount || 0);
             const shopDebt = Number(summaryData.totalShopDebtBalance || 0);
-            set('fin-kpi-fourth', c.formatVnd(settled));
-            set('fin-kpi-fourth-sub', 'Lệch ' + c.formatNumber(discCount) + ' · Chờ TT ' + c.formatNumber(pendingStl) + ' · Nợ ' + c.formatVnd(shopDebt));
+            set('fin-kpi-fourth', c.formatVnd(netPaid));
+            set('fin-kpi-fourth-sub',
+                'COD hàng ' + c.formatVnd(goodsCod) + ' · Cước ' + c.formatVnd(shipDed)
+                + ' · Hoàn ' + c.formatVnd(retDed) + ' · Nợ ' + c.formatVnd(shopDebt)
+                + ' · Chờ TT ' + c.formatNumber(pendingStl));
             if (badgeEl) {
                 badgeEl.className = 'le-dash-meta ' + (discCount > 0 ? 'is-warning' : 'is-good');
-                badgeEl.textContent = discCount > 0 ? (discCount + ' lệch') : 'Đối soát';
+                badgeEl.textContent = discCount > 0 ? (discCount + ' lệch') : 'Thực chuyển';
             }
         }
 
@@ -287,6 +328,7 @@
         if (hubId) qs.set('hubId', hubId);
         if (status) qs.set('status', status);
         if (shiftDate) qs.set('shiftDate', shiftDate);
+        if (hoRecoveryFilter && hoRecoveryFilter !== 'ALL') qs.set('recoveryFilter', hoRecoveryFilter);
 
         const res = await fetchJsonResult('/api/ops/cod/handovers?' + qs.toString());
         if (!res.ok || !res.data) {
@@ -345,22 +387,36 @@
             const confirmBtn = (isOpen && isHubAccountant)
                 ? '<button type="button" class="le-btn le-btn-primary" style="min-height:30px;padding:4px 10px;font-size:12px;" data-cod-action="open-confirm-ho" data-id="' + esc(h.id) + '">Xác nhận</button>'
                 : '';
+            const remShortage = Number(h.remainingShortageAmount || 0);
+            const recoveredAmt = Number(h.recoveredAmount || 0);
+            const canRecover = isHubAccountant && h.status === 'DISCREPANCY' && remShortage > 0 && h.recoveryStatus === 'PENDING_RECOVERY';
+            const recoverBtn = canRecover
+                ? '<button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" data-cod-action="open-recover-ho" data-id="' + esc(h.id) + '">Thu bù</button>'
+                : '';
+            const recMeta = getHandoverRecoveryBadge(h);
+            const recBadgeHtml = (h.status === 'DISCREPANCY' && recMeta.label)
+                ? ' <span class="le-badge ' + recMeta.cls + '" style="font-size:10px;">' + esc(recMeta.label) + '</span>'
+                : '';
+            const shortageDetailHtml = (h.status === 'DISCREPANCY' && variance !== null && variance < 0)
+                ? '<div class="text-muted" style="font-size:11px;">Đã thu: ' + esc(c.formatVnd(recoveredAmt)) + ' · Còn: <strong style="color:' + (remShortage > 0 ? 'var(--le-primary-hover)' : 'var(--le-on-success-container)') + ';">' + esc(c.formatVnd(remShortage)) + '</strong></div>'
+                : '';
 
             const confirmedBy = h.receivedByStaffUsername
                 ? ('<div>' + esc(h.receivedByStaffFullName || h.receivedByStaffUsername) + '</div><div class="text-muted" style="font-size:11px;">' + esc(c.formatDateTime(h.confirmedAt)) + '</div>')
                 : '<span class="text-muted">—</span>';
 
             return '<tr>' +
-                '<td class="le-tabular small">' + esc(h.shiftDate || '—') + '</td>' +
+                '<td class="le-tabular small"><div class="font-monospace fw-semibold">' + esc(shortHandoverCode(h.id)) + '</div><div class="text-muted" style="font-size:11px;">' + esc(h.shiftDate || '—') + '</div></td>' +
                 '<td><div class="fw-semibold">' + esc(h.shipperFullName || h.shipperUsername || '—') + '</div><div class="small text-muted">@' + esc(h.shipperUsername || '') + '</div></td>' +
                 '<td class="small"><span class="font-monospace fw-semibold">' + esc(h.hubCode || '—') + '</span></td>' +
                 '<td class="text-end le-tabular fw-semibold">' + esc(c.formatVnd(expected)) + '</td>' +
                 '<td class="text-end le-tabular">' + (remitted != null ? esc(c.formatVnd(remitted)) : '<span class="text-muted">—</span>') + '</td>' +
-                '<td class="text-end le-tabular">' + varianceHtml + '</td>' +
-                '<td><span class="le-badge ' + meta.cls + '">' + esc(meta.label) + '</span></td>' +
+                '<td class="text-end le-tabular">' + varianceHtml + shortageDetailHtml + '</td>' +
+                '<td><span class="le-badge ' + meta.cls + '">' + esc(meta.label) + '</span>' + recBadgeHtml + '</td>' +
                 '<td class="small">' + confirmedBy + '</td>' +
                 '<td class="text-end"><div class="d-inline-flex gap-1">' +
                     '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-cod-action="view-ho" data-id="' + esc(h.id) + '">Chi tiết</button>' +
+                    recoverBtn +
                     confirmBtn +
                 '</div></td>' +
             '</tr>';
@@ -384,6 +440,7 @@
             return;
         }
         const d = res.data;
+        currentHandoverDetail = d;
         const c = global.opsCommon;
         const esc = c.escapeHtml;
         const meta = HANDOVER_META[d.status] || { label: d.status, cls: 'le-badge-neutral' };
@@ -403,11 +460,32 @@
             '</tr>';
         }).join('');
 
+        const remShortage = Number(d.remainingShortageAmount || 0);
+        const recAmt = Number(d.recoveredAmount || 0);
+        const recMeta = getHandoverRecoveryBadge(d);
         const discAlert = d.status === 'DISCREPANCY'
             ? '<div class="alert alert-danger py-2 px-3 small mb-3">' +
                 '<strong>Chênh lệch kiểm đếm (' + (Number(d.discrepancyAmount) < 0 ? 'Thiếu ' : 'Thừa ') + esc(c.formatVnd(Math.abs(Number(d.discrepancyAmount || 0)))) + '):</strong> ' +
                 esc(d.discrepancyReason || '—') +
+                (Number(d.discrepancyAmount) < 0
+                    ? ('<div class="mt-1">Trạng thái thu hồi: <span class="le-badge ' + recMeta.cls + '">' + esc(recMeta.label || 'Chờ thu hồi') + '</span> · Đã thu bù: <strong>' + esc(c.formatVnd(recAmt)) + '</strong> · Còn thiếu: <strong>' + esc(c.formatVnd(remShortage)) + '</strong></div>')
+                    : '') +
               '</div>'
+            : '';
+
+        const recoveries = Array.isArray(d.recoveries) ? d.recoveries : [];
+        const recoveriesHtml = recoveries.length > 0
+            ? '<div class="mt-3"><div class="small fw-semibold mb-1">Lịch sử thu bù thiếu hụt (append-only)</div>' +
+                '<div class="table-responsive"><table class="table table-sm le-table mb-0"><thead><tr><th>Thời gian</th><th>Thu ngân xác nhận</th><th class="text-end">Số tiền thu bù</th><th>Ghi chú</th></tr></thead><tbody>' +
+                recoveries.map(function (r) {
+                    return '<tr>' +
+                        '<td class="small le-tabular text-muted">' + esc(c.formatDateTime(r.createdAt)) + '</td>' +
+                        '<td class="small">' + esc(r.receivedByStaffFullName || r.receivedByStaffUsername || '—') + '</td>' +
+                        '<td class="text-end le-tabular fw-bold" style="color:var(--le-on-success-container);">' + esc(c.formatVnd(r.amount)) + '</td>' +
+                        '<td class="small text-muted">' + esc(r.note || '—') + '</td>' +
+                    '</tr>';
+                }).join('') +
+                '</tbody></table></div></div>'
             : '';
 
         body.innerHTML =
@@ -418,18 +496,29 @@
             discAlert +
             '<div class="row g-2 mb-3 small">' +
                 '<div class="col-6 col-md-3"><div class="le-metric-box p-2"><div class="text-muted">COD dự kiến</div><div class="fw-bold le-tabular">' + esc(c.formatVnd(d.totalCodExpected)) + '</div></div></div>' +
-                '<div class="col-6 col-md-3"><div class="le-metric-box p-2"><div class="text-muted">Thực nhận</div><div class="fw-bold le-tabular">' + (isOpen ? 'Chờ kiểm đếm' : esc(c.formatVnd(d.totalCodRemitted))) + '</div></div></div>' +
+                '<div class="col-6 col-md-3"><div class="le-metric-box p-2"><div class="text-muted">Thực nhận ban đầu</div><div class="fw-bold le-tabular">' + (isOpen ? 'Chờ kiểm đếm' : esc(c.formatVnd(d.totalCodRemitted))) + '</div></div></div>' +
                 '<div class="col-6 col-md-3"><div class="le-metric-box p-2"><div class="text-muted">Người xác nhận</div><div class="fw-semibold">' + esc(d.receivedByStaffFullName || d.receivedByStaffUsername || 'Chưa xác nhận') + '</div></div></div>' +
                 '<div class="col-6 col-md-3"><div class="le-metric-box p-2"><div class="text-muted">Thời gian XN</div><div class="fw-semibold le-tabular">' + esc(d.confirmedAt ? c.formatDateTime(d.confirmedAt) : '—') + '</div></div></div>' +
             '</div>' +
             '<div class="table-responsive"><table class="table table-sm le-table mb-0"><thead><tr><th>Mã vận đơn</th><th>Loại bút toán</th><th class="text-end">Tiền hàng</th><th class="text-end">Cước thu hộ</th><th class="text-end">Tổng ghi sổ</th><th>Ghi chú</th></tr></thead><tbody>' +
             (rowsHtml || '<tr><td colspan="6" class="text-center py-3 text-muted">Không có bút toán chi tiết.</td></tr>') +
-            '</tbody></table></div>';
+            '</tbody></table></div>' +
+            recoveriesHtml;
 
         if (isOpen && isHubAccountant) {
             footer.innerHTML =
                 '<button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Đóng</button>' +
+                '<button type="button" class="le-btn le-btn-tertiary" data-cod-action="print-ho">In biên bản A4</button>' +
                 '<button type="button" class="le-btn le-btn-primary" data-cod-action="switch-to-confirm-ho" data-id="' + esc(d.id) + '">Kiểm đếm &amp; Xác nhận</button>';
+        } else if (isHubAccountant && d.status === 'DISCREPANCY' && remShortage > 0 && d.recoveryStatus === 'PENDING_RECOVERY') {
+            footer.innerHTML =
+                '<button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Đóng</button>' +
+                '<button type="button" class="le-btn le-btn-tertiary" data-cod-action="print-ho">In biên bản A4</button>' +
+                '<button type="button" class="le-btn le-btn-primary" data-cod-action="switch-to-recover-ho" data-id="' + esc(d.id) + '">Thu bù thiếu hụt</button>';
+        } else {
+            footer.innerHTML =
+                '<button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Đóng</button>' +
+                '<button type="button" class="le-btn le-btn-primary" data-cod-action="print-ho">In biên bản A4</button>';
         }
     }
 
@@ -582,13 +671,87 @@
             }
             confirmModal?.hide();
             showAlert('success', hasDiscrepancy
-                ? 'Đã ghi nhận phiếu nộp tiền có chênh lệch và tạo bút toán điều chỉnh trên Sổ cái COD.'
+                ? 'Đã ghi nhận phiếu nộp tiền có chênh lệch trên hồ sơ ca Shipper (không gắn vào Shop).'
                 : 'Đã xác nhận nhận đủ tiền mặt tại Hub và ghi Sổ cái COD.');
             await refreshAllCodData();
         } catch (_) {
             errBox.textContent = 'Lỗi kết nối máy chủ.';
             errBox.classList.remove('d-none');
             errBox.focus();
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    async function openRecoverShortageModal(id) {
+        if (!isHubAccountant) {
+            showAlert('danger', 'Chỉ Thu ngân tại Hub mới được thu bù thiếu hụt Shipper.');
+            return;
+        }
+        const res = await fetchJsonResult('/api/ops/cod/handovers/' + encodeURIComponent(id));
+        if (!res.ok || !res.data) {
+            showAlert('danger', res.message || 'Không thể tải thông tin thiếu hụt.');
+            return;
+        }
+        const d = res.data;
+        const c = global.opsCommon;
+        const remaining = Number(d.remainingShortageAmount || 0);
+        document.getElementById('rs-form-error')?.classList.add('d-none');
+        document.getElementById('rs-handover-id').value = d.id;
+        document.getElementById('rs-remaining-raw').value = String(remaining);
+        document.getElementById('rs-idempotency-key').value = genIdemKey();
+        document.getElementById('rs-subtitle').textContent = 'Shipper: ' + (d.shipperFullName || d.shipperUsername) + ' · Ca ' + d.shiftDate;
+        document.getElementById('rs-recovered-display').textContent = c.formatVnd(d.recoveredAmount || 0);
+        document.getElementById('rs-remaining-display').textContent = c.formatVnd(remaining);
+        const amtInput = document.getElementById('rs-amount');
+        amtInput.value = String(remaining);
+        amtInput.max = String(remaining);
+        document.getElementById('rs-note').value = '';
+        recoverShortageModal?.show();
+    }
+
+    async function handleRecoverShortageSubmit(e) {
+        e.preventDefault();
+        const errBox = document.getElementById('rs-form-error');
+        errBox?.classList.add('d-none');
+        const id = document.getElementById('rs-handover-id').value;
+        const remaining = Number(document.getElementById('rs-remaining-raw').value || 0);
+        const amount = Number(document.getElementById('rs-amount').value);
+        const note = (document.getElementById('rs-note').value || '').trim() || null;
+        const idemKey = document.getElementById('rs-idempotency-key').value || genIdemKey();
+
+        if (!Number.isFinite(amount) || amount <= 0) {
+            errBox.textContent = 'Số tiền thu bù phải > 0.';
+            errBox.classList.remove('d-none');
+            return;
+        }
+        if (amount > remaining) {
+            errBox.textContent = 'Số tiền thu bù không được vượt quá số còn thiếu (' + global.opsCommon.formatVnd(remaining) + ').';
+            errBox.classList.remove('d-none');
+            return;
+        }
+
+        const btn = document.getElementById('btn-recover-shortage-submit');
+        btn.disabled = true;
+        try {
+            const res = await global.apiFetch('/api/ops/cod/handovers/' + encodeURIComponent(id) + '/recover', {
+                method: 'POST',
+                body: { amount: amount, note: note, idempotencyKey: idemKey }
+            });
+            if (!res.ok) {
+                errBox.textContent = await extractMsg(res, 'Không thể ghi nhận thu bù thiếu hụt.');
+                errBox.classList.remove('d-none');
+                return;
+            }
+            const updated = await res.json();
+            recoverShortageModal?.hide();
+            showAlert('success', updated.recoveryStatus === 'RECOVERED'
+                ? 'Đã thu bù đầy đủ khoản thiếu hụt.'
+                : ('Đã ghi nhận thu bù ' + global.opsCommon.formatVnd(amount) + '. Còn thiếu: ' + global.opsCommon.formatVnd(updated.remainingShortageAmount) + '.'));
+            await refreshAllCodData();
+        } catch (_) {
+            errBox.textContent = 'Lỗi kết nối máy chủ.';
+            errBox.classList.remove('d-none');
         } finally {
             btn.disabled = false;
         }
@@ -670,23 +833,241 @@
     }
 
     function exportLedgerCsv() {
-        const rows = ledgerRows.map(function (tx) {
-            return [tx.createdAt, tx.trackingCode, tx.txType, tx.direction || '', tx.amount, tx.shippingFeeCollected, tx.goodsCodAmount, tx.reason || ''];
+        const qs = new URLSearchParams();
+        const hubId = document.getElementById('ledger-hub-filter')?.value || '';
+        const txType = document.getElementById('ledger-type-filter')?.value || '';
+        const fromDate = document.getElementById('ledger-from-filter')?.value || '';
+        const toDate = document.getElementById('ledger-to-filter')?.value || '';
+        if (hubId) qs.set('hubId', hubId);
+        if (txType) qs.set('txType', txType);
+        if (fromDate) qs.set('fromDate', fromDate);
+        if (toDate) qs.set('toDate', toDate);
+        const query = qs.toString();
+        global.location.href = '/api/ops/cod/ledger/export-csv' + (query ? ('?' + query) : '');
+    }
+
+    function printActiveA4Sheet(sheetId) {
+        document.querySelectorAll('.le-a4-print-root').forEach(function (el) {
+            el.classList.toggle('is-active-print', el.id === sheetId);
         });
-        const lines = ['CreatedAt,TrackingCode,TxType,Direction,Amount,ShippingFeeCollected,GoodsCodAmount,Reason'].concat(
-            rows.map(function (r) {
-                return r.map(function (v) { return '"' + String(v ?? '').replace(/"/g, '""') + '"'; }).join(',');
-            })
-        );
-        const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'ute-express-cod-ledger.csv';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
+        document.body.classList.remove('le-print-a6');
+        document.body.classList.add('le-print-a4');
+        global.print();
+        setTimeout(function () {
+            document.body.classList.remove('le-print-a4');
+            document.querySelectorAll('.le-a4-print-root').forEach(function (el) {
+                el.classList.remove('is-active-print');
+            });
+        }, 500);
+    }
+
+    function printHandoverReceipt(d) {
+        if (!d) return;
+        const sheet = document.getElementById('handover-print-sheet');
+        if (!sheet) return;
+        const c = global.opsCommon;
+        const esc = c.escapeHtml;
+        const printedAt = c.formatDateTime(new Date().toISOString());
+        const diff = d.status === 'OPEN' ? null : Number(d.discrepancyAmount || 0);
+        const diffLabel = diff === null ? 'Chờ kiểm đếm' : (diff === 0 ? '0 đ (Khớp)' : ((diff > 0 ? 'Thừa +' : 'Thiếu −') + c.formatVnd(Math.abs(diff))));
+        const itemRows = (d.items || []).map(function (it, idx) {
+            return '<tr>' +
+                '<td style="text-align:center;">' + (idx + 1) + '</td>' +
+                '<td style="font-family:monospace;font-weight:700;">' + esc(it.trackingCode) + '</td>' +
+                '<td>' + esc((TX_META[it.txType] || {}).label || it.txType) + '</td>' +
+                '<td style="text-align:right;">' + esc(c.formatVnd(it.goodsCodAmount)) + '</td>' +
+                '<td style="text-align:right;">' + esc(c.formatVnd(it.shippingFeeCollected)) + '</td>' +
+                '<td style="text-align:right;font-weight:700;">' + esc(c.formatVnd(it.amount)) + '</td>' +
+            '</tr>';
+        }).join('') || '<tr><td colspan="6" style="text-align:center;">Không có bút toán chi tiết.</td></tr>';
+
+        sheet.innerHTML =
+            '<div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #000;padding-bottom:8px;margin-bottom:12px;">' +
+                '<div><div style="font-size:18px;font-weight:700;">UTE EXPRESS</div><div style="font-size:11px;">Hệ thống Quản lý Chuyển phát Nhanh &amp; Đối soát COD</div></div>' +
+                '<div style="text-align:right;"><div style="font-size:11px;">Mã phiếu: <strong>' + esc(shortHandoverCode(d.id)) + '</strong></div><div style="font-size:11px;">Ngày in: ' + esc(printedAt) + '</div></div>' +
+            '</div>' +
+            '<h1 style="font-size:17px;font-weight:700;text-align:center;margin:8px 0 12px;text-transform:uppercase;">Biên bản bàn giao tiền mặt cuối ca</h1>' +
+            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;font-size:12px;margin-bottom:12px;">' +
+                '<div><strong>Shipper:</strong> ' + esc(d.shipperFullName || d.shipperUsername) + ' (@' + esc(d.shipperUsername) + ')</div>' +
+                '<div><strong>Hub nhận tiền:</strong> ' + esc(d.hubName || d.hubCode) + ' (' + esc(d.hubCode) + ')</div>' +
+                '<div><strong>Ngày / ca làm việc:</strong> ' + esc(d.shiftDate || '—') + '</div>' +
+                '<div><strong>Thời điểm bàn giao:</strong> ' + esc(d.confirmedAt ? c.formatDateTime(d.confirmedAt) : 'Chưa xác nhận') + '</div>' +
+                '<div><strong>Tổng COD phải bàn giao:</strong> ' + esc(c.formatVnd(d.totalCodExpected)) + '</div>' +
+                '<div><strong>Tổng tiền thực nhận:</strong> ' + (d.status === 'OPEN' ? 'Chờ kiểm đếm' : esc(c.formatVnd(d.totalCodRemitted))) + '</div>' +
+                '<div><strong>Số tiền thiếu / thừa:</strong> ' + esc(diffLabel) + '</div>' +
+                '<div><strong>Ghi chú chênh lệch:</strong> ' + esc(d.discrepancyReason || 'Không có') + '</div>' +
+            '</div>' +
+            '<table><thead><tr><th style="width:36px;text-align:center;">STT</th><th>Mã vận đơn</th><th>Loại bút toán</th><th style="text-align:right;">Tiền hàng COD</th><th style="text-align:right;">Cước thu hộ</th><th style="text-align:right;">Tổng ghi sổ</th></tr></thead><tbody>' + itemRows + '</tbody></table>' +
+            '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;text-align:center;margin-top:34px;font-size:12px;">' +
+                '<div><strong>Người bàn giao</strong><div style="font-size:10.5px;">(Ký, ghi rõ họ tên)</div><div style="height:64px;"></div><div>' + esc(d.shipperFullName || d.shipperUsername) + '</div></div>' +
+                '<div><strong>Người nhận</strong><div style="font-size:10.5px;">(Ký, ghi rõ họ tên)</div><div style="height:64px;"></div><div>' + esc(d.receivedByStaffFullName || d.receivedByStaffUsername || '........................') + '</div></div>' +
+                '<div><strong>Người kiểm đếm</strong><div style="font-size:10.5px;">(Ký, ghi rõ họ tên)</div><div style="height:64px;"></div><div>........................</div></div>' +
+            '</div>';
+        printActiveA4Sheet('handover-print-sheet');
+    }
+
+    function printSettlementStatement(b) {
+        if (!b) return;
+        const sheet = document.getElementById('settlement-print-sheet');
+        if (!sheet) return;
+        const c = global.opsCommon;
+        const esc = c.escapeHtml;
+        const printedAt = c.formatDateTime(new Date().toISOString());
+        const itemRows = (b.items || []).map(function (it, idx) {
+            const payerText = it.feePayer === 'RECEIVER' ? 'Người nhận trả' : 'Shop trả';
+            return '<tr>' +
+                '<td style="text-align:center;">' + (idx + 1) + '</td>' +
+                '<td style="font-family:monospace;font-weight:700;">' + esc(it.trackingCode) + '</td>' +
+                '<td>' + esc(it.shipmentStatus) + '</td>' +
+                '<td>' + esc(payerText) + '</td>' +
+                '<td style="text-align:right;">' + esc(c.formatVnd(it.codAmount)) + '</td>' +
+                '<td style="text-align:right;">' + esc(c.formatVnd(it.shippingFeeDeducted)) + '</td>' +
+                '<td style="text-align:right;">' + esc(c.formatVnd(it.returnFeeDeducted)) + '</td>' +
+            '</tr>';
+        }).join('') || '<tr><td colspan="7" style="text-align:center;">Không có vận đơn trong lô.</td></tr>';
+
+        sheet.innerHTML =
+            '<div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #000;padding-bottom:8px;margin-bottom:12px;">' +
+                '<div><div style="font-size:18px;font-weight:700;">UTE EXPRESS</div><div style="font-size:11px;">Bảng kê đối soát công nợ &amp; quyết toán Shop</div></div>' +
+                '<div style="text-align:right;"><div style="font-size:11px;">Mã lô: <strong>' + esc(b.code) + '</strong></div><div style="font-size:11px;">Ngày in: ' + esc(printedAt) + '</div></div>' +
+            '</div>' +
+            '<h1 style="font-size:17px;font-weight:700;text-align:center;margin:8px 0 12px;text-transform:uppercase;">Bảng kê đối soát Shop</h1>' +
+            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;font-size:12px;margin-bottom:12px;">' +
+                '<div><strong>Shop:</strong> ' + esc(b.shopName || b.shopUsername) + ' (@' + esc(b.shopUsername) + ')</div>' +
+                '<div><strong>Ngày lập lô:</strong> ' + esc(c.formatDateTime(b.createdAt)) + '</div>' +
+                '<div><strong>Trạng thái:</strong> ' + esc((STL_META[b.status] || {}).label || b.status) + '</div>' +
+                '<div><strong>Payment Reference:</strong> ' + esc(b.paymentReference || 'Chưa thanh toán') + '</div>' +
+                '<div><strong>Ngân hàng:</strong> ' + esc(b.bankName || 'Chưa cập nhật') + '</div>' +
+                '<div><strong>Số tài khoản:</strong> ' + esc(b.bankAccountNo || 'Chưa cập nhật') + (b.bankAccountHolder ? (' · ' + esc(b.bankAccountHolder)) : '') + '</div>' +
+            '</div>' +
+            '<table><thead><tr><th style="width:34px;text-align:center;">STT</th><th>Mã vận đơn</th><th>Trạng thái</th><th>Trả cước</th><th style="text-align:right;">COD</th><th style="text-align:right;">Phí vận chuyển</th><th style="text-align:right;">Phí hoàn</th></tr></thead><tbody>' + itemRows + '</tbody></table>' +
+            '<div style="margin-top:12px;display:flex;justify-content:flex-end;">' +
+                '<table style="width:320px;font-size:12px;">' +
+                    '<tr><td>Tổng tiền hàng COD</td><td style="text-align:right;font-weight:700;">' + esc(c.formatVnd(b.totalCodCollected)) + '</td></tr>' +
+                    '<tr><td>Khấu trừ phí vận chuyển</td><td style="text-align:right;">−' + esc(c.formatVnd(b.totalShippingFeeDeducted)) + '</td></tr>' +
+                    '<tr><td>Khấu trừ phí hoàn</td><td style="text-align:right;">−' + esc(c.formatVnd(b.totalReturnFeeDeducted)) + '</td></tr>' +
+                    '<tr><td>Điều chỉnh</td><td style="text-align:right;">0 đ</td></tr>' +
+                    '<tr><td>Công nợ cũ cấn trừ</td><td style="text-align:right;">−' + esc(c.formatVnd(b.previousDebtDeducted)) + '</td></tr>' +
+                    '<tr><td style="font-weight:700;font-size:13px;">Số tiền thực chuyển</td><td style="text-align:right;font-weight:700;font-size:13px;">' + esc(c.formatVnd(b.netPayoutAmount)) + '</td></tr>' +
+                '</table>' +
+            '</div>' +
+            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;text-align:center;margin-top:34px;font-size:12px;">' +
+                '<div><strong>Kế toán lập bảng kê</strong><div style="font-size:10.5px;">(Ký, ghi rõ họ tên)</div><div style="height:64px;"></div></div>' +
+                '<div><strong>Đại diện Shop xác nhận</strong><div style="font-size:10.5px;">(Ký, ghi rõ họ tên)</div><div style="height:64px;"></div></div>' +
+            '</div>';
+        printActiveA4Sheet('settlement-print-sheet');
+    }
+
+    async function handlePreviewSettlement() {
+        const shopId = document.getElementById('stl-create-shop-id')?.value || '';
+        const fromDate = document.getElementById('stl-preview-from')?.value || '';
+        const toDate = document.getElementById('stl-preview-to')?.value || '';
+        if (!shopId) {
+            showAlert('warning', 'Vui lòng chọn một tài khoản Shop trước khi xem trước đối soát.');
+            return;
+        }
+        currentPreviewData = null;
+        const body = document.getElementById('spv-body');
+        const sub = document.getElementById('spv-subtitle');
+        const confirmBtn = document.getElementById('btn-confirm-create-from-preview');
+        if (confirmBtn) confirmBtn.disabled = true;
+        if (body) body.innerHTML = '<div class="text-center py-4 text-muted">Đang tính toán xem trước đối soát (không ghi dữ liệu)...</div>';
+        if (sub) sub.textContent = 'Đang tải...';
+        settlementPreviewModal?.show();
+
+        const qs = new URLSearchParams({ shopId: shopId });
+        if (fromDate) qs.set('fromDate', fromDate);
+        if (toDate) qs.set('toDate', toDate);
+        const res = await fetchJsonResult('/api/ops/cod/settlements/preview?' + qs.toString());
+        if (!res.ok || !res.data) {
+            if (body) body.innerHTML = '<div class="alert alert-danger mb-0">' + global.opsCommon.escapeHtml(res.message || 'Không thể xem trước đối soát.') + '</div>';
+            return;
+        }
+        const p = res.data;
+        currentPreviewData = p;
+        const c = global.opsCommon;
+        const esc = c.escapeHtml;
+        if (sub) sub.textContent = (p.shopName || p.shopUsername) + ' (@' + p.shopUsername + ') · ' + (p.fromDate || 'Từ đầu') + ' → ' + (p.toDate || 'Hiện tại');
+
+        const warnHtml = (p.warnings || []).length > 0
+            ? '<div class="alert alert-warning py-2 px-3 small mb-3"><div class="fw-semibold mb-1">Cảnh báo cần lưu ý trước khi tạo lô:</div><ul class="mb-0 ps-3">' +
+                p.warnings.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul></div>'
+            : '';
+
+        const eligibleRows = (p.eligibleItems || []).map(function (it) {
+            return '<tr><td class="font-monospace fw-semibold">' + esc(it.trackingCode) + '</td><td>' + c.renderStatusBadge(it.shipmentStatus) + '</td>' +
+                '<td class="small">' + esc(it.feePayer === 'RECEIVER' ? 'Người nhận trả' : 'Shop trả') + '</td>' +
+                '<td class="text-end le-tabular">' + esc(c.formatVnd(it.codAmount)) + '</td>' +
+                '<td class="text-end le-tabular text-muted">' + esc(c.formatVnd(it.shippingFeeDeducted)) + '</td>' +
+                '<td class="text-end le-tabular text-muted">' + esc(c.formatVnd(it.returnFeeDeducted)) + '</td></tr>';
+        }).join('') || '<tr><td colspan="6" class="text-center py-3 text-muted">Không có đơn đủ điều kiện.</td></tr>';
+
+        const excludedRows = (p.excludedItems || []).map(function (it) {
+            return '<tr><td class="font-monospace">' + esc(it.trackingCode) + '</td><td>' + c.renderStatusBadge(it.shipmentStatus) + '</td>' +
+                '<td class="text-end le-tabular">' + esc(c.formatVnd(it.codAmount)) + '</td>' +
+                '<td class="small text-danger">' + esc(it.reason) + '</td></tr>';
+        }).join('') || '<tr><td colspan="4" class="text-center py-2 text-muted">Không có đơn bị loại.</td></tr>';
+
+        const bankText = p.bankAccountNo
+            ? (esc(p.bankName || 'Ngân hàng') + ' · <span class="font-monospace fw-semibold">' + esc(p.bankAccountNo) + '</span>' + (p.bankAccountHolder ? (' · ' + esc(p.bankAccountHolder)) : ''))
+            : '<span class="text-danger fw-semibold">Chưa cập nhật số tài khoản ngân hàng</span>';
+
+        if (body) {
+            body.innerHTML =
+                warnHtml +
+                '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-2 px-3 rounded border bg-light mb-3 small">' +
+                    '<div><strong>Ngân hàng nhận:</strong> ' + bankText + '</div>' +
+                    '<div><span class="le-badge ' + (p.eligibleForPayout ? 'le-badge-success' : 'le-badge-warning') + '">' +
+                        (p.eligibleForPayout ? 'Đủ điều kiện thanh toán' : 'Cần bổ sung điều kiện') + '</span></div>' +
+                '</div>' +
+                '<div class="row g-2 mb-3 small">' +
+                    '<div class="col-6 col-md-2"><div class="le-metric-box p-2"><div class="text-muted">Đơn hợp lệ</div><div class="fw-bold le-tabular">' + p.eligibleCount + '</div></div></div>' +
+                    '<div class="col-6 col-md-2"><div class="le-metric-box p-2"><div class="text-muted">Tổng COD</div><div class="fw-bold le-tabular">' + esc(c.formatVnd(p.totalCodCollected)) + '</div></div></div>' +
+                    '<div class="col-6 col-md-2"><div class="le-metric-box p-2"><div class="text-muted">Phí ship trừ</div><div class="fw-bold le-tabular">−' + esc(c.formatVnd(p.totalShippingFeeDeducted)) + '</div></div></div>' +
+                    '<div class="col-6 col-md-2"><div class="le-metric-box p-2"><div class="text-muted">Phí hoàn trừ</div><div class="fw-bold le-tabular">−' + esc(c.formatVnd(p.totalReturnFeeDeducted)) + '</div></div></div>' +
+                    '<div class="col-6 col-md-2"><div class="le-metric-box p-2"><div class="text-muted">Công nợ cũ</div><div class="fw-bold le-tabular">−' + esc(c.formatVnd(p.previousDebtDeducted)) + '</div></div></div>' +
+                    '<div class="col-6 col-md-2"><div class="le-metric-box is-success p-2"><div class="text-muted">Net payout dự kiến</div><div class="fw-bold le-tabular">' + esc(c.formatVnd(p.netPayoutAmount)) + '</div></div></div>' +
+                '</div>' +
+                '<div class="small fw-semibold mb-1">Đơn đủ điều kiện (' + p.eligibleCount + ')</div>' +
+                '<div class="table-responsive mb-3" style="max-height:220px;overflow-y:auto;"><table class="table table-sm le-table mb-0"><thead><tr><th>Mã vận đơn</th><th>Trạng thái</th><th>Trả cước</th><th class="text-end">COD</th><th class="text-end">Phí ship</th><th class="text-end">Phí hoàn</th></tr></thead><tbody>' + eligibleRows + '</tbody></table></div>' +
+                '<div class="small fw-semibold mb-1">Đơn bị loại (' + p.excludedCount + ')</div>' +
+                '<div class="table-responsive" style="max-height:180px;overflow-y:auto;"><table class="table table-sm le-table mb-0"><thead><tr><th>Mã vận đơn</th><th>Trạng thái</th><th class="text-end">COD</th><th>Lý do loại</th></tr></thead><tbody>' + excludedRows + '</tbody></table></div>';
+        }
+        if (confirmBtn) confirmBtn.disabled = p.eligibleCount === 0;
+    }
+
+    async function confirmCreateFromPreview() {
+        if (!currentPreviewData || currentPreviewData.eligibleCount === 0) return;
+        const btn = document.getElementById('btn-confirm-create-from-preview');
+        const spinner = document.getElementById('spv-spinner');
+        if (btn) btn.disabled = true;
+        if (spinner) spinner.classList.remove('d-none');
+        try {
+            const res = await global.apiFetch('/api/ops/cod/settlements', {
+                method: 'POST',
+                body: {
+                    shopId: currentPreviewData.shopId,
+                    fromDate: currentPreviewData.fromDate || null,
+                    toDate: currentPreviewData.toDate || null,
+                    expectedEligibleCount: currentPreviewData.eligibleCount,
+                    expectedNetPayout: currentPreviewData.netPayoutAmount
+                }
+            });
+            const data = await res.json().catch(function () { return {}; });
+            if (!res.ok) {
+                showAlert('danger', data.message || 'Không thể tạo lô đối soát nháp.');
+                return;
+            }
+            settlementPreviewModal?.hide();
+            showAlert('success', 'Đã tạo lô đối soát nháp ' + data.code + ' khớp số liệu xem trước.');
+            await refreshAllCodData();
+            openSettlementDetail(data.id);
+        } catch (_) {
+            showAlert('danger', 'Lỗi kết nối máy chủ.');
+        } finally {
+            if (btn) btn.disabled = false;
+            if (spinner) spinner.classList.add('d-none');
+        }
     }
 
     async function loadSettlements(targetPage) {
@@ -800,6 +1181,7 @@
             return;
         }
         const b = res.data;
+        currentSettlementDetail = b;
         const c = global.opsCommon;
         const esc = c.escapeHtml;
         const statusMeta = STL_META[b.status] || { label: b.status, cls: 'le-badge-neutral' };
@@ -818,6 +1200,9 @@
         }).join('');
 
         const net = Number(b.netPayoutAmount || 0);
+        const paidRefBanner = (b.status === 'PAID' && b.paymentReference)
+            ? '<div class="mt-3 p-2 px-3 rounded border bg-light small">Mã tham chiếu ngân hàng: <strong class="font-monospace">' + esc(b.paymentReference) + '</strong></div>'
+            : '';
         const payRefSection = (isCentralAccountant && b.status === 'CONFIRMED')
             ? '<div class="mt-3 p-3 rounded border bg-light">' +
                 '<label for="sd-payment-ref" class="form-label small fw-semibold mb-1">' +
@@ -844,6 +1229,7 @@
             '<div class="table-responsive"><table class="table table-sm le-table mb-0"><thead><tr><th>Mã vận đơn</th><th>Trạng thái</th><th>Trả phí</th><th class="text-end">COD</th><th class="text-end">Trừ cước</th><th class="text-end">Phí hoàn</th></tr></thead><tbody>' +
             (itemsHtml || '<tr><td colspan="6" class="text-center py-3 text-muted">Không có đơn trong lô.</td></tr>') +
             '</tbody></table></div>' +
+            paidRefBanner +
             payRefSection +
             '<div id="sd-confirm-bar" class="mt-3 p-3 rounded border d-none" style="background:var(--le-warning-container);border-color:var(--le-warning-border) !important;" role="alert">' +
                 '<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 small">' +
@@ -855,7 +1241,11 @@
                 '</div>' +
             '</div>';
 
-        const btns = ['<button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Đóng</button>'];
+        const btns = [
+            '<button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Đóng</button>',
+            '<a class="le-btn le-btn-tertiary text-decoration-none" href="/api/ops/cod/settlements/' + encodeURIComponent(b.id) + '/export-csv">Xuất CSV</a>',
+            '<button type="button" class="le-btn le-btn-tertiary" data-cod-action="print-stl">In bảng kê A4</button>'
+        ];
         if (isCentralAccountant) {
             if (b.status === 'DRAFT') {
                 btns.push('<button type="button" class="le-btn le-btn-tertiary text-danger" data-cod-action="ask-stl" data-stl-op="cancel-stl" data-id="' + esc(b.id) + '" data-code="' + esc(b.code) + '">Hủy nháp</button>');
@@ -956,21 +1346,50 @@
             const m1 = document.getElementById('confirmHandoverModal');
             const m2 = document.getElementById('handoverDetailModal');
             const m3 = document.getElementById('settlementDetailModal');
+            const m4 = document.getElementById('recoverShortageModal');
+            const m5 = document.getElementById('settlementPreviewModal');
             if (m1) confirmModal = new global.bootstrap.Modal(m1);
             if (m2) handoverDetailModal = new global.bootstrap.Modal(m2);
             if (m3) settlementDetailModal = new global.bootstrap.Modal(m3);
+            if (m4) recoverShortageModal = new global.bootstrap.Modal(m4);
+            if (m5) settlementPreviewModal = new global.bootstrap.Modal(m5);
         }
 
         document.getElementById('btn-retry-summary')?.addEventListener('click', loadSummary);
         document.getElementById('btn-ho-filter')?.addEventListener('click', function () { loadHandovers(0); });
         document.getElementById('btn-ho-retry')?.addEventListener('click', function () { loadHandovers(hoPage); });
+        function applyRecoveryPillStyles(activeKey) {
+            const styleMap = {
+                ALL: ['btn-dark', 'btn-outline-dark'],
+                PENDING_RECOVERY: ['btn-danger', 'btn-outline-danger'],
+                PARTIAL_RECOVERY: ['btn-warning', 'btn-outline-warning'],
+                RECOVERED: ['btn-success', 'btn-outline-success'],
+                OVERAGE: ['btn-info', 'btn-outline-info']
+            };
+            document.querySelectorAll('#ho-recovery-pills [data-recovery-filter]').forEach(function (b) {
+                const k = b.getAttribute('data-recovery-filter');
+                const pair = styleMap[k] || ['btn-secondary', 'btn-outline-secondary'];
+                const active = k === activeKey;
+                b.classList.toggle(pair[0], active);
+                b.classList.toggle(pair[1], !active);
+            });
+        }
         document.getElementById('btn-ho-reset')?.addEventListener('click', function () {
             const hubEl = document.getElementById('ho-hub-filter');
             if (hubEl) hubEl.value = '';
             document.getElementById('ho-status-filter').value = '';
             document.getElementById('ho-date-filter').value = '';
             document.getElementById('ho-search-filter').value = '';
+            hoRecoveryFilter = 'ALL';
+            applyRecoveryPillStyles('ALL');
             renderCentralHubSummaryTable();
+            loadHandovers(0);
+        });
+        document.getElementById('ho-recovery-pills')?.addEventListener('click', function (e) {
+            const btn = e.target.closest('[data-recovery-filter]');
+            if (!btn) return;
+            hoRecoveryFilter = btn.getAttribute('data-recovery-filter') || 'ALL';
+            applyRecoveryPillStyles(hoRecoveryFilter);
             loadHandovers(0);
         });
         document.getElementById('ho-search-filter')?.addEventListener('input', renderHandovers);
@@ -985,6 +1404,7 @@
 
         document.getElementById('ch-remitted')?.addEventListener('input', updateVariancePreview);
         document.getElementById('confirm-handover-form')?.addEventListener('submit', handleConfirmHandoverSubmit);
+        document.getElementById('recover-shortage-form')?.addEventListener('submit', handleRecoverShortageSubmit);
 
         document.getElementById('ledger-shipper-balance-select')?.addEventListener('change', function (e) {
             loadShipperBalance(e.target.value);
@@ -1000,6 +1420,8 @@
         document.getElementById('btn-stl-retry')?.addEventListener('click', function () { loadSettlements(stlPage); });
         document.getElementById('btn-stl-prev')?.addEventListener('click', function () { loadSettlements(stlPage - 1); });
         document.getElementById('btn-stl-next')?.addEventListener('click', function () { loadSettlements(stlPage + 1); });
+        document.getElementById('btn-preview-settlement')?.addEventListener('click', handlePreviewSettlement);
+        document.getElementById('btn-confirm-create-from-preview')?.addEventListener('click', confirmCreateFromPreview);
         document.getElementById('btn-create-settlement')?.addEventListener('click', handleCreateSettlement);
 
         document.addEventListener('finance:refresh', refreshAllCodData);
@@ -1015,6 +1437,11 @@
             } else if (action === 'switch-to-confirm-ho') {
                 handoverDetailModal?.hide();
                 openConfirmHandoverModal(id);
+            } else if (action === 'open-recover-ho') {
+                openRecoverShortageModal(id);
+            } else if (action === 'switch-to-recover-ho') {
+                handoverDetailModal?.hide();
+                openRecoverShortageModal(id);
             } else if (action === 'filter-hub') {
                 const hubEl = document.getElementById('ho-hub-filter');
                 if (hubEl) hubEl.value = id;
@@ -1029,6 +1456,10 @@
                 document.getElementById('sd-confirm-bar')?.classList.add('d-none');
             } else if (action === 'commit-stl-confirm') {
                 commitSettlementConfirmation(btn);
+            } else if (action === 'print-ho') {
+                printHandoverReceipt(currentHandoverDetail);
+            } else if (action === 'print-stl') {
+                printSettlementStatement(currentSettlementDetail);
             }
         });
 

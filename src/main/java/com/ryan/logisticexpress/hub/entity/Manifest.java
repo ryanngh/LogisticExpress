@@ -81,4 +81,8 @@ public class Manifest {
         this.receivedAt = receivedAt;
         this.status = hasDiscrepancy ? ManifestStatus.DISCREPANCY : ManifestStatus.RECEIVED;
     }
+
+    public void markCancelled() {
+        this.status = ManifestStatus.CANCELLED;
+    }
 }

@@ -46,6 +46,16 @@ public class DispatchController {
                 .body(dispatchService.assignManualRoute(request, user.getId()));
     }
 
+    @GetMapping("/shippers/load")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public ResponseEntity<List<ShipperDispatchLoadResponse>> listShipperDispatchLoads(
+            @RequestParam(required = false) UUID hubId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate routeDate,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(dispatchService.listShipperDispatchLoads(hubId, routeDate, user.getId()));
+    }
+
     @GetMapping("/routes")
     @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<List<DispatchRouteResponse>> listRoutes(
@@ -73,6 +83,15 @@ public class DispatchController {
             @AuthenticationPrincipal CustomUserDetails user
     ) {
         return ResponseEntity.ok(dispatchService.startPlannedRoute(id, user.getId()));
+    }
+
+    @PostMapping("/routes/{id}/cancel")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public ResponseEntity<DispatchRouteResponse> cancelPlannedRoute(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(dispatchService.cancelPlannedRoute(id, user.getId()));
     }
 
     @PostMapping("/routes/{id}/simulate/start")
@@ -187,8 +206,6 @@ public class DispatchController {
             @RequestBody(required = false) CompleteReturnRequest request,
             @AuthenticationPrincipal CustomUserDetails user
     ) {
-        return ResponseEntity.ok(ShipmentResponse.from(
-                shipmentService.completeReturnEntity(id, request, user.getId())
-        ));
+        return ResponseEntity.ok(shipmentService.completeReturn(id, request, user.getId()));
     }
 }

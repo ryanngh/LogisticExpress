@@ -6,7 +6,8 @@
         SEALED: { label: 'Đã niêm phong (SEALED)', cls: 'le-badge-info' },
         IN_TRANSIT: { label: 'Đang trung chuyển', cls: 'le-badge-warning' },
         RECEIVED: { label: 'Đã nhận đủ', cls: 'le-badge-success' },
-        DISCREPANCY: { label: 'Lệch kiện (DISCREPANCY)', cls: 'le-badge-danger' }
+        DISCREPANCY: { label: 'Lệch kiện (DISCREPANCY)', cls: 'le-badge-danger' },
+        CANCELLED: { label: 'Đã hủy (CANCELLED)', cls: 'le-badge-neutral' }
     };
 
     let hubs = [];
@@ -15,6 +16,9 @@
     let manifests = [];
     let trips = [];
     let receiveModal = null;
+    let resolveMissingModal = null;
+    let manifestActionModal = null;
+    let pendingManifestAction = null;
 
     function showAlert(type, msg) {
         global.opsCommon.showToast(msg, type);
@@ -166,7 +170,10 @@
             const actions = Array.isArray(m.allowedActions) ? m.allowedActions : [];
             const canDispatch = actions.includes('DISPATCH_TRIP');
             const canAddOrSeal = actions.includes('SEAL') || actions.includes('ADD_ITEM');
+            const canRemoveItem = actions.includes('REMOVE_ITEM');
+            const canCancel = actions.includes('CANCEL_MANIFEST');
             const canReceive = actions.includes('RECEIVE_MANIFEST');
+            const canResolveMissing = actions.includes('RESOLVE_MISSING');
             const checkCell = canDispatch
                 ? '<input type="checkbox" class="form-check-input lh-sealed-cb" value="' + esc(m.id) + '" data-dest="' + esc(m.destHubId) + '" data-origin="' + esc(m.originHubId) + '">'
                 : '';
@@ -175,21 +182,41 @@
                 btns.push('<input type="text" class="form-control form-control-sm font-monospace lh-add-item-input" data-id="' + esc(m.id) + '" style="width:120px;min-height:28px;" placeholder="Mã LX...">');
                 btns.push('<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-lh-action="add-item" data-id="' + esc(m.id) + '">+ Kiện</button>');
                 btns.push('<button type="button" class="le-btn le-btn-primary" style="min-height:28px;padding:2px 10px;font-size:12px;" data-lh-action="seal-manifest" data-id="' + esc(m.id) + '">Niêm phong</button>');
+                if (canCancel) {
+                    btns.push('<button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" data-lh-action="cancel-manifest" data-id="' + esc(m.id) + '" data-code="' + esc(m.code) + '">Hủy bao</button>');
+                }
             } else if (m.status === 'IN_TRANSIT' && canReceive) {
                 btns.push('<button type="button" class="le-btn le-btn-primary" style="min-height:28px;padding:2px 10px;font-size:12px;" data-lh-action="open-receive" data-id="' + esc(m.id) + '">Quét nhận bao trung chuyển</button>');
             }
-            const itemCount = Array.isArray(m.items) ? m.items.length : 0;
+            const itemList = Array.isArray(m.items) ? m.items : [];
+            const itemCount = itemList.length;
+            const itemChips = (m.status === 'OPEN' && itemList.length > 0 && canRemoveItem)
+                ? '<div class="d-flex flex-wrap gap-1 mt-1">' + itemList.map(function (it) {
+                    return '<span class="badge text-bg-light border font-monospace fw-normal d-inline-flex align-items-center gap-1">' +
+                        esc(it.trackingCode) +
+                        '<button type="button" class="btn-close" style="font-size:8px;" aria-label="Gỡ kiện ' + esc(it.trackingCode) + '" data-lh-action="remove-item" data-id="' + esc(m.id) + '" data-shipment-id="' + esc(it.shipmentId) + '" data-code="' + esc(it.trackingCode) + '"></button>' +
+                        '</span>';
+                }).join('') + '</div>'
+                : '';
+            const missingItems = (m.status === 'DISCREPANCY' && canResolveMissing)
+                ? itemList.filter(function (it) { return it.isMissing; })
+                : [];
+            if (missingItems.length > 0) {
+                missingItems.forEach(function (it) {
+                    btns.push('<button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" data-lh-action="open-resolve-missing" data-id="' + esc(m.id) + '" data-shipment-id="' + esc(it.shipmentId) + '" data-code="' + esc(it.trackingCode) + '">Xử lý thiếu ' + esc(it.trackingCode) + '</button>');
+                });
+            }
             const timeTxt = c.formatDateTime(m.receivedAt || m.sealedAt);
             const originTxt = manifestHubLabel(m.originHubCode, m.originHubName, m.originHubId);
             const destTxt = manifestHubLabel(m.destHubCode, m.destHubName, m.destHubId);
             return '<tr>' +
                 '<td>' + checkCell + '</td>' +
-                '<td class="font-monospace fw-bold">' + esc(m.code) + '</td>' +
+                '<td><div class="font-monospace fw-bold">' + esc(m.code) + '</div>' + itemChips + '</td>' +
                 '<td class="small">' + esc(originTxt) + ' &rarr; ' + esc(destTxt) + '</td>' +
                 '<td class="text-end le-tabular">' + itemCount + '</td>' +
                 '<td><span class="le-badge ' + meta.cls + '">' + esc(meta.label) + '</span></td>' +
                 '<td class="small le-tabular text-muted">' + esc(timeTxt) + '</td>' +
-                '<td class="text-end"><div class="d-inline-flex gap-1">' + (btns.join('') || '<span class="small text-muted">—</span>') + '</div></td>' +
+                '<td class="text-end"><div class="d-inline-flex flex-wrap justify-content-end gap-1">' + (btns.join('') || '<span class="small text-muted">—</span>') + '</div></td>' +
             '</tr>';
         }).join('');
     }
@@ -311,6 +338,10 @@
                 return;
             }
             const trip = await res.json();
+            const plateEl = document.getElementById('lh-trip-plate');
+            const driverEl = document.getElementById('lh-trip-driver');
+            if (plateEl) plateEl.value = '';
+            if (driverEl) driverEl.value = '';
             showAlert('success', 'Đã xuất chuyến ' + trip.code + ' gồm ' + manifestIds.length + ' bao hàng.');
             await loadLinehaulAll();
         } finally {
@@ -371,17 +402,149 @@
         }
     }
 
+    function openManifestActionConfirm(opts) {
+        pendingManifestAction = opts;
+        const errEl = document.getElementById('mac-error');
+        if (errEl) { errEl.classList.add('d-none'); errEl.textContent = ''; }
+        const titleEl = document.getElementById('manifestActionConfirmTitle');
+        const subEl = document.getElementById('mac-subtitle');
+        const msgEl = document.getElementById('mac-message');
+        const lblEl = document.getElementById('mac-confirm-label');
+        if (titleEl) titleEl.textContent = opts.title;
+        if (subEl) subEl.textContent = opts.subtitle;
+        if (msgEl) msgEl.textContent = opts.message;
+        if (lblEl) lblEl.textContent = opts.confirmLabel;
+        manifestActionModal?.show();
+    }
+
+    async function executeManifestActionConfirm() {
+        if (!pendingManifestAction) return;
+        const act = pendingManifestAction;
+        const btn = document.getElementById('btn-mac-confirm');
+        const spinner = document.getElementById('mac-spinner');
+        const errEl = document.getElementById('mac-error');
+        if (errEl) errEl.classList.add('d-none');
+        if (btn) btn.disabled = true;
+        if (spinner) spinner.classList.remove('d-none');
+        try {
+            const res = await global.apiFetch(act.url, { method: act.method });
+            if (!res.ok) {
+                const msg = await extractMsg(res, act.errFallback);
+                if (errEl) { errEl.textContent = msg; errEl.classList.remove('d-none'); }
+                else showAlert('danger', msg);
+                return;
+            }
+            manifestActionModal?.hide();
+            pendingManifestAction = null;
+            showAlert('success', act.okMsg);
+            await loadLinehaulAll();
+        } catch (_) {
+            const msg = 'Lỗi kết nối máy chủ.';
+            if (errEl) { errEl.textContent = msg; errEl.classList.remove('d-none'); }
+        } finally {
+            if (btn) btn.disabled = false;
+            if (spinner) spinner.classList.add('d-none');
+        }
+    }
+
+    function handleRemoveItem(manifestId, shipmentId, code) {
+        const mf = manifests.find(function (x) { return x.id === manifestId; });
+        const mfCode = mf ? mf.code : manifestId.slice(0, 8);
+        openManifestActionConfirm({
+            title: 'Gỡ kiện khỏi bao OPEN',
+            subtitle: 'Bao ' + mfCode + ' · Vận đơn ' + code,
+            message: 'Xác nhận gỡ kiện ' + code + ' khỏi bao ' + mfCode + '? Kiện hàng sẽ quay về hàng chờ phân loại tại Hub gốc.',
+            confirmLabel: 'Xác nhận gỡ kiện',
+            url: '/api/ops/hubs/manifests/' + encodeURIComponent(manifestId) + '/items/' + encodeURIComponent(shipmentId),
+            method: 'DELETE',
+            okMsg: 'Đã gỡ kiện ' + code + ' khỏi bao ' + mfCode + ' và đưa về hàng chờ phân loại.',
+            errFallback: 'Không thể gỡ kiện khỏi bao.'
+        });
+    }
+
+    function handleCancelManifest(manifestId, code) {
+        const mf = manifests.find(function (x) { return x.id === manifestId; });
+        const count = mf && Array.isArray(mf.items) ? mf.items.length : 0;
+        openManifestActionConfirm({
+            title: 'Hủy bao Manifest OPEN',
+            subtitle: 'Bao ' + code + ' · ' + count + ' kiện bị ảnh hưởng',
+            message: 'Xác nhận hủy bao ' + code + '? Toàn bộ ' + count + ' kiện trong bao sẽ quay về hàng chờ phân loại.',
+            confirmLabel: 'Xác nhận hủy bao',
+            url: '/api/ops/hubs/manifests/' + encodeURIComponent(manifestId) + '/cancel',
+            method: 'POST',
+            okMsg: 'Đã hủy bao Manifest ' + code + ' (' + count + ' kiện được giải phóng).',
+            errFallback: 'Không thể hủy bao Manifest.'
+        });
+    }
+
+    function openResolveMissingModal(manifestId, shipmentId, code) {
+        const m = manifests.find(function (x) { return x.id === manifestId; });
+        if (!m) return;
+        const meta = getHubMeta();
+        document.getElementById('rsm-error')?.classList.add('d-none');
+        document.getElementById('rsm-manifest-id').value = manifestId;
+        document.getElementById('rsm-shipment-id').value = shipmentId;
+        document.getElementById('rsm-subtitle').textContent = 'Bao ' + m.code + ' · Kiện thiếu: ' + code;
+        document.getElementById('rsm-note').value = '';
+        const sel = document.getElementById('rsm-action');
+        if (sel) {
+            const canDest = meta.isAdmin || meta.staffHubId === m.destHubId;
+            const canOrigin = meta.isAdmin || meta.staffHubId === m.originHubId;
+            const opts = [];
+            if (canDest) opts.push('<option value="FOUND_AT_DEST">Tìm thấy tại Hub đích (tiếp nhận về Hub đích)</option>');
+            if (canOrigin) opts.push('<option value="FOUND_AT_ORIGIN">Tìm thấy còn sót tại Hub gốc (đưa về chờ đóng bao)</option>');
+            if (canOrigin || canDest) opts.push('<option value="RETURN_TO_SHOP">Ngoại lệ thất lạc — chuyển sang hoàn Shop</option>');
+            sel.innerHTML = opts.join('');
+        }
+        resolveMissingModal?.show();
+    }
+
+    async function handleResolveMissingSubmit(e) {
+        e.preventDefault();
+        const errBox = document.getElementById('rsm-error');
+        errBox?.classList.add('d-none');
+        const manifestId = document.getElementById('rsm-manifest-id').value;
+        const shipmentId = document.getElementById('rsm-shipment-id').value;
+        const action = document.getElementById('rsm-action').value;
+        const note = (document.getElementById('rsm-note')?.value || '').trim() || null;
+
+        const btn = document.getElementById('btn-rsm-submit');
+        btn.disabled = true;
+        try {
+            const res = await global.apiFetch('/api/ops/hubs/manifests/' + encodeURIComponent(manifestId) + '/items/' + encodeURIComponent(shipmentId) + '/resolve-missing', {
+                method: 'POST',
+                body: { action: action, note: note }
+            });
+            if (!res.ok) {
+                errBox.textContent = await extractMsg(res, 'Không thể xử lý kiện báo thiếu.');
+                errBox.classList.remove('d-none');
+                return;
+            }
+            resolveMissingModal?.hide();
+            showAlert('success', 'Đã xử lý ngoại lệ kiện thiếu và ghi nhận audit log.');
+            await loadLinehaulAll();
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
     document.addEventListener('DOMContentLoaded', function () {
         if (global.bootstrap) {
             const m = document.getElementById('receiveManifestModal');
             if (m) receiveModal = new global.bootstrap.Modal(m);
+            const m2 = document.getElementById('resolveMissingModal');
+            if (m2) resolveMissingModal = new global.bootstrap.Modal(m2);
+            const m3 = document.getElementById('manifestActionConfirmModal');
+            if (m3) manifestActionModal = new global.bootstrap.Modal(m3);
         }
+        document.getElementById('btn-mac-confirm')?.addEventListener('click', executeManifestActionConfirm);
         document.getElementById('btn-lh-refresh')?.addEventListener('click', loadLinehaulAll);
         document.getElementById('lh-hub-select')?.addEventListener('change', loadLinehaulAll);
         document.getElementById('lh-manifest-dir')?.addEventListener('change', loadLinehaulAll);
         document.getElementById('btn-lh-transit-scan')?.addEventListener('click', handleTransitScan);
         document.getElementById('btn-lh-dispatch-trip')?.addEventListener('click', handleDispatchTrip);
         document.getElementById('receive-manifest-form')?.addEventListener('submit', handleReceiveSubmit);
+        document.getElementById('resolve-missing-form')?.addEventListener('submit', handleResolveMissingSubmit);
 
         document.addEventListener('hubs:tab-changed', function (ev) {
             if (ev.detail === 'panel-linehaul') {
@@ -395,7 +558,10 @@
             const action = btn.getAttribute('data-lh-action');
             if (action === 'create-manifest') handleCreateManifest(btn.getAttribute('data-dest'), btn);
             else if (action === 'seal-manifest') handleSealManifest(btn.getAttribute('data-id'), btn);
+            else if (action === 'cancel-manifest') handleCancelManifest(btn.getAttribute('data-id'), btn.getAttribute('data-code'), btn);
+            else if (action === 'remove-item') handleRemoveItem(btn.getAttribute('data-id'), btn.getAttribute('data-shipment-id'), btn.getAttribute('data-code'), btn);
             else if (action === 'open-receive') openReceiveModal(btn.getAttribute('data-id'));
+            else if (action === 'open-resolve-missing') openResolveMissingModal(btn.getAttribute('data-id'), btn.getAttribute('data-shipment-id'), btn.getAttribute('data-code'));
             else if (action === 'add-item') {
                 const mfId = btn.getAttribute('data-id');
                 const input = document.querySelector('.lh-add-item-input[data-id="' + mfId + '"]');

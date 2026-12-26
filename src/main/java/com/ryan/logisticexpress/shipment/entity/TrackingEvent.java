@@ -56,4 +56,7 @@ public class TrackingEvent {
     @Builder.Default
     @Column(name = "occurred_at", nullable = false, updatable = false)
     private Instant occurredAt = Instant.now();
+
+    @Column(name = "event_seq", nullable = false, insertable = false, updatable = false)
+    private Long eventSeq;
 }

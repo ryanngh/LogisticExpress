@@ -1,6 +1,7 @@
 package com.ryan.logisticexpress.hub.entity;
 
 import com.ryan.logisticexpress.shipment.entity.Shipment;
+import com.ryan.logisticexpress.user.entity.User;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -49,6 +50,19 @@ public class ManifestItem {
     @Column(name = "is_extra", nullable = false)
     private boolean extra = false;
 
+    @Column(name = "resolution_action", length = 40)
+    private String resolutionAction;
+
+    @Column(name = "resolution_note", columnDefinition = "TEXT")
+    private String resolutionNote;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "resolved_by")
+    private User resolvedBy;
+
+    @Column(name = "resolved_at")
+    private Instant resolvedAt;
+
     public void ensureScanOutAt(Instant at) {
         if (this.scanOutAt == null) {
             this.scanOutAt = at;
@@ -62,5 +76,16 @@ public class ManifestItem {
 
     public void markMissing() {
         this.missing = true;
+    }
+
+    public void resolveMissing(String action, String note, User actor, Instant at, boolean markScannedIn) {
+        this.missing = false;
+        this.resolutionAction = action;
+        this.resolutionNote = note;
+        this.resolvedBy = actor;
+        this.resolvedAt = at;
+        if (markScannedIn && this.scanInAt == null) {
+            this.scanInAt = at;
+        }
     }
 }

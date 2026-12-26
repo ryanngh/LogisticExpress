@@ -1,6 +1,7 @@
 package com.ryan.logisticexpress.cod.entity;
 
 import com.ryan.logisticexpress.cod.enums.ShiftHandoverStatus;
+import com.ryan.logisticexpress.cod.enums.ShortageRecoveryStatus;
 import com.ryan.logisticexpress.hub.entity.Hub;
 import com.ryan.logisticexpress.user.entity.User;
 import jakarta.persistence.*;
@@ -64,6 +65,15 @@ public class ShiftHandover {
     @Column(name = "discrepancy_reason", columnDefinition = "TEXT")
     private String discrepancyReason;
 
+    @Builder.Default
+    @Column(name = "recovered_amount", nullable = false, precision = 15, scale = 2)
+    private BigDecimal recoveredAmount = BigDecimal.ZERO;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "recovery_status", nullable = false, length = 30)
+    @Builder.Default
+    private ShortageRecoveryStatus recoveryStatus = ShortageRecoveryStatus.NONE;
+
     @Version
     @Column(name = "version", nullable = false)
     @Builder.Default
@@ -72,6 +82,31 @@ public class ShiftHandover {
     @Builder.Default
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
+
+    public BigDecimal getInitialShortageAmount() {
+        if (this.status != ShiftHandoverStatus.DISCREPANCY) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal expected = this.totalCodExpected != null ? this.totalCodExpected : BigDecimal.ZERO;
+        BigDecimal remitted = this.totalCodRemitted != null ? this.totalCodRemitted : BigDecimal.ZERO;
+        BigDecimal diff = expected.subtract(remitted);
+        return diff.compareTo(BigDecimal.ZERO) > 0 ? diff : BigDecimal.ZERO;
+    }
+
+    public BigDecimal getRemainingShortageAmount() {
+        BigDecimal initial = getInitialShortageAmount();
+        BigDecimal recovered = this.recoveredAmount != null ? this.recoveredAmount : BigDecimal.ZERO;
+        BigDecimal remaining = initial.subtract(recovered);
+        return remaining.compareTo(BigDecimal.ZERO) > 0 ? remaining : BigDecimal.ZERO;
+    }
+
+    public void applyRecovery(BigDecimal amount) {
+        BigDecimal current = this.recoveredAmount != null ? this.recoveredAmount : BigDecimal.ZERO;
+        this.recoveredAmount = current.add(amount);
+        this.recoveryStatus = getRemainingShortageAmount().compareTo(BigDecimal.ZERO) == 0
+                ? ShortageRecoveryStatus.RECOVERED
+                : ShortageRecoveryStatus.PENDING_RECOVERY;
+    }
 
     @PrePersist
     protected void onCreate() {
@@ -83,6 +118,12 @@ public class ShiftHandover {
         }
         if (this.totalCodRemitted == null) {
             this.totalCodRemitted = BigDecimal.ZERO;
+        }
+        if (this.recoveredAmount == null) {
+            this.recoveredAmount = BigDecimal.ZERO;
+        }
+        if (this.recoveryStatus == null) {
+            this.recoveryStatus = ShortageRecoveryStatus.NONE;
         }
         if (this.totalFailedParcelsReturned == null) {
             this.totalFailedParcelsReturned = 0;

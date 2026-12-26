@@ -247,6 +247,194 @@ public class ManifestService {
         );
     }
 
+    // E3: Remove a parcel from an OPEN manifest (releases parcel back to sort queue with audit event)
+    @Transactional
+    public ManifestResponse removeItemFromManifest(UUID manifestId, UUID shipmentId, UUID actorUserId) {
+        Manifest manifest = getManifestOrThrow(manifestId);
+        User actor = userService.getUserEntityById(actorUserId);
+        assertHubAccess(actor, manifest.getOriginHub());
+
+        if (manifest.getStatus() != ManifestStatus.OPEN) {
+            throw new ConflictException("MANIFEST_LOCKED", "Chỉ có thể gỡ kiện khỏi bao ở trạng thái OPEN (hiện tại: " + manifest.getStatus() + ")");
+        }
+
+        ManifestItem item = manifestItemRepository.findByManifestIdAndShipmentId(manifest.getId(), shipmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("MANIFEST_ITEM_NOT_FOUND", "Không tìm thấy kiện hàng trong bao " + manifest.getCode()));
+        Shipment shipment = item.getShipment();
+
+        manifestItemRepository.delete(item);
+        manifestItemRepository.flush();
+
+        shipmentService.recordAuditTrackingEvent(
+                shipment,
+                actor,
+                manifest.getOriginHub(),
+                "MANIFEST_ITEM_REMOVED",
+                "Removed from open manifest " + manifest.getCode()
+        );
+
+        return ManifestResponse.from(
+                manifest,
+                manifestItemRepository.findByManifestId(manifest.getId()),
+                computeAllowedActions(actor, manifest)
+        );
+    }
+
+    // E3: Cancel an OPEN manifest (keeps manifest & item history, releases shipments because CANCELLED is not active)
+    @Transactional
+    public ManifestResponse cancelManifest(UUID manifestId, UUID actorUserId) {
+        Manifest manifest = getManifestOrThrow(manifestId);
+        User actor = userService.getUserEntityById(actorUserId);
+        assertHubAccess(actor, manifest.getOriginHub());
+
+        if (manifest.getStatus() != ManifestStatus.OPEN) {
+            throw new ConflictException("INVALID_MANIFEST_STATUS", "Chỉ có thể hủy bao ở trạng thái OPEN (hiện tại: " + manifest.getStatus() + ")");
+        }
+
+        manifest.markCancelled();
+        Manifest saved = manifestRepository.saveAndFlush(manifest);
+
+        List<ManifestItem> items = manifestItemRepository.findByManifestId(saved.getId());
+        for (ManifestItem item : items) {
+            shipmentService.recordAuditTrackingEvent(
+                    item.getShipment(),
+                    actor,
+                    manifest.getOriginHub(),
+                    "MANIFEST_CANCELLED",
+                    "Open manifest " + saved.getCode() + " was cancelled"
+            );
+        }
+
+        return ManifestResponse.from(saved, items, computeAllowedActions(actor, saved));
+    }
+
+    // E5/E7: Resolve a missing parcel on a DISCREPANCY manifest only if shipment has NOT progressed past origin hub
+    @Transactional
+    public ManifestResponse resolveMissingItem(
+            UUID manifestId,
+            UUID shipmentId,
+            ResolveMissingItemRequest request,
+            UUID actorUserId
+    ) {
+        Manifest manifest = getManifestOrThrow(manifestId);
+        User actor = userService.getUserEntityById(actorUserId);
+
+        if (manifest.getStatus() != ManifestStatus.DISCREPANCY) {
+            throw new ConflictException("MANIFEST_NOT_DISCREPANCY", "Chỉ xử lý kiện thiếu trên bao ở trạng thái DISCREPANCY");
+        }
+
+        ManifestItem item = manifestItemRepository.findByManifestIdAndShipmentId(manifest.getId(), shipmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("MANIFEST_ITEM_NOT_FOUND", "Không tìm thấy kiện hàng trong bao " + manifest.getCode()));
+        if (!item.isMissing()) {
+            throw new ConflictException("ITEM_NOT_MISSING", "Kiện hàng này không ở trạng thái báo thiếu");
+        }
+
+        MissingResolutionAction action = request.action();
+        String note = hasText(request.note()) ? request.note().trim() : null;
+        Shipment shipment = shipmentService.getShipmentForUpdateOrThrow(shipmentId);
+
+        // Guard: never automatically revert a shipment that already moved on to another operational step or hub
+        if (shipment.getCurrentStatus() != ShipmentStatus.IN_LINEHAUL
+                || shipment.getCurrentHub() == null
+                || !shipment.getCurrentHub().getId().equals(manifest.getOriginHub().getId())) {
+            throw new ConflictException(
+                    "SHIPMENT_ALREADY_PROGRESSED",
+                    "Kiện hàng " + shipment.getTrackingCode() + " đã chuyển sang bước vận hành khác ("
+                            + shipment.getCurrentStatus() + "), không thể xử lý thiếu kiện từ bao " + manifest.getCode()
+            );
+        }
+
+        Instant now = Instant.now();
+        switch (action) {
+            case FOUND_AT_DEST -> {
+                Hub destHub = manifest.getDestHub();
+                assertHubAccess(actor, destHub);
+                shipment.updateCurrentHub(destHub);
+                boolean reachedFinalDest = shipment.getDestHub() != null
+                        && shipment.getDestHub().getId().equals(destHub.getId());
+                ShipmentStatus targetStatus = reachedFinalDest
+                        ? ShipmentStatus.AT_DEST_HUB
+                        : ShipmentStatus.IN_LINEHAUL;
+                String eventNote = note != null
+                        ? "Found missing parcel at " + destHub.getCode() + " | " + note
+                        : "Found missing parcel at " + destHub.getCode() + " (manifest " + manifest.getCode() + ")";
+                shipmentStateMachine.validateAndTransition(
+                        shipment,
+                        targetStatus,
+                        actor,
+                        "MISSING_PARCEL_FOUND_AT_DEST",
+                        eventNote,
+                        destHub,
+                        null,
+                        null
+                );
+                item.resolveMissing(action.name(), note, actor, now, true);
+            }
+            case FOUND_AT_ORIGIN -> {
+                Hub originHub = manifest.getOriginHub();
+                assertHubAccess(actor, originHub);
+                boolean isOriginOfShipment = shipment.getOriginHub() != null
+                        && shipment.getOriginHub().getId().equals(originHub.getId());
+                ShipmentStatus targetStatus = isOriginOfShipment
+                        ? ShipmentStatus.AT_ORIGIN_HUB
+                        : ShipmentStatus.IN_LINEHAUL;
+                String eventNote = note != null
+                        ? "Found missing parcel left at " + originHub.getCode() + " | " + note
+                        : "Found missing parcel left at " + originHub.getCode() + " (manifest " + manifest.getCode() + ")";
+                shipmentStateMachine.validateAndTransition(
+                        shipment,
+                        targetStatus,
+                        actor,
+                        "MISSING_PARCEL_FOUND_AT_ORIGIN",
+                        eventNote,
+                        originHub,
+                        null,
+                        null
+                );
+                item.resolveMissing(action.name(), note, actor, now, false);
+            }
+            case RETURN_TO_SHOP -> {
+                assertCanOperateOriginOrDest(actor, manifest);
+                String eventNote = note != null
+                        ? "Missing parcel exception — return initiated | " + note
+                        : "Missing parcel exception from manifest " + manifest.getCode() + " — return initiated";
+                shipmentStateMachine.validateAndTransition(
+                        shipment,
+                        ShipmentStatus.RETURN_INITIATED,
+                        actor,
+                        "MANIFEST_MISSING_EXCEPTION",
+                        eventNote,
+                        shipment.getCurrentHub(),
+                        null,
+                        null
+                );
+                item.resolveMissing(action.name(), note, actor, now, false);
+            }
+        }
+        manifestItemRepository.saveAndFlush(item);
+
+        return ManifestResponse.from(
+                manifest,
+                manifestItemRepository.findByManifestId(manifest.getId()),
+                computeAllowedActions(actor, manifest)
+        );
+    }
+
+    private void assertCanOperateOriginOrDest(User actor, Manifest manifest) {
+        if (actor.hasRole(Role.ROLE_ADMIN)) {
+            return;
+        }
+        UUID staffHubId = actor.getStaffProfile() != null ? actor.getStaffProfile().getHubId() : null;
+        if (staffHubId == null) {
+            throw new ForbiddenException("HUB_NOT_ASSIGNED", "Tài khoản điều phối chưa được gán Hub.");
+        }
+        boolean matchesOrigin = manifest.getOriginHub() != null && staffHubId.equals(manifest.getOriginHub().getId());
+        boolean matchesDest = manifest.getDestHub() != null && staffHubId.equals(manifest.getDestHub().getId());
+        if (!matchesOrigin && !matchesDest) {
+            throw new ForbiddenException("HUB_ACCESS_DENIED", "Bạn không có quyền xử lý bao hàng này");
+        }
+    }
+
     // E3: Seal manifest (OPEN -> SEALED), stamp scan_out_at and lock item list
     @Transactional
     public ManifestResponse sealManifest(UUID manifestId, UUID actorUserId) {
@@ -589,13 +777,18 @@ public class ManifestService {
         List<String> actions = new ArrayList<>();
         if (manifest.getStatus() == ManifestStatus.OPEN && canOrigin) {
             actions.add("ADD_ITEM");
+            actions.add("REMOVE_ITEM");
             actions.add("SEAL");
+            actions.add("CANCEL_MANIFEST");
         }
         if (manifest.getStatus() == ManifestStatus.SEALED && manifest.getTrip() == null && canOrigin) {
             actions.add("DISPATCH_TRIP");
         }
         if (manifest.getStatus() == ManifestStatus.IN_TRANSIT && canDest) {
             actions.add("RECEIVE_MANIFEST");
+        }
+        if (manifest.getStatus() == ManifestStatus.DISCREPANCY && (canOrigin || canDest)) {
+            actions.add("RESOLVE_MISSING");
         }
         return List.copyOf(actions);
     }

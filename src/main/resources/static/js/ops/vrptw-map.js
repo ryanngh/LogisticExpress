@@ -8,7 +8,8 @@
         PLANNED: { label: 'Chờ xuất tuyến', cls: 'le-badge-warning' },
         IN_PROGRESS: { label: 'Đang giao', cls: 'le-badge-info' },
         COMPLETED: { label: 'Đã hoàn thành', cls: 'le-badge-success' },
-        HANDED_OVER: { label: 'Đã đóng ca', cls: 'le-badge-neutral' }
+        HANDED_OVER: { label: 'Đã đóng ca', cls: 'le-badge-neutral' },
+        CANCELLED: { label: 'Đã hủy tuyến', cls: 'le-badge-danger' }
     };
 
     const SOLVER_UI_STATES = {
@@ -26,6 +27,7 @@
     let manualAtDestShipments = [];
     let allHubs = [];
     let activeShippers = [];
+    let shipperLoadMap = new Map();
     let currentRoutes = [];
     let currentBounds = [];
     let selectedRouteKey = null;
@@ -336,9 +338,10 @@
 
             let actionHeaderHtml = '<span class="le-badge ' + stMeta.cls + '">' + esc(stMeta.label) + '</span>';
             if (r.status === 'PLANNED' && routeId) {
-                actionHeaderHtml = '<div class="d-flex align-items-center gap-2">' +
+                actionHeaderHtml = '<div class="d-flex align-items-center gap-1">' +
                     '<span class="le-badge ' + stMeta.cls + '">Chờ xuất tuyến</span>' +
                     '<button type="button" class="le-btn le-btn-primary" style="min-height:28px;padding:3px 10px;font-size:12px;" data-start-route="' + esc(routeId) + '">Xuất tuyến</button>' +
+                    '<button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" style="min-height:28px;font-size:12px;" data-cancel-route="' + esc(routeId) + '">Hủy tuyến</button>' +
                     '</div>';
             }
 
@@ -351,7 +354,10 @@
                   '</div>'
                 : '';
 
-            const kmText = r.optimizedDistanceKm != null ? (r.optimizedDistanceKm + ' km') : 'Tuyến thủ công';
+            const isManualRoute = !r.optimizationBatchId && (r.optimizedDistanceKm == null || Number(r.optimizedDistanceKm) === 0);
+            const kmText = isManualRoute
+                ? 'Tuyến thủ công'
+                : (r.optimizedDistanceKm != null ? (r.optimizedDistanceKm + ' km') : 'Tuyến thủ công');
             const durText = r.durationMinutes != null ? (' · ' + r.durationMinutes + ' phút') : '';
             const maxWKg = r.maxWeightGram ? (' / ' + (r.maxWeightGram / 1000).toFixed(0) + ' kg') : '';
 
@@ -395,7 +401,7 @@
                 actionHeaderHtml +
                 '</div>' +
                 '<div class="small text-muted le-tabular">' + (r.totalParcels ?? (r.stops ? r.stops.length : 0)) + ' đơn · ' +
-                ((r.totalWeightGram || 0) / 1000).toFixed(1) + maxWKg + ' · ' + esc(kmText) + esc(durText) + '</div>' +
+                ((r.totalWeightGram || 0) / 1000).toFixed(1) + ' kg' + maxWKg + ' · ' + esc(kmText) + esc(durText) + '</div>' +
                 stopsListHtml +
                 simControls +
                 '</div>';
@@ -431,6 +437,13 @@
             btn.addEventListener('click', function (e) {
                 e.stopPropagation();
                 startPlannedRoute(btn.getAttribute('data-start-route'), btn);
+            });
+        });
+
+        routesBox.querySelectorAll('[data-cancel-route]').forEach(function (btn) {
+            btn.addEventListener('click', function (e) {
+                e.stopPropagation();
+                cancelPlannedRoute(btn.getAttribute('data-cancel-route'), btn);
             });
         });
 
@@ -661,6 +674,71 @@
         }
     }
 
+    let cancelRouteModal = null;
+
+    function openCancelPlannedRouteModal(routeId) {
+        const cleanId = routeId ? String(routeId).trim() : '';
+        if (!cleanId || !UUID_RE.test(cleanId)) {
+            showFleetAlert('warning', 'Mã tuyến giao hàng không hợp lệ.');
+            return;
+        }
+        const route = currentRoutes.find(function (r, idx) { return getRouteId(r) === cleanId || getRouteKey(r, idx) === cleanId; });
+        const parcels = route ? (route.totalParcels ?? (Array.isArray(route.stops) ? route.stops.length : 0)) : 0;
+        const label = route ? ((route.shipperFullName || route.shipperUsername || 'Shipper') + (route.vehiclePlate ? (' · ' + route.vehiclePlate) : '')) : cleanId.slice(0, 8);
+        document.getElementById('cr-route-id').value = cleanId;
+        const errEl = document.getElementById('cr-error');
+        if (errEl) { errEl.classList.add('d-none'); errEl.textContent = ''; }
+        setText('cr-subtitle', route && route.startHubCode
+            ? ('Hub ' + route.startHubCode + (route.routeDate ? (' · ' + route.routeDate) : ''))
+            : 'Tuyến PLANNED chưa xuất');
+        setText('cr-route-label', label);
+        setText('cr-parcel-count', String(parcels));
+        if (!cancelRouteModal && global.bootstrap) {
+            const el = document.getElementById('cancelRouteConfirmModal');
+            if (el) cancelRouteModal = new global.bootstrap.Modal(el);
+        }
+        if (cancelRouteModal) cancelRouteModal.show();
+    }
+
+    async function confirmCancelPlannedRoute() {
+        const cleanId = (document.getElementById('cr-route-id')?.value || '').trim();
+        if (!cleanId || !UUID_RE.test(cleanId)) return;
+        const btn = document.getElementById('btn-confirm-cancel-route');
+        const spinner = document.getElementById('cr-spinner');
+        const errEl = document.getElementById('cr-error');
+        if (errEl) errEl.classList.add('d-none');
+        if (btn) btn.disabled = true;
+        if (spinner) spinner.classList.remove('d-none');
+        try {
+            const res = await global.apiFetch('/api/ops/dispatch/routes/' + encodeURIComponent(cleanId) + '/cancel', {
+                method: 'POST'
+            });
+            if (res.ok) {
+                cancelRouteModal?.hide();
+                showFleetAlert('success', 'Đã hủy tuyến PLANNED và giải phóng toàn bộ đơn hàng về kho AT_DEST_HUB.');
+                await loadLatestBatch();
+                await loadPreview();
+                document.dispatchEvent(new CustomEvent('dispatch:route-updated'));
+            } else {
+                const err = await res.json().catch(function () { return {}; });
+                const msg = err.message || 'Không thể hủy tuyến PLANNED.';
+                if (errEl) { errEl.textContent = msg; errEl.classList.remove('d-none'); }
+                else showFleetAlert('danger', msg);
+            }
+        } catch (_) {
+            const msg = 'Lỗi kết nối máy chủ khi hủy tuyến.';
+            if (errEl) { errEl.textContent = msg; errEl.classList.remove('d-none'); }
+            else showFleetAlert('danger', msg);
+        } finally {
+            if (btn) btn.disabled = false;
+            if (spinner) spinner.classList.add('d-none');
+        }
+    }
+
+    function cancelPlannedRoute(routeId) {
+        openCancelPlannedRouteModal(routeId);
+    }
+
     async function toggleSimulation(routeId, action, btn) {
         const cleanId = routeId ? String(routeId).trim() : '';
         if (!cleanId || !UUID_RE.test(cleanId)) {
@@ -736,6 +814,8 @@
         if (noteEl) noteEl.value = '';
 
         refreshManualDispatchLists();
+        await fetchShipperLoads();
+        updateManualCapacityWarning();
 
         if (!manualDispatchModal && global.bootstrap) {
             const modalEl = document.getElementById('manualDispatchModal');
@@ -786,6 +866,128 @@
         }
     }
 
+    async function fetchShipperLoads() {
+        shipperLoadMap = new Map();
+        const hubId = document.getElementById('md-hub-id')?.value || '';
+        const routeDate = document.getElementById('md-route-date')?.value || getLocalDateIso();
+        if (!hubId) return;
+        try {
+            const qs = new URLSearchParams({ hubId: hubId, routeDate: routeDate });
+            const res = await global.apiFetch('/api/ops/dispatch/shippers/load?' + qs.toString());
+            if (!res.ok) return;
+            const list = await res.json();
+            if (Array.isArray(list)) {
+                list.forEach(function (item) { shipperLoadMap.set(item.shipperId, item); });
+            }
+        } catch (_) { /* ignore load preview error; backend validates on submit */ }
+    }
+
+    function applyLoadBar(barId, wrapId, pct) {
+        const bar = document.getElementById(barId);
+        const wrap = document.getElementById(wrapId);
+        const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+        if (bar) {
+            bar.style.width = clamped + '%';
+            bar.classList.remove('bg-success', 'bg-warning', 'bg-danger');
+            bar.classList.add(pct > 100 ? 'bg-danger' : (pct >= 80 ? 'bg-warning' : 'bg-success'));
+        }
+        if (wrap) wrap.setAttribute('aria-valuenow', String(clamped));
+    }
+
+    function updateManualCapacityWarning() {
+        const panel = document.getElementById('md-shipper-load-panel');
+        const statusBadge = document.getElementById('md-load-status-badge');
+        const openAlert = document.getElementById('md-load-open-handover-alert');
+        const weightText = document.getElementById('md-load-weight-text');
+        const ordersText = document.getElementById('md-load-orders-text');
+        const warnBox = document.getElementById('md-capacity-warning');
+        const warnText = document.getElementById('md-capacity-warning-text');
+        const forceChk = document.getElementById('md-force-override');
+        if (!warnBox || !warnText) return;
+
+        const shipperId = document.getElementById('md-shipper-id')?.value || '';
+        const shipper = activeShippers.find(function (s) { return s.id === shipperId; });
+        const selectedIds = new Set(Array.from(document.querySelectorAll('.md-ship-chk:checked')).map(function (c) { return c.value; }));
+        if (!shipper) {
+            if (panel) panel.classList.add('d-none');
+            warnBox.classList.add('d-none');
+            if (forceChk) forceChk.checked = false;
+            return;
+        }
+
+        const load = shipperLoadMap.get(shipperId) || {
+            currentOrders: 0,
+            maxOrdersPerShift: Number(shipper.staffProfile?.maxOrdersPerShift || 0),
+            currentWeightGram: 0,
+            maxCapacityGram: Number(shipper.staffProfile?.maxCapacityGram || 0),
+            hasOpenHandover: false
+        };
+        const maxCap = Number(load.maxCapacityGram || shipper.staffProfile?.maxCapacityGram || 0);
+        const maxOrders = Number(load.maxOrdersPerShift || shipper.staffProfile?.maxOrdersPerShift || 0);
+        const curWeight = Number(load.currentWeightGram || 0);
+        const curOrders = Number(load.currentOrders || 0);
+        let addWeight = 0;
+        manualAtDestShipments.forEach(function (sh) {
+            if (selectedIds.has(sh.id)) {
+                addWeight += Number(sh.chargeableWeightGram || sh.actualWeightGram || 0);
+            }
+        });
+        const projWeight = curWeight + addWeight;
+        const projOrders = curOrders + selectedIds.size;
+        const weightPct = maxCap > 0 ? Math.round((projWeight / maxCap) * 100) : 0;
+        const weightRemPct = maxCap > 0 ? Math.max(0, 100 - weightPct) : 100;
+        const ordersPct = maxOrders > 0 ? Math.round((projOrders / maxOrders) * 100) : 0;
+        const ordersRemPct = maxOrders > 0 ? Math.max(0, 100 - ordersPct) : 100;
+
+        if (panel) panel.classList.remove('d-none');
+        if (weightText) {
+            weightText.textContent = (projWeight / 1000).toFixed(1) + ' / ' + (maxCap > 0 ? (maxCap / 1000).toFixed(1) + ' kg' : '—')
+                + (maxCap > 0 ? (' (' + weightPct + '% · còn ' + weightRemPct + '%)') : '');
+        }
+        if (ordersText) {
+            ordersText.textContent = projOrders + ' / ' + (maxOrders > 0 ? maxOrders + ' đơn' : '—')
+                + (maxOrders > 0 ? (' (' + ordersPct + '% · còn ' + ordersRemPct + '%)') : '');
+        }
+        applyLoadBar('md-load-weight-bar', 'md-load-weight-bar-wrap', weightPct);
+        applyLoadBar('md-load-orders-bar', 'md-load-orders-bar-wrap', ordersPct);
+
+        const overWeight = maxCap > 0 && projWeight > maxCap;
+        const overOrders = maxOrders > 0 && projOrders > maxOrders;
+        const nearLimit = (maxCap > 0 && weightPct >= 80) || (maxOrders > 0 && ordersPct >= 80);
+        if (openAlert) openAlert.classList.toggle('d-none', !load.hasOpenHandover);
+
+        if (statusBadge) {
+            if (load.hasOpenHandover) {
+                statusBadge.className = 'le-badge le-badge-danger';
+                statusBadge.textContent = 'Đang có phiếu nộp quỹ OPEN';
+            } else if (overWeight || overOrders) {
+                statusBadge.className = 'le-badge le-badge-danger';
+                statusBadge.textContent = 'Vượt định mức ca';
+            } else if (nearLimit) {
+                statusBadge.className = 'le-badge le-badge-warning';
+                statusBadge.textContent = 'Gần đầy tải (≥80%)';
+            } else {
+                statusBadge.className = 'le-badge le-badge-success';
+                statusBadge.textContent = 'Đủ điều kiện nhận đơn';
+            }
+        }
+
+        const msgs = [];
+        if (overWeight) {
+            msgs.push('tải trọng dự kiến ' + (projWeight / 1000).toFixed(1) + ' kg (đang mang ' + (curWeight / 1000).toFixed(1) + ' kg) vượt giới hạn ' + (maxCap / 1000).toFixed(1) + ' kg');
+        }
+        if (overOrders) {
+            msgs.push('số đơn dự kiến ' + projOrders + ' (đang mang ' + curOrders + ') vượt giới hạn ' + maxOrders + ' đơn/ca');
+        }
+        if (msgs.length > 0) {
+            warnText.textContent = 'Cảnh báo vượt định mức: ' + msgs.join(' và ') + '.';
+            warnBox.classList.remove('d-none');
+        } else {
+            warnBox.classList.add('d-none');
+            if (forceChk) forceChk.checked = false;
+        }
+    }
+
     async function handleManualDispatchSubmit(e) {
         e.preventDefault();
         const errEl = document.getElementById('md-form-error');
@@ -795,6 +997,7 @@
         const shipperId = document.getElementById('md-shipper-id')?.value || '';
         const routeDate = document.getElementById('md-route-date')?.value || getLocalDateIso();
         const note = (document.getElementById('md-note')?.value || '').trim();
+        const forceOverride = Boolean(document.getElementById('md-force-override')?.checked);
         const shipmentIds = Array.from(document.querySelectorAll('.md-ship-chk:checked')).map(function (chk) {
             return chk.value;
         });
@@ -817,11 +1020,20 @@
                     shipperId: shipperId,
                     routeDate: routeDate,
                     shipmentIds: shipmentIds,
-                    note: note || null
+                    note: note || null,
+                    forceOverrideCapacity: forceOverride
                 }
             });
             const data = await res.json().catch(function () { return {}; });
             if (!res.ok) {
+                if (data.errorCode === 'CAPACITY_LIMIT_EXCEEDED' || data.code === 'CAPACITY_LIMIT_EXCEEDED') {
+                    const warnBox = document.getElementById('md-capacity-warning');
+                    const warnText = document.getElementById('md-capacity-warning-text');
+                    if (warnBox && warnText) {
+                        warnText.textContent = data.message;
+                        warnBox.classList.remove('d-none');
+                    }
+                }
                 if (errEl) {
                     errEl.textContent = data.message || 'Không thể giao tuyến thủ công.';
                     errEl.classList.remove('d-none');
@@ -877,8 +1089,21 @@
             if (mapCtrl && currentBounds.length > 0) mapCtrl.fitBounds(currentBounds, 36);
         });
 
+        document.getElementById('btn-confirm-cancel-route')?.addEventListener('click', confirmCancelPlannedRoute);
         document.getElementById('btn-open-manual-dispatch')?.addEventListener('click', openManualDispatchModal);
-        document.getElementById('md-hub-id')?.addEventListener('change', refreshManualDispatchLists);
+        document.getElementById('md-hub-id')?.addEventListener('change', async function () {
+            refreshManualDispatchLists();
+            await fetchShipperLoads();
+            updateManualCapacityWarning();
+        });
+        document.getElementById('md-route-date')?.addEventListener('change', async function () {
+            await fetchShipperLoads();
+            updateManualCapacityWarning();
+        });
+        document.getElementById('md-shipper-id')?.addEventListener('change', updateManualCapacityWarning);
+        document.getElementById('md-shipments-list')?.addEventListener('change', function (e) {
+            if (e.target && e.target.classList.contains('md-ship-chk')) updateManualCapacityWarning();
+        });
         document.getElementById('manual-dispatch-form')?.addEventListener('submit', handleManualDispatchSubmit);
 
         document.addEventListener('fleet:tab-changed', async function (ev) {

@@ -126,6 +126,45 @@
         };
     }
 
+    function resetQuoteDisplay(statusText) {
+        document.getElementById('q-zone-badge').textContent = statusText || 'Chưa rõ';
+        document.getElementById('q-service').textContent = '—';
+        document.getElementById('q-weight').textContent = '—';
+        document.getElementById('q-base-fee').textContent = '—';
+        document.getElementById('q-ins-fee').textContent = '—';
+        document.getElementById('q-total-fee').textContent = '—';
+        document.getElementById('q-return-fee').textContent = '—';
+        document.getElementById('q-collect-total').textContent = '—';
+        const formulaEl = document.getElementById('q-collect-formula');
+        if (formulaEl) formulaEl.textContent = 'Chọn Tỉnh/Thành gửi và nhận để tính cước.';
+    }
+
+    async function refreshOtherServiceCardPrices() {
+        for (const svc of serviceTypes) {
+            if (svc.code === selectedServiceCode) continue;
+            const p = buildQuotePayload(svc.code);
+            if (!p) continue;
+            try {
+                const r2 = await global.shopCommon.apiMutation('/api/public/quote', { method: 'POST', body: p });
+                const el2 = document.getElementById('svc-price-' + svc.code);
+                if (!el2) continue;
+                if (r2.ok) {
+                    const q2 = await r2.json();
+                    el2.textContent = global.shopCommon.formatVnd(q2.baseFee);
+                } else {
+                    el2.textContent = 'Chưa có giá';
+                }
+            } catch (_) {}
+        }
+    }
+
+    function formatQuoteError(err) {
+        if (err && err.code === 'RATE_CARD_NOT_FOUND') {
+            return 'Chưa có biểu phí đang hoạt động cho dịch vụ và tuyến tỉnh/thành đã chọn. Vui lòng chọn dịch vụ khác hoặc liên hệ Admin cấu hình bảng giá. Dữ liệu bạn đã nhập vẫn được giữ nguyên.';
+        }
+        return (err && err.message) || 'Không thể ước tính cước. Vui lòng thử lại.';
+    }
+
     async function refreshQuote() {
         updateVolumetricHelper();
         const errEl = document.getElementById('q-quote-error');
@@ -133,14 +172,7 @@
 
         const mainPayload = buildQuotePayload(selectedServiceCode);
         if (!mainPayload) {
-            document.getElementById('q-zone-badge').textContent = 'Chưa rõ';
-            document.getElementById('q-service').textContent = '—';
-            document.getElementById('q-weight').textContent = '—';
-            document.getElementById('q-base-fee').textContent = '—';
-            document.getElementById('q-ins-fee').textContent = '—';
-            document.getElementById('q-total-fee').textContent = '—';
-            document.getElementById('q-return-fee').textContent = '—';
-            document.getElementById('q-collect-total').textContent = '—';
+            resetQuoteDisplay('Chưa rõ');
             return;
         }
 
@@ -151,8 +183,12 @@
             });
             if (!res.ok) {
                 const err = await global.shopCommon.parseApiError(res);
-                errEl.textContent = err.message;
+                resetQuoteDisplay(err && err.code === 'RATE_CARD_NOT_FOUND' ? 'Chưa có biểu phí' : 'Chưa rõ');
+                const activePriceEl = document.getElementById('svc-price-' + selectedServiceCode);
+                if (activePriceEl) activePriceEl.textContent = 'Chưa có giá';
+                errEl.textContent = formatQuoteError(err);
                 errEl.classList.remove('d-none');
+                await refreshOtherServiceCardPrices();
                 return;
             }
             const q = await res.json();
@@ -173,21 +209,9 @@
             const activePriceEl = document.getElementById('svc-price-' + selectedServiceCode);
             if (activePriceEl) activePriceEl.textContent = global.shopCommon.formatVnd(q.baseFee);
 
-            // Fetch base fee preview for unselected service cards sequentially to avoid CSRF token rotation races
-            for (const svc of serviceTypes) {
-                if (svc.code === selectedServiceCode) continue;
-                const p = buildQuotePayload(svc.code);
-                if (!p) continue;
-                try {
-                    const r2 = await global.shopCommon.apiMutation('/api/public/quote', { method: 'POST', body: p });
-                    if (r2.ok) {
-                        const q2 = await r2.json();
-                        const el2 = document.getElementById('svc-price-' + svc.code);
-                        if (el2) el2.textContent = global.shopCommon.formatVnd(q2.baseFee);
-                    }
-                } catch (_) {}
-            }
+            await refreshOtherServiceCardPrices();
         } catch (_) {
+            resetQuoteDisplay('Lỗi báo giá');
             errEl.textContent = 'Không thể ước tính cước. Vui lòng thử lại.';
             errEl.classList.remove('d-none');
         }
@@ -346,7 +370,15 @@
             });
             if (!res.ok) {
                 const err = await global.shopCommon.parseApiError(res);
-                showValidationErrors([{ id: 'recv-name', message: err.message }]);
+                const focusId = (err && err.code === 'RATE_CARD_NOT_FOUND') ? 'create-service-grid' : 'recv-name';
+                showValidationErrors([{ id: focusId, message: formatQuoteError(err) }]);
+                if (err && err.code === 'RATE_CARD_NOT_FOUND') {
+                    const qErrEl = document.getElementById('q-quote-error');
+                    if (qErrEl) {
+                        qErrEl.textContent = formatQuoteError(err);
+                        qErrEl.classList.remove('d-none');
+                    }
+                }
                 return;
             }
             const created = await res.json();

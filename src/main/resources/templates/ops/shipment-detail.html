@@ -27,6 +27,12 @@
                        data-length-cm=${shipment != null && shipment.lengthCm() != null ? shipment.lengthCm() : ''},
                        data-width-cm=${shipment != null && shipment.widthCm() != null ? shipment.widthCm() : ''},
                        data-height-cm=${shipment != null && shipment.heightCm() != null ? shipment.heightCm() : ''},
+                       data-on-hold-at=${shipment != null && shipment.onHoldAt() != null ? shipment.onHoldAt().toString() : ''},
+                       data-rescue-deadline=${shipment != null && shipment.rescueDeadline() != null ? shipment.rescueDeadline().toString() : ''},
+                       data-server-time=${shipment != null && shipment.serverTime() != null ? shipment.serverTime().toString() : ''},
+                       data-rescue-count=${shipment != null && shipment.rescueCount() != null ? shipment.rescueCount() : 0},
+                       data-cod-amount=${shipment != null && shipment.codAmount() != null ? shipment.codAmount() : 0},
+                       data-can-rescue-ops=${canRescueOps ? 'true' : 'false'},
                        data-can-edit-coords=${isAdminRole ? 'true' : 'false'},
                        data-pickup-addr-id=${shipment != null && shipment.pickupAddress() != null ? shipment.pickupAddress().id() : ''},
                        data-pickup-lat=${shipment != null && shipment.pickupAddress() != null && shipment.pickupAddress().lat() != null ? shipment.pickupAddress().lat() : ''},
@@ -122,6 +128,74 @@
 
                 <!-- PANEL 1: OVERVIEW -->
                 <div id="panel-overview" role="tabpanel" class="d-flex flex-column gap-4 le-no-print">
+
+                    <!-- A5: 24h Rescue Countdown Card (ON_HOLD_FOR_RETURN / Rescued / Returned) -->
+                    <section id="ops-rescue-card" class="le-card p-4 border-danger"
+                             style="background:var(--le-rose-soft);border-color:var(--le-rose-line) !important;"
+                             th:if="${shipment.currentStatus().name() == 'ON_HOLD_FOR_RETURN'}">
+                        <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+                            <div>
+                                <div class="d-flex align-items-center gap-2 mb-1">
+                                    <i data-lucide="life-buoy" style="width:18px;height:18px;color:var(--le-primary);" aria-hidden="true"></i>
+                                    <h2 class="h6 fw-bold mb-0" style="color:var(--le-wine);">
+                                        Cứu đơn 24h — Chờ xác nhận hoàn
+                                        <span class="le-tabular small">(Lượt cứu: <span th:text="${shipment.rescueCount() ?: 0}">0</span>/1)</span>
+                                    </h2>
+                                </div>
+                                <div class="small text-muted le-tabular">
+                                    Bắt đầu chờ: <strong th:text="${onHoldAtFormatted}">—</strong>
+                                    · Hạn xử lý: <strong th:text="${rescueDeadlineFormatted}">—</strong>
+                                </div>
+                            </div>
+                            <div class="text-end">
+                                <span id="ops-rescue-status-badge" class="le-badge le-badge-danger mb-1 d-inline-block">Đang trong thời hạn cứu đơn</span>
+                                <div id="ops-rescue-countdown" class="h4 fw-bold font-monospace le-tabular mb-0" style="color:var(--le-wine);" aria-live="polite">--:--:--</div>
+                            </div>
+                        </div>
+
+                        <div id="ops-rescue-expired-notice" class="alert alert-danger py-2 px-3 small mb-3 d-none" role="alert">
+                            Đã hết thời hạn 24 giờ cứu đơn. Không thể giao lại lần cuối; chỉ có thể <strong>Xác nhận hoàn hàng</strong>.
+                        </div>
+
+                        <div th:if="${canRescueOps}" class="pt-3 border-top" style="border-color:var(--le-rose-line) !important;">
+                            <div id="ops-rescue-error" class="alert alert-danger py-2 px-3 small d-none mb-2" role="alert"></div>
+                            <div class="row g-2 align-items-end">
+                                <div class="col-12 col-md-4">
+                                    <label for="ops-rescue-action" class="form-label small fw-semibold mb-1">Thao tác cứu đơn (H4)</label>
+                                    <select id="ops-rescue-action" class="form-select form-select-sm">
+                                        <option value="REDELIVER_FINAL">Giao lại lần cuối (giữ / giảm COD / đổi ĐC)</option>
+                                        <option value="CONFIRM_RETURN">Xác nhận hoàn hàng về Shop</option>
+                                    </select>
+                                </div>
+                                <div class="col-6 col-md-3" id="ops-rescue-cod-wrap">
+                                    <label for="ops-rescue-new-cod" class="form-label small fw-semibold mb-1">Giảm COD (tuỳ chọn)</label>
+                                    <input type="number" id="ops-rescue-new-cod" class="form-control form-control-sm le-tabular" min="0" step="1000"
+                                           th:value="${shipment.codAmount()}" placeholder="Giữ nguyên nếu không đổi">
+                                </div>
+                                <div class="col-6 col-md-3" id="ops-rescue-addr-wrap">
+                                    <label for="ops-rescue-addr-id" class="form-label small fw-semibold mb-1">ID địa chỉ cùng Hub</label>
+                                    <input type="text" id="ops-rescue-addr-id" class="form-control form-control-sm font-monospace" placeholder="Để trống nếu giữ ĐC">
+                                </div>
+                                <div class="col-12 col-md-2 d-grid">
+                                    <button type="button" id="btn-ops-rescue-submit" class="le-btn le-btn-primary btn-sm">Thực hiện</button>
+                                </div>
+                                <div class="col-12">
+                                    <input type="text" id="ops-rescue-reason" class="form-control form-control-sm" maxlength="300" placeholder="Ghi chú cứu đơn / lý do xác nhận hoàn...">
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <div class="alert alert-success py-2 px-3 small mb-0 d-flex align-items-center gap-2"
+                         th:if="${shipment.currentStatus().name() != 'ON_HOLD_FOR_RETURN' && (shipment.rescueCount() ?: 0) > 0 && shipment.currentStatus().name() != 'RETURN_INITIATED' && shipment.currentStatus().name() != 'IN_RETURN_TRANSIT' && shipment.currentStatus().name() != 'RETURNED'}">
+                        <i data-lucide="check-circle-2" style="width:16px;height:16px;" aria-hidden="true"></i>
+                        <span><strong>Đã cứu đơn thành công</strong> (lượt cứu: <span th:text="${shipment.rescueCount()}">1</span>/1).</span>
+                    </div>
+                    <div class="alert alert-warning py-2 px-3 small mb-0 d-flex align-items-center gap-2"
+                         th:if="${(shipment.currentStatus().name() == 'RETURN_INITIATED' || shipment.currentStatus().name() == 'IN_RETURN_TRANSIT' || shipment.currentStatus().name() == 'RETURNED') && shipment.onHoldAt() != null}">
+                        <i data-lucide="undo-2" style="width:16px;height:16px;" aria-hidden="true"></i>
+                        <span><strong>Đã chuyển sang quy trình hoàn hàng</strong> (bắt đầu chờ cứu lúc <span class="le-tabular" th:text="${onHoldAtFormatted}">—</span>).</span>
+                    </div>
 
                     <!-- Shipment Route & Schedule Summary -->
                     <section class="le-card p-4">
@@ -315,8 +389,7 @@
 
                     <!-- Financial Information (Primary Top Accent) -->
                     <section class="le-card le-card-accent-top p-4"
-                             th:with="isReceiverPayer=${shipment.feePayer() != null && shipment.feePayer().name() == 'RECEIVER'},
-                                      isNegativeNet=${!isReceiverPayer && (shipment.codAmount() != null && shipment.shippingFee() != null ? shipment.codAmount().compareTo(shipment.shippingFee()) < 0 : (shipment.codAmount() == null && shipment.shippingFee() != null && shipment.shippingFee().signum() > 0))}">
+                             th:with="isReceiverPayer=${shipment.feePayer() != null && shipment.feePayer().name() == 'RECEIVER'}">
                         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                             <h2 class="h6 fw-bold mb-0">Thông tin tài chính &amp; Thu hộ COD</h2>
                             <span class="le-badge le-badge-neutral"
@@ -363,7 +436,7 @@
                                          th:text="${netPayoutFormatted}">0 đ</div>
                                     <div class="le-dash-meta mt-1"
                                          th:style="${isNegativeNet} ? 'color:var(--le-on-warning-container);' : 'color:var(--le-on-success-container);'"
-                                         th:text="${isReceiverPayer ? '= COD' : 'COD − cước'}">—</div>
+                                         th:text="${netPayoutFormula != null ? netPayoutFormula : (isReceiverPayer ? '= COD' : 'COD − cước')}">—</div>
                                 </div>
                             </div>
                         </div>
@@ -540,74 +613,81 @@
                     </div>
                 </section>
 
-                <!-- PRINT-ONLY SHIPPING LABEL -->
-                <section class="le-print-label d-none d-print-block" aria-label="Phiếu gửi hàng in tem">
-                    <div class="d-flex justify-content-between align-items-center pb-2 mb-2 border-bottom border-dark">
-                        <div>
-                            <div class="fw-bold fs-5">UTE EXPRESS</div>
-                            <div class="small" th:text="${shipment.serviceTypeName()}">Giao hàng</div>
+                <!-- PRINT-ONLY SHIPPING LABEL (A6 105×148mm — reuses existing Barcode/QR) -->
+                <section id="ops-a6-print-root" class="le-a6-print-root d-none" aria-label="Tem vận đơn nhiệt A6">
+                    <div class="le-a6-sheet">
+                        <div class="d-flex justify-content-between align-items-center pb-1 mb-1" style="border-bottom:1.5px solid #000;">
+                            <div>
+                                <div class="fw-bold" style="font-size:13px;letter-spacing:0.02em;">UTE EXPRESS</div>
+                                <div style="font-size:10px;text-transform:uppercase;" th:text="${shipment.serviceTypeName()}">TIÊU CHUẨN</div>
+                            </div>
+                            <div class="text-end">
+                                <div class="fw-bold font-monospace" style="font-size:11px;" th:text="${shipment.trackingCode()}">—</div>
+                                <div style="font-size:9px;" th:text="${createdAtFormatted}">—</div>
+                            </div>
                         </div>
-                        <div class="text-end">
-                            <div class="fw-bold font-monospace fs-5" th:text="${shipment.trackingCode()}">—</div>
-                            <div class="small" th:text="${'Ngày tạo: ' + createdAtFormatted}">—</div>
-                        </div>
-                    </div>
 
-                    <div class="row g-2 pb-2 mb-2 border-bottom border-dark align-items-center">
-                        <div class="col-7">
-                            <div class="small"><strong>Từ Hub:</strong> <span th:text="${shipment.originHubName() ?: '—'}">—</span></div>
-                            <div class="small"><strong>Đến Hub:</strong> <span th:text="${shipment.destHubName() ?: '—'}">—</span></div>
-                            <div class="small" th:if="${shipment.scheduledDeliveryDate() != null}">
-                                <strong>Giao dự kiến:</strong> <span th:text="${#temporals.format(shipment.scheduledDeliveryDate(), 'dd/MM/yyyy')}">—</span>
+                        <div class="text-center py-1">
+                            <img th:if="${barcodeBase64 != null && !#strings.isEmpty(barcodeBase64)}"
+                                 th:src="${'data:image/png;base64,' + barcodeBase64}"
+                                 alt="Barcode vận đơn" class="le-a6-barcode-img mx-auto">
+                            <div class="fw-bold font-monospace mt-1" style="font-size:12px;letter-spacing:0.06em;" th:text="${shipment.trackingCode()}">—</div>
+                        </div>
+
+                        <div class="text-center py-1 my-1 fw-bold" style="border-top:1.5px solid #000;border-bottom:1.5px solid #000;font-size:12px;">
+                            <span th:text="${shipment.originHubName() ?: 'Gốc'}">—</span>
+                            &rarr;
+                            <span th:text="${shipment.destHubName() ?: 'Đích'}">—</span>
+                        </div>
+
+                        <div style="font-size:10.5px;">
+                            <div class="pb-1 mb-1" style="border-bottom:1px solid #000;">
+                                <div><strong>TỪ:</strong> <span th:text="${shipment.senderName()}">—</span> · <span th:text="${shipment.senderPhone()}">—</span></div>
+                                <div th:text="${pickupAddressText}">—</div>
                             </div>
-                            <div class="small" th:if="${shipment.deliveryTimeWindowStart() != null && shipment.deliveryTimeWindowEnd() != null}">
-                                <strong>Khung giờ:</strong>
-                                <span th:text="${#numbers.formatInteger(shipment.deliveryTimeWindowStart() / 60, 2) + ':' + #numbers.formatInteger(shipment.deliveryTimeWindowStart() % 60, 2) + ' – ' + #numbers.formatInteger(shipment.deliveryTimeWindowEnd() / 60, 2) + ':' + #numbers.formatInteger(shipment.deliveryTimeWindowEnd() % 60, 2)}">—</span>
+                            <div class="pb-1 mb-1" style="border-bottom:1px solid #000;">
+                                <div><strong>ĐẾN:</strong> <span th:text="${shipment.receiverName()}">—</span> · <span th:text="${shipment.receiverPhone()}">—</span></div>
+                                <div th:text="${deliveryAddressText}">—</div>
                             </div>
                         </div>
-                        <div class="col-5 text-center">
+
+                        <div class="d-flex justify-content-between align-items-center gap-2 pt-1">
+                            <div style="font-size:10px;">
+                                <div class="fw-bold text-uppercase" style="font-size:9px;">Thu hộ COD: <span th:text="${codFormatted}">0 đ</span></div>
+                                <div class="fw-bold text-uppercase" style="font-size:8.5px;margin-top:2px;">Tiền thu người nhận:</div>
+                                <div class="fw-bold" style="font-size:16px;line-height:1.15;" th:text="${amountToCollectFormatted}">0 đ</div>
+                                <div style="font-size:9.5px;">KL: <span th:text="${#numbers.formatInteger(shipment.chargeableWeightGram() ?: 0, 1, 'POINT') + ' g'}">0 g</span> · <span th:text="${shipment.feePayer() != null && shipment.feePayer().name() == 'RECEIVER' ? 'NN trả cước' : 'Shop trả cước'}">—</span></div>
+                                <div style="font-size:9px;" th:if="${shipment.scheduledDeliveryDate() != null}">Hẹn giao: <span th:text="${#temporals.format(shipment.scheduledDeliveryDate(), 'dd/MM/yyyy')}">—</span></div>
+                            </div>
                             <img th:if="${qrCodeBase64 != null && !#strings.isEmpty(qrCodeBase64)}"
                                  th:src="${'data:image/png;base64,' + qrCodeBase64}"
-                                 alt="QR Code" style="width:88px;height:88px;object-fit:contain;">
+                                 alt="QR Code vận đơn" class="le-a6-qr-img">
                         </div>
-                    </div>
-
-                    <div class="row g-2 pb-2 mb-2 border-bottom border-dark small">
-                        <div class="col-6">
-                            <div class="fw-bold text-uppercase">Người gửi</div>
-                            <div class="fw-semibold" th:text="${shipment.senderName()}">—</div>
-                            <div th:text="${shipment.senderPhone()}">—</div>
-                            <div th:text="${pickupAddressText}">—</div>
-                        </div>
-                        <div class="col-6">
-                            <div class="fw-bold text-uppercase">Người nhận</div>
-                            <div class="fw-semibold" th:text="${shipment.receiverName()}">—</div>
-                            <div th:text="${shipment.receiverPhone()}">—</div>
-                            <div th:text="${deliveryAddressText}">—</div>
-                        </div>
-                    </div>
-
-                    <div class="d-flex justify-content-between align-items-center pb-2 mb-2 border-bottom border-dark">
-                        <div class="small">
-                            <div><strong>KL tính cước:</strong> <span th:text="${#numbers.formatInteger(shipment.chargeableWeightGram() ?: 0, 1, 'POINT') + ' g'}">0 g</span></div>
-                            <div><strong>Kích thước:</strong> <span th:text="${(shipment.lengthCm() ?: 0) + '×' + (shipment.widthCm() ?: 0) + '×' + (shipment.heightCm() ?: 0) + ' cm'}">—</span></div>
-                        </div>
-                        <div class="text-end">
-                            <div class="small">Tổng thu người nhận</div>
-                            <div class="fw-bold fs-4 le-tabular" th:text="${amountToCollectFormatted}">0 đ</div>
-                        </div>
-                    </div>
-
-                    <div class="text-center pt-1">
-                        <img th:if="${barcodeBase64 != null && !#strings.isEmpty(barcodeBase64)}"
-                             th:src="${'data:image/png;base64,' + barcodeBase64}"
-                             alt="Barcode" style="max-width:100%;height:46px;object-fit:contain;">
-                        <div class="font-monospace small fw-bold mt-1" th:text="${shipment.trackingCode()}">—</div>
                     </div>
                 </section>
             </th:block>
 
         </main>
+    </div>
+
+    <!-- Modal A6 Label Preview (Ops — A1) -->
+    <div class="modal fade le-no-print" id="opsA6LabelModal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="opsA6LabelModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" style="max-width:460px;">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h6 fw-bold mb-0" id="opsA6LabelModalTitle">Xem trước tem nhiệt A6 (105 × 148 mm)</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body d-flex justify-content-center bg-light p-3" id="ops-a6-preview-slot"></div>
+                <div class="modal-footer">
+                    <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Đóng</button>
+                    <button type="button" id="btn-ops-a6-print-now" class="le-btn le-btn-primary">
+                        <i data-lucide="printer" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>In tem ngay</span>
+                    </button>
+                </div>
+            </div>
+        </div>
     </div>
 
     <!-- Modal 1: Assign Pickup Shipper -->

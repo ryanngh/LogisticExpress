@@ -190,21 +190,25 @@ public class HubScopeService {
     }
 
     @Transactional(readOnly = true)
-    public void assertCanViewShipment(User actor, Shipment shipment) {
+    public boolean canViewShipment(User actor, Shipment shipment) {
         if (shipment == null) {
-            return;
+            return true;
         }
         Set<UUID> viewable = viewableHubIds(actor);
         if (viewable == null) {
-            return;
+            return true;
         }
         UUID originId = shipment.getOriginHub() != null ? shipment.getOriginHub().getId() : null;
         UUID destId = shipment.getDestHub() != null ? shipment.getDestHub().getId() : null;
         UUID currentId = shipment.getCurrentHub() != null ? shipment.getCurrentHub().getId() : null;
-        boolean related = (originId != null && viewable.contains(originId))
+        return (originId != null && viewable.contains(originId))
                 || (destId != null && viewable.contains(destId))
                 || (currentId != null && viewable.contains(currentId));
-        if (!related) {
+    }
+
+    @Transactional(readOnly = true)
+    public void assertCanViewShipment(User actor, Shipment shipment) {
+        if (!canViewShipment(actor, shipment)) {
             throw new ForbiddenException("HUB_ACCESS_DENIED", "Đơn hàng không thuộc phạm vi Hub của bạn.");
         }
     }
@@ -289,13 +293,18 @@ public class HubScopeService {
         List<String> actions = new ArrayList<>();
         if (manifest.getStatus() == ManifestStatus.OPEN && canOperateOrigin) {
             actions.add("ADD_ITEM");
+            actions.add("REMOVE_ITEM");
             actions.add("SEAL");
+            actions.add("CANCEL_MANIFEST");
         }
         if (manifest.getStatus() == ManifestStatus.SEALED && manifest.getTrip() == null && canOperateOrigin) {
             actions.add("DISPATCH_TRIP");
         }
         if (manifest.getStatus() == ManifestStatus.IN_TRANSIT && canOperateDest) {
             actions.add("RECEIVE_MANIFEST");
+        }
+        if (manifest.getStatus() == ManifestStatus.DISCREPANCY && (canOperateOrigin || canOperateDest)) {
+            actions.add("RESOLVE_MISSING");
         }
         return List.copyOf(actions);
     }

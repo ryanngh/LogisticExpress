@@ -5,5 +5,6 @@ public enum ManifestStatus {
     SEALED,
     IN_TRANSIT,
     RECEIVED,
-    DISCREPANCY
+    DISCREPANCY,
+    CANCELLED
 }

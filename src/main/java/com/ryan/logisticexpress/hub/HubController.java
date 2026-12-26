@@ -124,6 +124,36 @@ public class HubController {
         return ResponseEntity.ok(manifestService.addItemToManifest(id, request, user.getId()));
     }
 
+    @DeleteMapping("/manifests/{id}/items/{shipmentId}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public ResponseEntity<ManifestResponse> removeManifestItem(
+            @PathVariable UUID id,
+            @PathVariable UUID shipmentId,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(manifestService.removeItemFromManifest(id, shipmentId, user.getId()));
+    }
+
+    @PostMapping("/manifests/{id}/cancel")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public ResponseEntity<ManifestResponse> cancelManifest(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(manifestService.cancelManifest(id, user.getId()));
+    }
+
+    @PostMapping("/manifests/{id}/items/{shipmentId}/resolve-missing")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public ResponseEntity<ManifestResponse> resolveMissingManifestItem(
+            @PathVariable UUID id,
+            @PathVariable UUID shipmentId,
+            @Valid @RequestBody ResolveMissingItemRequest request,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(manifestService.resolveMissingItem(id, shipmentId, request, user.getId()));
+    }
+
     @PostMapping("/manifests/{id}/seal")
     @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<ManifestResponse> sealManifest(

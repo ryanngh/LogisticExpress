@@ -51,4 +51,27 @@ public interface SettlementBatchItemRepository extends JpaRepository<SettlementB
             @Param("remittedType") CodTxType remittedType,
             @Param("zero") BigDecimal zero
     );
+
+    @Query("""
+            SELECT s FROM Shipment s
+            WHERE s.shop.id = :shopId
+              AND s.currentStatus <> :cancelledStatus
+            ORDER BY s.createdAt ASC
+            """)
+    List<Shipment> findAllNonCancelledShipmentsByShopId(
+            @Param("shopId") UUID shopId,
+            @Param("cancelledStatus") ShipmentStatus cancelledStatus
+    );
+
+    @Query("SELECT i.shipment.id FROM SettlementBatchItem i WHERE i.settlementBatch.shop.id = :shopId")
+    List<UUID> findAlreadyBatchedShipmentIdsByShopId(@Param("shopId") UUID shopId);
+
+    @Query("""
+            SELECT DISTINCT t.shipment.id FROM CodTransaction t
+            WHERE t.shop.id = :shopId AND t.txType = :remittedType
+            """)
+    List<UUID> findRemittedShipmentIdsByShopId(
+            @Param("shopId") UUID shopId,
+            @Param("remittedType") CodTxType remittedType
+    );
 }

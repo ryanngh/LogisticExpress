@@ -4,5 +4,6 @@ public enum RouteStatus {
     PLANNED,
     IN_PROGRESS,
     COMPLETED,
-    HANDED_OVER
+    HANDED_OVER,
+    CANCELLED
 }

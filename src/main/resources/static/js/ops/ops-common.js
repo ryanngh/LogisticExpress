@@ -24,7 +24,8 @@
         SEALED: { label: 'Đã niêm phong (SEALED)', cls: 'le-badge-info' },
         IN_TRANSIT: { label: 'Đang trung chuyển', cls: 'le-badge-warning' },
         RECEIVED: { label: 'Đã nhận đủ', cls: 'le-badge-success' },
-        DISCREPANCY: { label: 'Lệch kiện (DISCREPANCY)', cls: 'le-badge-danger' }
+        DISCREPANCY: { label: 'Lệch kiện (DISCREPANCY)', cls: 'le-badge-danger' },
+        CANCELLED: { label: 'Đã hủy (CANCELLED)', cls: 'le-badge-neutral' }
     };
 
     const TRIP_STATUS_MAP = {

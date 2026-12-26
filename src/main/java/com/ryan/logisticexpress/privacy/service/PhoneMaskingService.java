@@ -165,6 +165,12 @@ public class PhoneMaskingService {
                 raw.rescueCount(),
                 raw.createdAt(),
                 raw.deliveredAt(),
+                raw.slaDeadline(),
+                raw.slaStatus(),
+                raw.slaRemainingSeconds(),
+                raw.onHoldAt(),
+                raw.rescueDeadline(),
+                raw.serverTime(),
                 raw.allowedActions()
         );
     }
