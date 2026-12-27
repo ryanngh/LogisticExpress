@@ -210,6 +210,16 @@ public class CodController {
         return ResponseEntity.ok(settlementService.getBatchDetail(id, user.getId(), false));
     }
 
+    @GetMapping("/api/ops/cod/settlements/pending-shops")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
+    public ResponseEntity<List<PendingSettlementShopRow>> listPendingSettlementShops(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @AuthenticationPrincipal CustomUserDetails user
+    ) {
+        return ResponseEntity.ok(settlementService.listPendingShops(fromDate, toDate, user.getId()));
+    }
+
     @GetMapping("/api/ops/cod/settlements/preview")
     @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
     public ResponseEntity<SettlementPreviewResponse> previewSettlementBatch(

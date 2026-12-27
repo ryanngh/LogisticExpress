@@ -28,6 +28,7 @@ import com.ryan.logisticexpress.user.entity.User;
 import com.ryan.logisticexpress.user.enums.Role;
 import com.ryan.logisticexpress.user.enums.Status;
 import com.ryan.logisticexpress.user.service.UserService;
+import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -37,10 +38,23 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.BucketAlreadyExistsException;
+import software.amazon.awssdk.services.s3.model.BucketAlreadyOwnedByYouException;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -72,8 +86,11 @@ public class DispatchService {
     private final PhoneMaskingService phoneMaskingService;
     private final CodLedgerService codLedgerService;
     private final TransactionTemplate transactionTemplate;
-    // shortcut: local filesystem storage for e-POD images; replace with S3/MinIO client when scaling beyond single node
+    // ponytail: inline S3Client in DispatchService; extract StorageService when a second upload feature appears
     private final Path podStorageDir;
+    private final S3Client s3Client;
+    private final String s3Bucket;
+    private volatile boolean bucketEnsured;
 
     @Autowired(required = false)
     private HubScopeService hubScopeService;
@@ -99,8 +116,66 @@ public class DispatchService {
                 phoneMaskingService,
                 null,
                 transactionTemplate,
-                podStorageDir
+                podStorageDir,
+                null,
+                null
         );
+    }
+
+    public DispatchService(
+            DispatchRouteRepository dispatchRouteRepository,
+            DeliveryStopRepository deliveryStopRepository,
+            ShipmentService shipmentService,
+            ShipmentStateMachine shipmentStateMachine,
+            HubOperationService hubOperationService,
+            UserService userService,
+            PhoneMaskingService phoneMaskingService,
+            CodLedgerService codLedgerService,
+            TransactionTemplate transactionTemplate,
+            String podStorageDir
+    ) {
+        this(
+                dispatchRouteRepository,
+                deliveryStopRepository,
+                shipmentService,
+                shipmentStateMachine,
+                hubOperationService,
+                userService,
+                phoneMaskingService,
+                codLedgerService,
+                transactionTemplate,
+                podStorageDir,
+                null,
+                null
+        );
+    }
+
+    public DispatchService(
+            DispatchRouteRepository dispatchRouteRepository,
+            DeliveryStopRepository deliveryStopRepository,
+            ShipmentService shipmentService,
+            ShipmentStateMachine shipmentStateMachine,
+            HubOperationService hubOperationService,
+            UserService userService,
+            PhoneMaskingService phoneMaskingService,
+            CodLedgerService codLedgerService,
+            TransactionTemplate transactionTemplate,
+            String podStorageDir,
+            S3Client s3Client,
+            String s3Bucket
+    ) {
+        this.dispatchRouteRepository = dispatchRouteRepository;
+        this.deliveryStopRepository = deliveryStopRepository;
+        this.shipmentService = shipmentService;
+        this.shipmentStateMachine = shipmentStateMachine;
+        this.hubOperationService = hubOperationService;
+        this.userService = userService;
+        this.phoneMaskingService = phoneMaskingService;
+        this.codLedgerService = codLedgerService;
+        this.transactionTemplate = transactionTemplate;
+        this.podStorageDir = Path.of(podStorageDir).toAbsolutePath().normalize();
+        this.s3Client = s3Client;
+        this.s3Bucket = s3Bucket;
     }
 
     @Autowired
@@ -114,18 +189,70 @@ public class DispatchService {
             PhoneMaskingService phoneMaskingService,
             @Autowired(required = false) CodLedgerService codLedgerService,
             TransactionTemplate transactionTemplate,
-            @Value("${app.storage.pod-dir}") String podStorageDir
+            @Value("${app.storage.pod-dir}") String podStorageDir,
+            @Value("${app.storage.s3.endpoint:}") String s3Endpoint,
+            @Value("${app.storage.s3.access-key:}") String s3AccessKey,
+            @Value("${app.storage.s3.secret-key:}") String s3SecretKey,
+            @Value("${app.storage.s3.bucket:}") String s3Bucket
     ) {
-        this.dispatchRouteRepository = dispatchRouteRepository;
-        this.deliveryStopRepository = deliveryStopRepository;
-        this.shipmentService = shipmentService;
-        this.shipmentStateMachine = shipmentStateMachine;
-        this.hubOperationService = hubOperationService;
-        this.userService = userService;
-        this.phoneMaskingService = phoneMaskingService;
-        this.codLedgerService = codLedgerService;
-        this.transactionTemplate = transactionTemplate;
-        this.podStorageDir = Path.of(podStorageDir).toAbsolutePath().normalize();
+        this(
+                dispatchRouteRepository,
+                deliveryStopRepository,
+                shipmentService,
+                shipmentStateMachine,
+                hubOperationService,
+                userService,
+                phoneMaskingService,
+                codLedgerService,
+                transactionTemplate,
+                podStorageDir,
+                buildS3Client(s3Endpoint, s3AccessKey, s3SecretKey),
+                s3Bucket
+        );
+    }
+
+    private static S3Client buildS3Client(String endpoint, String accessKey, String secretKey) {
+        if (endpoint == null || endpoint.isBlank()) {
+            return null;
+        }
+        return S3Client.builder()
+                .endpointOverride(URI.create(endpoint.trim()))
+                .region(Region.US_EAST_1)
+                .credentialsProvider(StaticCredentialsProvider.create(
+                        AwsBasicCredentials.create(accessKey, secretKey)))
+                .forcePathStyle(true)
+                .build();
+    }
+
+    @PreDestroy
+    void closeS3Client() {
+        if (s3Client != null) {
+            s3Client.close();
+        }
+    }
+
+    private void ensureBucketExists() {
+        if (bucketEnsured) {
+            return;
+        }
+        synchronized (this) {
+            if (bucketEnsured) {
+                return;
+            }
+            try {
+                s3Client.headBucket(b -> b.bucket(s3Bucket));
+            } catch (S3Exception ex) {
+                if (!(ex instanceof NoSuchBucketException) && ex.statusCode() != 404) {
+                    throw ex;
+                }
+                try {
+                    s3Client.createBucket(b -> b.bucket(s3Bucket));
+                } catch (BucketAlreadyOwnedByYouException | BucketAlreadyExistsException ignored) {
+                    // Created concurrently by another instance
+                }
+            }
+            bucketEnsured = true;
+        }
     }
 
     public record PodImageContent(byte[] bytes, MediaType mediaType) {
@@ -578,16 +705,32 @@ public class DispatchService {
         }
 
         String filename = UUID.randomUUID() + extension;
-        Path target = podStorageDir.resolve(filename).normalize();
-        if (!target.startsWith(podStorageDir)) {
-            throw new BadRequestException("INVALID_PATH", "Invalid storage path");
-        }
+        if (s3Client != null) {
+            try {
+                ensureBucketExists();
+                s3Client.putObject(
+                        PutObjectRequest.builder()
+                                .bucket(s3Bucket)
+                                .key(filename)
+                                .contentType(contentType)
+                                .build(),
+                        RequestBody.fromBytes(file.getBytes())
+                );
+            } catch (IOException | S3Exception ex) {
+                throw new IllegalStateException("Failed to store POD image", ex);
+            }
+        } else {
+            Path target = podStorageDir.resolve(filename).normalize();
+            if (!target.startsWith(podStorageDir)) {
+                throw new BadRequestException("INVALID_PATH", "Invalid storage path");
+            }
 
-        try {
-            Files.createDirectories(podStorageDir);
-            Files.copy(file.getInputStream(), target, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException ex) {
-            throw new IllegalStateException("Failed to store POD image", ex);
+            try {
+                Files.createDirectories(podStorageDir);
+                Files.copy(file.getInputStream(), target, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException ex) {
+                throw new IllegalStateException("Failed to store POD image", ex);
+            }
         }
 
         String url = "/api/pod/" + filename;
@@ -646,6 +789,26 @@ public class DispatchService {
             assertCanViewShipmentForOps(actor, stop.getShipment());
         }
 
+        MediaType mediaType = resolveMediaType(filename);
+        if (s3Client != null) {
+            try {
+                byte[] bytes = s3Client.getObjectAsBytes(
+                        GetObjectRequest.builder()
+                                .bucket(s3Bucket)
+                                .key(filename)
+                                .build()
+                ).asByteArray();
+                return new PodImageContent(bytes, mediaType);
+            } catch (NoSuchKeyException | NoSuchBucketException ex) {
+                throw new ResourceNotFoundException("POD_NOT_FOUND", "POD file not found on storage");
+            } catch (S3Exception ex) {
+                if (ex.statusCode() == 404) {
+                    throw new ResourceNotFoundException("POD_NOT_FOUND", "POD file not found on storage");
+                }
+                throw new IllegalStateException("Failed to read POD image", ex);
+            }
+        }
+
         Path path = podStorageDir.resolve(filename).normalize();
         if (!path.startsWith(podStorageDir) || !Files.exists(path)) {
             throw new ResourceNotFoundException("POD_NOT_FOUND", "POD file not found on storage");
@@ -653,7 +816,6 @@ public class DispatchService {
 
         try {
             byte[] bytes = Files.readAllBytes(path);
-            MediaType mediaType = resolveMediaType(filename);
             return new PodImageContent(bytes, mediaType);
         } catch (IOException ex) {
             throw new IllegalStateException("Failed to read POD image", ex);

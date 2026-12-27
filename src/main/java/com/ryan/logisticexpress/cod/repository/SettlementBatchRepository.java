@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,6 +22,9 @@ public interface SettlementBatchRepository
     boolean existsByCode(String code);
 
     Optional<SettlementBatch> findByShopIdAndStatusIn(UUID shopId, Collection<SettlementStatus> statuses);
+
+    @EntityGraph(attributePaths = {"shop"})
+    List<SettlementBatch> findByStatusIn(Collection<SettlementStatus> statuses);
 
     @EntityGraph(attributePaths = {"shop", "createdBy"})
     Optional<SettlementBatch> findWithDetailsById(UUID id);

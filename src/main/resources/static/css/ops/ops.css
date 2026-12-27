@@ -2247,6 +2247,10 @@
     color: #000000 !important;
     margin: 0 !important;
     padding: 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    display: block !important;
+    overflow: visible !important;
     -webkit-print-color-adjust: economy;
     print-color-adjust: economy;
   }
@@ -2256,7 +2260,10 @@
   .le-no-print,
   .le-toast-container,
   .modal,
-  .modal-backdrop {
+  .modal-backdrop,
+  .offcanvas,
+  .offcanvas-backdrop,
+  .le-skip-link {
     display: none !important;
   }
 
@@ -2265,9 +2272,21 @@
     display: block !important;
     padding: 0 !important;
     margin: 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
     background: #FFFFFF !important;
     width: auto !important;
     max-width: none !important;
+  }
+
+  .le-a4-doc thead {
+    display: table-header-group;
+  }
+
+  .le-a4-doc tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   body.le-print-a6 {

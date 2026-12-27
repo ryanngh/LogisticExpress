@@ -30,11 +30,17 @@
                 if (!sheet) return;
                 const sc = global.shopCommon;
                 const esc = sc.escapeHtml;
+                const fmtDeduct = function (v) {
+                    const n = Number(v || 0);
+                    return n > 0 ? ('−' + sc.formatVnd(n)) : sc.formatVnd(0);
+                };
+                const statusLabelMap = { DELIVERED: 'Đã giao', RETURNED: 'Hoàn hàng' };
                 const rowsHtml = (b.items || []).map(function (it, idx) {
                     const payer = it.feePayer === 'RECEIVER' ? 'Người nhận trả' : 'Shop trả';
+                    const stText = statusLabelMap[it.shipmentStatus] || it.shipmentStatus;
                     return '<tr><td style="text-align:center;">' + (idx + 1) + '</td>' +
                         '<td style="font-family:monospace;font-weight:700;">' + esc(it.trackingCode) + '</td>' +
-                        '<td>' + esc(it.shipmentStatus) + '</td><td>' + esc(payer) + '</td>' +
+                        '<td>' + esc(stText) + '</td><td>' + esc(payer) + '</td>' +
                         '<td style="text-align:right;">' + esc(sc.formatVnd(it.codAmount)) + '</td>' +
                         '<td style="text-align:right;">' + esc(sc.formatVnd(it.shippingFeeDeducted)) + '</td>' +
                         '<td style="text-align:right;">' + esc(sc.formatVnd(it.returnFeeDeducted)) + '</td></tr>';
@@ -48,23 +54,25 @@
                     '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;font-size:12px;margin-bottom:12px;">' +
                         '<div><strong>Shop:</strong> ' + esc(b.shopName || b.shopUsername || (prof && prof.shopName) || '—') + '</div>' +
                         '<div><strong>Ngày lập lô:</strong> ' + esc(sc.formatDateTime(b.createdAt)) + '</div>' +
-                        '<div><strong>Payment Reference:</strong> ' + esc(b.paymentReference || 'Chưa thanh toán') + '</div>' +
+                        '<div><strong>Mã giao dịch CK:</strong> ' + esc(b.paymentReference || 'Chưa thanh toán') + '</div>' +
                         '<div><strong>Ngân hàng:</strong> ' + esc(b.bankName || (prof && prof.bankName) || 'Chưa cập nhật') + ' · ' + esc(b.bankAccountNo || (prof && prof.bankAccountNo) || '') + '</div>' +
                     '</div>' +
                     '<table><thead><tr><th style="width:34px;text-align:center;">STT</th><th>Mã vận đơn</th><th>Trạng thái</th><th>Trả cước</th><th style="text-align:right;">COD</th><th style="text-align:right;">Phí ship</th><th style="text-align:right;">Phí hoàn</th></tr></thead><tbody>' + rowsHtml + '</tbody></table>' +
-                    '<div style="margin-top:12px;display:flex;justify-content:flex-end;">' +
+                    '<div style="margin-top:12px;display:flex;justify-content:flex-end;break-inside:avoid;page-break-inside:avoid;">' +
                         '<table style="width:320px;font-size:12px;">' +
                             '<tr><td>Tổng tiền hàng COD</td><td style="text-align:right;font-weight:700;">' + esc(sc.formatVnd(b.totalCodCollected)) + '</td></tr>' +
-                            '<tr><td>Khấu trừ phí vận chuyển</td><td style="text-align:right;">−' + esc(sc.formatVnd(b.totalShippingFeeDeducted)) + '</td></tr>' +
-                            '<tr><td>Khấu trừ phí hoàn</td><td style="text-align:right;">−' + esc(sc.formatVnd(b.totalReturnFeeDeducted)) + '</td></tr>' +
+                            '<tr><td>Khấu trừ phí vận chuyển</td><td style="text-align:right;">' + esc(fmtDeduct(b.totalShippingFeeDeducted)) + '</td></tr>' +
+                            '<tr><td>Khấu trừ phí hoàn</td><td style="text-align:right;">' + esc(fmtDeduct(b.totalReturnFeeDeducted)) + '</td></tr>' +
                             '<tr><td>Điều chỉnh</td><td style="text-align:right;">0 đ</td></tr>' +
-                            '<tr><td>Công nợ cũ cấn trừ</td><td style="text-align:right;">−' + esc(sc.formatVnd(b.previousDebtDeducted)) + '</td></tr>' +
+                            '<tr><td>Công nợ cũ cấn trừ</td><td style="text-align:right;">' + esc(fmtDeduct(b.previousDebtDeducted)) + '</td></tr>' +
                             '<tr><td style="font-weight:700;font-size:13px;">Số tiền thực chuyển</td><td style="text-align:right;font-weight:700;font-size:13px;">' + esc(sc.formatVnd(b.netPayoutAmount)) + '</td></tr>' +
                         '</table>' +
                     '</div>';
                 document.body.classList.add('le-print-a4');
+                global.addEventListener('afterprint', function () {
+                    document.body.classList.remove('le-print-a4');
+                }, { once: true });
                 global.print();
-                setTimeout(function () { document.body.classList.remove('le-print-a4'); }, 500);
             });
 
             document.getElementById('batch-breadcrumb-code').textContent = b.code;

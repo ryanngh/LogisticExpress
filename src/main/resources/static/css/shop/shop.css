@@ -1563,6 +1563,10 @@ button.le-cod-kpi-card:hover {
     color: #000000 !important;
     margin: 0 !important;
     padding: 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    display: block !important;
+    overflow: visible !important;
   }
 
   body.le-print-a4 {
@@ -1573,7 +1577,7 @@ button.le-cod-kpi-card:hover {
     page: a6label;
   }
 
-  body * {
+  body:not(.le-print-a4) * {
     visibility: hidden !important;
   }
 
@@ -1594,20 +1598,27 @@ button.le-cod-kpi-card:hover {
     box-shadow: none !important;
   }
 
-  body.le-print-a4 #shop-settlement-print-sheet,
-  body.le-print-a4 #shop-settlement-print-sheet * {
-    visibility: visible !important;
+  body.le-print-a4 > *:not(#shop-settlement-print-sheet) {
+    display: none !important;
   }
 
   body.le-print-a4 #shop-settlement-print-sheet {
     display: block !important;
-    position: fixed !important;
-    top: 0 !important;
-    left: 0 !important;
+    position: static !important;
+    visibility: visible !important;
     width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
     background: #FFFFFF !important;
+  }
+
+  body.le-print-a4 #shop-settlement-print-sheet thead {
+    display: table-header-group;
+  }
+
+  body.le-print-a4 #shop-settlement-print-sheet tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }
 

@@ -286,38 +286,57 @@
             <!-- ================= TAB: SETTLEMENT BATCHES (CENTRAL ACCOUNTANT & ADMIN) ================= -->
             <section id="panel-settlements" role="tabpanel" class="d-none d-flex flex-column gap-4"
                      th:if="${isAdmin || centralAcc}">
-                <div class="le-card p-3 p-lg-4" th:if="${centralAcc}">
-                    <div class="row g-2 align-items-end">
-                        <div class="col-12 col-md-4">
-                            <label for="stl-create-shop-id" class="form-label small fw-medium mb-1">Tạo lô đối soát cho Shop</label>
-                            <select id="stl-create-shop-id" class="form-select form-select-sm">
-                                <option value="">Chọn Shop</option>
-                            </select>
+                <div class="le-card">
+                    <div class="p-3 p-lg-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-3">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <h2 class="le-section-title-md">Shop chờ đối soát</h2>
+                            <span class="le-dash-meta le-tabular" id="stl-pending-summary">Đang tải...</span>
                         </div>
-                        <div class="col-6 col-md-2">
-                            <label for="stl-preview-from" class="form-label small fw-medium mb-1">Từ ngày</label>
-                            <input type="date" id="stl-preview-from" class="form-control form-control-sm">
-                        </div>
-                        <div class="col-6 col-md-2">
-                            <label for="stl-preview-to" class="form-label small fw-medium mb-1">Đến ngày</label>
-                            <input type="date" id="stl-preview-to" class="form-control form-control-sm">
-                        </div>
-                        <div class="col-12 col-md-4 d-flex flex-wrap justify-content-md-end gap-2">
-                            <button type="button" id="btn-preview-settlement" class="le-btn le-btn-tertiary flex-shrink-0">
-                                <i data-lucide="eye" style="width:14px;height:14px;" aria-hidden="true"></i>
-                                <span>Xem trước đối soát</span>
-                            </button>
-                            <button type="button" id="btn-create-settlement" class="le-btn le-btn-primary flex-shrink-0">
-                                <i data-lucide="file-plus" style="width:14px;height:14px;" aria-hidden="true"></i>
-                                <span>Tạo lô nháp</span>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <div class="d-flex align-items-center gap-1">
+                                <label for="stl-preview-from" class="small text-muted mb-0 text-nowrap">Từ</label>
+                                <input type="date" id="stl-preview-from" class="form-control form-control-sm" style="width:auto;">
+                            </div>
+                            <div class="d-flex align-items-center gap-1">
+                                <label for="stl-preview-to" class="small text-muted mb-0 text-nowrap">Đến</label>
+                                <input type="date" id="stl-preview-to" class="form-control form-control-sm" style="width:auto;">
+                            </div>
+                            <button type="button" id="btn-stl-pending-clear-dates" class="le-btn le-btn-tertiary le-btn-sm d-none" title="Xóa bộ lọc ngày">
+                                <i data-lucide="x" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                <span>Xóa lọc</span>
                             </button>
                         </div>
+                    </div>
+
+                    <div id="stl-pending-error-box" class="alert alert-danger m-3 d-none py-2 small d-flex justify-content-between align-items-center" role="alert">
+                        <span id="stl-pending-error-text">Không thể tải danh sách shop chờ đối soát.</span>
+                        <button type="button" id="btn-stl-pending-retry" class="btn btn-sm btn-outline-danger">Thử lại</button>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table le-table">
+                            <thead>
+                                <tr>
+                                    <th>Shop</th>
+                                    <th class="text-end">Đơn chờ</th>
+                                    <th class="text-end">COD thu hộ</th>
+                                    <th class="text-end">Cước &amp; hoàn</th>
+                                    <th class="text-end">Nợ kỳ trước</th>
+                                    <th class="text-end">Thực trả dự kiến</th>
+                                    <th class="text-end">Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody id="stl-pending-shops-body">
+                                <tr><td colspan="7" class="py-4"><div class="le-skeleton" style="height:24px;width:100%;"></div></td></tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
 
                 <div class="le-card">
                     <div class="p-3 p-lg-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
                         <div class="d-flex flex-wrap align-items-center gap-2">
+                            <h2 class="le-section-title-md me-2">Lô đối soát đã tạo</h2>
                             <select id="stl-status-filter" class="form-select form-select-sm" style="width:auto;" aria-label="Lọc trạng thái lô">
                                 <option value="">Tất cả trạng thái</option>
                                 <option value="DRAFT">Nháp</option>

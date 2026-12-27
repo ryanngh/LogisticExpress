@@ -42,8 +42,12 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -166,24 +170,11 @@ public class SettlementService {
         BigDecimal totalReturnFeeDeducted = ZERO_MONEY;
         List<ComputedItem> computedItems = new ArrayList<>(eligible.size());
         for (Shipment shipment : eligible) {
-            BigDecimal itemCod;
-            BigDecimal itemShippingFeeDeducted;
-            BigDecimal itemReturnFeeDeducted;
-            if (shipment.getCurrentStatus() == ShipmentStatus.DELIVERED) {
-                itemCod = money(shipment.getCodAmount());
-                itemShippingFeeDeducted = shipment.getFeePayer() == FeePayer.SENDER
-                        ? money(shipment.getShippingFee())
-                        : ZERO_MONEY;
-                itemReturnFeeDeducted = ZERO_MONEY;
-            } else {
-                itemCod = ZERO_MONEY;
-                itemShippingFeeDeducted = money(shipment.getShippingFee());
-                itemReturnFeeDeducted = money(shipment.getReturnFee());
-            }
-            totalCodCollected = totalCodCollected.add(itemCod);
-            totalShippingFeeDeducted = totalShippingFeeDeducted.add(itemShippingFeeDeducted);
-            totalReturnFeeDeducted = totalReturnFeeDeducted.add(itemReturnFeeDeducted);
-            computedItems.add(new ComputedItem(shipment, itemCod, itemShippingFeeDeducted, itemReturnFeeDeducted));
+            ComputedItem item = computeItem(shipment);
+            totalCodCollected = totalCodCollected.add(item.codAmount());
+            totalShippingFeeDeducted = totalShippingFeeDeducted.add(item.shippingFeeDeducted());
+            totalReturnFeeDeducted = totalReturnFeeDeducted.add(item.returnFeeDeducted());
+            computedItems.add(item);
         }
 
         totalCodCollected = money(totalCodCollected);
@@ -197,6 +188,108 @@ public class SettlementService {
 
         return new ComputedBatch(computedItems, excluded, totalCodCollected, totalShippingFeeDeducted,
                 totalReturnFeeDeducted, previousDebt, netPayout);
+    }
+
+    private ComputedItem computeItem(Shipment shipment) {
+        if (shipment.getCurrentStatus() == ShipmentStatus.DELIVERED) {
+            BigDecimal itemCod = money(shipment.getCodAmount());
+            BigDecimal itemShippingFeeDeducted = shipment.getFeePayer() == FeePayer.SENDER
+                    ? money(shipment.getShippingFee())
+                    : ZERO_MONEY;
+            return new ComputedItem(shipment, itemCod, itemShippingFeeDeducted, ZERO_MONEY);
+        }
+        return new ComputedItem(shipment, ZERO_MONEY, money(shipment.getShippingFee()), money(shipment.getReturnFee()));
+    }
+
+    @Transactional(readOnly = true)
+    public List<PendingSettlementShopRow> listPendingShops(
+            LocalDate fromDate,
+            LocalDate toDate,
+            UUID actorUserId
+    ) {
+        assertCentralOrAdminRead(actorUserId);
+        if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
+            return List.of();
+        }
+        Instant fromInclusive = fromDate != null ? fromDate.atStartOfDay(VN_ZONE).toInstant() : null;
+        Instant toExclusive = toDate != null ? toDate.plusDays(1).atStartOfDay(VN_ZONE).toInstant() : null;
+
+        // ponytail: filters date and aggregates in Java; push to SQL GROUP BY if unbatched eligible shipments reach tens of thousands
+        List<Shipment> eligible = settlementBatchItemRepository.findAllEligibleShipmentsForSettlement(
+                ShipmentStatus.DELIVERED,
+                ShipmentStatus.RETURNED,
+                CodTxType.REMITTED_TO_HUB,
+                BigDecimal.ZERO
+        ).stream().filter(s -> {
+            Instant created = s.getCreatedAt();
+            boolean inFrom = fromInclusive == null || (created != null && !created.isBefore(fromInclusive));
+            boolean inTo = toExclusive == null || (created != null && created.isBefore(toExclusive));
+            return inFrom && inTo;
+        }).toList();
+
+        if (eligible.isEmpty()) {
+            return List.of();
+        }
+
+        Map<UUID, SettlementBatch> activeBatchByShop = new HashMap<>();
+        for (SettlementBatch batch : settlementBatchRepository.findByStatusIn(
+                List.of(SettlementStatus.DRAFT, SettlementStatus.CONFIRMED))) {
+            activeBatchByShop.putIfAbsent(batch.getShop().getId(), batch);
+        }
+
+        Map<UUID, List<Shipment>> byShop = new LinkedHashMap<>();
+        for (Shipment s : eligible) {
+            byShop.computeIfAbsent(s.getShop().getId(), k -> new ArrayList<>()).add(s);
+        }
+
+        List<PendingSettlementShopRow> rows = new ArrayList<>(byShop.size());
+        for (Map.Entry<UUID, List<Shipment>> entry : byShop.entrySet()) {
+            List<Shipment> shopShipments = entry.getValue();
+            User shop = shopShipments.getFirst().getShop();
+            ShopProfile sp = shop.getShopProfile();
+
+            BigDecimal totalCod = ZERO_MONEY;
+            BigDecimal totalShip = ZERO_MONEY;
+            BigDecimal totalReturn = ZERO_MONEY;
+            for (Shipment s : shopShipments) {
+                ComputedItem item = computeItem(s);
+                totalCod = totalCod.add(item.codAmount());
+                totalShip = totalShip.add(item.shippingFeeDeducted());
+                totalReturn = totalReturn.add(item.returnFeeDeducted());
+            }
+            totalCod = money(totalCod);
+            totalShip = money(totalShip);
+            totalReturn = money(totalReturn);
+
+            BigDecimal previousDebt = sp != null ? money(sp.getDebtBalance()) : ZERO_MONEY;
+            BigDecimal estimatedNetPayout = money(totalCod.subtract(totalShip).subtract(totalReturn).subtract(previousDebt));
+            boolean missingBankAccount = sp == null
+                    || sp.getBankAccountNo() == null
+                    || sp.getBankAccountNo().isBlank();
+            SettlementBatch activeBatch = activeBatchByShop.get(shop.getId());
+
+            rows.add(new PendingSettlementShopRow(
+                    shop.getId(),
+                    shop.getUsername(),
+                    sp != null ? sp.getShopName() : shop.getUsername(),
+                    shopShipments.size(),
+                    totalCod,
+                    totalShip,
+                    totalReturn,
+                    previousDebt,
+                    estimatedNetPayout,
+                    missingBankAccount,
+                    activeBatch != null ? activeBatch.getId() : null,
+                    activeBatch != null ? activeBatch.getCode() : null,
+                    activeBatch != null ? activeBatch.getStatus() : null
+            ));
+        }
+
+        rows.sort(Comparator
+                .comparing(PendingSettlementShopRow::estimatedNetPayout, Comparator.reverseOrder())
+                .thenComparing(PendingSettlementShopRow::totalCodCollected, Comparator.reverseOrder())
+                .thenComparing(Comparator.comparingInt(PendingSettlementShopRow::eligibleCount).reversed()));
+        return rows;
     }
 
     @Transactional(readOnly = true)

@@ -38,13 +38,13 @@
     let ledgerTotalPages = 1;
     let ledgerTotalElements = 0;
 
+    let pendingShops = [];
     let settlements = [];
     let stlPage = 0;
     let stlTotalPages = 1;
     let stlTotalElements = 0;
 
     let shippers = [];
-    let shops = [];
     let hubs = [];
 
     let confirmModal = null;
@@ -275,13 +275,11 @@
         const esc = global.opsCommon.escapeHtml;
         const reqs = [
             fetchJsonResult('/api/ops/users?role=ROLE_SHIPPER'),
-            (isCentralAccountant || isAdmin) ? fetchJsonResult('/api/ops/users?role=ROLE_SHOP') : Promise.resolve({ ok: true, data: [] }),
             (isCentralAccountant || isAdmin) ? fetchJsonResult('/api/ops/hubs') : Promise.resolve({ ok: true, data: [] })
         ];
-        const [spRes, shRes, hubRes] = await Promise.all(reqs);
+        const [spRes, hubRes] = await Promise.all(reqs);
 
         shippers = (spRes.ok && Array.isArray(spRes.data)) ? spRes.data : [];
-        shops = (shRes.ok && Array.isArray(shRes.data)) ? shRes.data : [];
         hubs = (hubRes.ok && Array.isArray(hubRes.data)) ? hubRes.data.filter(function (h) { return h.level === 'LOCAL_POST_OFFICE'; }) : [];
 
         const balSel = document.getElementById('ledger-shipper-balance-select');
@@ -292,16 +290,6 @@
                     return '<option value="' + esc(u.id) + '">' + esc((u.fullName || u.username) + ' (@' + u.username + ')') + '</option>';
                 }).join('');
             if (cur) balSel.value = cur;
-        }
-
-        const shopSel = document.getElementById('stl-create-shop-id');
-        if (shopSel) {
-            const cur = shopSel.value;
-            shopSel.innerHTML = '<option value="">-- Chọn tài khoản Shop --</option>' +
-                shops.map(function (u) {
-                    return '<option value="' + esc(u.id) + '">' + esc((u.fullName || u.username) + ' (@' + u.username + ')') + '</option>';
-                }).join('');
-            if (cur) shopSel.value = cur;
         }
 
         const hubOpts = '<option value="">Tất cả Hub</option>' + hubs.map(function (h) {
@@ -852,13 +840,14 @@
         });
         document.body.classList.remove('le-print-a6');
         document.body.classList.add('le-print-a4');
-        global.print();
-        setTimeout(function () {
+        const cleanup = function () {
             document.body.classList.remove('le-print-a4');
             document.querySelectorAll('.le-a4-print-root').forEach(function (el) {
                 el.classList.remove('is-active-print');
             });
-        }, 500);
+        };
+        global.addEventListener('afterprint', cleanup, { once: true });
+        global.print();
     }
 
     function printHandoverReceipt(d) {
@@ -912,13 +901,19 @@
         if (!sheet) return;
         const c = global.opsCommon;
         const esc = c.escapeHtml;
+        const fmtDeduct = function (v) {
+            const n = Number(v || 0);
+            return n > 0 ? ('−' + c.formatVnd(n)) : c.formatVnd(0);
+        };
+        const statusLabelMap = { DELIVERED: 'Đã giao', RETURNED: 'Hoàn hàng' };
         const printedAt = c.formatDateTime(new Date().toISOString());
         const itemRows = (b.items || []).map(function (it, idx) {
             const payerText = it.feePayer === 'RECEIVER' ? 'Người nhận trả' : 'Shop trả';
+            const stText = statusLabelMap[it.shipmentStatus] || it.shipmentStatus;
             return '<tr>' +
                 '<td style="text-align:center;">' + (idx + 1) + '</td>' +
                 '<td style="font-family:monospace;font-weight:700;">' + esc(it.trackingCode) + '</td>' +
-                '<td>' + esc(it.shipmentStatus) + '</td>' +
+                '<td>' + esc(stText) + '</td>' +
                 '<td>' + esc(payerText) + '</td>' +
                 '<td style="text-align:right;">' + esc(c.formatVnd(it.codAmount)) + '</td>' +
                 '<td style="text-align:right;">' + esc(c.formatVnd(it.shippingFeeDeducted)) + '</td>' +
@@ -936,34 +931,120 @@
                 '<div><strong>Shop:</strong> ' + esc(b.shopName || b.shopUsername) + ' (@' + esc(b.shopUsername) + ')</div>' +
                 '<div><strong>Ngày lập lô:</strong> ' + esc(c.formatDateTime(b.createdAt)) + '</div>' +
                 '<div><strong>Trạng thái:</strong> ' + esc((STL_META[b.status] || {}).label || b.status) + '</div>' +
-                '<div><strong>Payment Reference:</strong> ' + esc(b.paymentReference || 'Chưa thanh toán') + '</div>' +
+                '<div><strong>Mã giao dịch CK:</strong> ' + esc(b.paymentReference || 'Chưa thanh toán') + '</div>' +
                 '<div><strong>Ngân hàng:</strong> ' + esc(b.bankName || 'Chưa cập nhật') + '</div>' +
                 '<div><strong>Số tài khoản:</strong> ' + esc(b.bankAccountNo || 'Chưa cập nhật') + (b.bankAccountHolder ? (' · ' + esc(b.bankAccountHolder)) : '') + '</div>' +
             '</div>' +
             '<table><thead><tr><th style="width:34px;text-align:center;">STT</th><th>Mã vận đơn</th><th>Trạng thái</th><th>Trả cước</th><th style="text-align:right;">COD</th><th style="text-align:right;">Phí vận chuyển</th><th style="text-align:right;">Phí hoàn</th></tr></thead><tbody>' + itemRows + '</tbody></table>' +
-            '<div style="margin-top:12px;display:flex;justify-content:flex-end;">' +
+            '<div style="margin-top:12px;display:flex;justify-content:flex-end;break-inside:avoid;page-break-inside:avoid;">' +
                 '<table style="width:320px;font-size:12px;">' +
                     '<tr><td>Tổng tiền hàng COD</td><td style="text-align:right;font-weight:700;">' + esc(c.formatVnd(b.totalCodCollected)) + '</td></tr>' +
-                    '<tr><td>Khấu trừ phí vận chuyển</td><td style="text-align:right;">−' + esc(c.formatVnd(b.totalShippingFeeDeducted)) + '</td></tr>' +
-                    '<tr><td>Khấu trừ phí hoàn</td><td style="text-align:right;">−' + esc(c.formatVnd(b.totalReturnFeeDeducted)) + '</td></tr>' +
+                    '<tr><td>Khấu trừ phí vận chuyển</td><td style="text-align:right;">' + esc(fmtDeduct(b.totalShippingFeeDeducted)) + '</td></tr>' +
+                    '<tr><td>Khấu trừ phí hoàn</td><td style="text-align:right;">' + esc(fmtDeduct(b.totalReturnFeeDeducted)) + '</td></tr>' +
                     '<tr><td>Điều chỉnh</td><td style="text-align:right;">0 đ</td></tr>' +
-                    '<tr><td>Công nợ cũ cấn trừ</td><td style="text-align:right;">−' + esc(c.formatVnd(b.previousDebtDeducted)) + '</td></tr>' +
+                    '<tr><td>Công nợ cũ cấn trừ</td><td style="text-align:right;">' + esc(fmtDeduct(b.previousDebtDeducted)) + '</td></tr>' +
                     '<tr><td style="font-weight:700;font-size:13px;">Số tiền thực chuyển</td><td style="text-align:right;font-weight:700;font-size:13px;">' + esc(c.formatVnd(b.netPayoutAmount)) + '</td></tr>' +
                 '</table>' +
             '</div>' +
-            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;text-align:center;margin-top:34px;font-size:12px;">' +
+            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;text-align:center;margin-top:34px;font-size:12px;break-inside:avoid;page-break-inside:avoid;">' +
                 '<div><strong>Kế toán lập bảng kê</strong><div style="font-size:10.5px;">(Ký, ghi rõ họ tên)</div><div style="height:64px;"></div></div>' +
                 '<div><strong>Đại diện Shop xác nhận</strong><div style="font-size:10.5px;">(Ký, ghi rõ họ tên)</div><div style="height:64px;"></div></div>' +
             '</div>';
         printActiveA4Sheet('settlement-print-sheet');
     }
 
-    async function handlePreviewSettlement() {
-        const shopId = document.getElementById('stl-create-shop-id')?.value || '';
+    async function loadPendingSettlementShops() {
+        if (!isCentralAccountant && !isAdmin) return;
+        const fromDate = document.getElementById('stl-preview-from')?.value || '';
+        const toDate = document.getElementById('stl-preview-to')?.value || '';
+        const clearBtn = document.getElementById('btn-stl-pending-clear-dates');
+        if (clearBtn) clearBtn.classList.toggle('d-none', !fromDate && !toDate);
+
+        if (fromDate && toDate && fromDate > toDate) {
+            setBoxError('stl-pending-error-box', 'stl-pending-error-text', 'Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.');
+            return;
+        }
+        setBoxError('stl-pending-error-box', 'stl-pending-error-text', '');
+
+        const qs = new URLSearchParams();
+        if (fromDate) qs.set('fromDate', fromDate);
+        if (toDate) qs.set('toDate', toDate);
+        const query = qs.toString();
+        const res = await fetchJsonResult('/api/ops/cod/settlements/pending-shops' + (query ? ('?' + query) : ''));
+        if (!res.ok || !Array.isArray(res.data)) {
+            setBoxError('stl-pending-error-box', 'stl-pending-error-text', res.message || 'Không thể tải danh sách shop chờ đối soát.');
+            pendingShops = [];
+            renderPendingSettlementShops();
+            return;
+        }
+        pendingShops = res.data;
+        renderPendingSettlementShops();
+    }
+
+    function renderPendingSettlementShops() {
+        const tbody = document.getElementById('stl-pending-shops-body');
+        if (!tbody) return;
+        const c = global.opsCommon;
+        const esc = c.escapeHtml;
+        const summaryEl = document.getElementById('stl-pending-summary');
+        const hasDates = Boolean(document.getElementById('stl-preview-from')?.value || document.getElementById('stl-preview-to')?.value);
+
+        if (pendingShops.length === 0) {
+            if (summaryEl) summaryEl.textContent = '0 shop chờ tạo lô';
+            const msg = hasDates
+                ? 'Không có Shop nào có đơn chờ đối soát trong khoảng ngày đã chọn.'
+                : 'Tất cả Shop đã được đối soát — hiện chưa có đơn nào chờ tạo lô.';
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-muted">' + esc(msg) + '</td></tr>';
+            return;
+        }
+
+        const totalEstimated = pendingShops.reduce(function (sum, p) {
+            const net = Number(p.estimatedNetPayout || 0);
+            return sum + (net > 0 ? net : 0);
+        }, 0);
+        if (summaryEl) {
+            summaryEl.textContent = c.formatNumber(pendingShops.length) + ' shop · Dự kiến chi ' + c.formatVnd(totalEstimated);
+        }
+
+        tbody.innerHTML = pendingShops.map(function (p) {
+            const net = Number(p.estimatedNetPayout || 0);
+            const shipFee = Number(p.totalShippingFeeDeducted || 0);
+            const retFee = Number(p.totalReturnFeeDeducted || 0);
+            const totalFee = shipFee + retFee;
+            const netStyle = net < 0 ? 'color:var(--le-primary-hover);' : 'color:var(--le-on-success-container);';
+            const badges = [];
+            if (p.activeBatchId) {
+                badges.push('<span class="le-badge le-badge-info ms-1">Đang có lô ' + esc(p.activeBatchCode || '') + '</span>');
+            }
+            if (p.missingBankAccount && net > 0) {
+                badges.push('<span class="le-badge le-badge-warning ms-1">Thiếu STK</span>');
+            }
+            const primaryBtn = p.activeBatchId
+                ? '<button type="button" class="le-btn le-btn-tertiary le-btn-sm" data-cod-action="view-stl" data-id="' + esc(p.activeBatchId) + '">Mở lô</button>'
+                : (isCentralAccountant
+                    ? '<button type="button" class="le-btn le-btn-primary le-btn-sm" data-cod-action="create-shop-stl" data-id="' + esc(p.shopId) + '" data-eligible-count="' + esc(String(p.eligibleCount)) + '" data-net-payout="' + esc(String(p.estimatedNetPayout)) + '">Tạo lô nháp</button>'
+                    : '');
+
+            return '<tr>' +
+                '<td><div class="fw-semibold">' + esc(p.shopName || p.shopUsername) + '</div><div class="small text-muted">@' + esc(p.shopUsername) + badges.join('') + '</div></td>' +
+                '<td class="text-end le-tabular fw-semibold">' + esc(c.formatNumber(p.eligibleCount)) + ' đơn</td>' +
+                '<td class="text-end le-tabular">' + esc(c.formatVnd(p.totalCodCollected)) + '</td>' +
+                '<td class="text-end le-tabular text-muted" title="Cước: ' + esc(c.formatVnd(shipFee)) + ' · Hoàn: ' + esc(c.formatVnd(retFee)) + '">' + esc(c.formatVnd(totalFee)) + '</td>' +
+                '<td class="text-end le-tabular text-muted">' + esc(c.formatVnd(p.previousDebtBalance)) + '</td>' +
+                '<td class="text-end le-tabular fw-bold" style="' + netStyle + '">' + esc(c.formatVnd(net)) + '</td>' +
+                '<td class="text-end"><div class="d-inline-flex gap-1">' +
+                    '<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-cod-action="preview-shop-stl" data-id="' + esc(p.shopId) + '">Xem trước</button>' +
+                    primaryBtn +
+                '</div></td>' +
+            '</tr>';
+        }).join('');
+    }
+
+    async function handlePreviewSettlement(shopId) {
         const fromDate = document.getElementById('stl-preview-from')?.value || '';
         const toDate = document.getElementById('stl-preview-to')?.value || '';
         if (!shopId) {
-            showAlert('warning', 'Vui lòng chọn một tài khoản Shop trước khi xem trước đối soát.');
+            showAlert('warning', 'Không tìm thấy tài khoản Shop cần xem trước.');
             return;
         }
         currentPreviewData = null;
@@ -1136,22 +1217,28 @@
         }).join('');
     }
 
-    async function handleCreateSettlement() {
-        if (!isCentralAccountant) return;
-        const shopId = document.getElementById('stl-create-shop-id')?.value || '';
-        if (!shopId) {
-            showAlert('warning', 'Vui lòng chọn tài khoản Shop cần tạo lô đối soát.');
-            return;
-        }
-        const btn = document.getElementById('btn-create-settlement');
-        btn.disabled = true;
+    async function handleCreateSettlement(shopId, triggerBtn) {
+        if (!isCentralAccountant || !shopId) return;
+        const fromDate = document.getElementById('stl-preview-from')?.value || '';
+        const toDate = document.getElementById('stl-preview-to')?.value || '';
+        const expectedEligibleCount = triggerBtn?.getAttribute('data-eligible-count');
+        const expectedNetPayout = triggerBtn?.getAttribute('data-net-payout');
+        if (triggerBtn) triggerBtn.disabled = true;
         try {
+            const payload = {
+                shopId: shopId,
+                fromDate: fromDate || null,
+                toDate: toDate || null,
+                expectedEligibleCount: expectedEligibleCount !== null && expectedEligibleCount !== '' ? Number(expectedEligibleCount) : null,
+                expectedNetPayout: expectedNetPayout !== null && expectedNetPayout !== '' ? Number(expectedNetPayout) : null
+            };
             const res = await global.apiFetch('/api/ops/cod/settlements', {
                 method: 'POST',
-                body: { shopId: shopId }
+                body: payload
             });
             if (!res.ok) {
                 showAlert('danger', await extractMsg(res, 'Không thể tạo lô đối soát nháp.'));
+                await loadPendingSettlementShops();
                 return;
             }
             const created = await res.json();
@@ -1161,7 +1248,7 @@
         } catch (_) {
             showAlert('danger', 'Lỗi kết nối máy chủ.');
         } finally {
-            btn.disabled = false;
+            if (triggerBtn) triggerBtn.disabled = false;
         }
     }
 
@@ -1330,6 +1417,7 @@
             loadSummary(),
             loadHandovers(),
             loadLedger(),
+            loadPendingSettlementShops(),
             loadSettlements()
         ]);
         refreshIcons();
@@ -1415,14 +1503,22 @@
         document.getElementById('btn-ledger-next')?.addEventListener('click', function () { loadLedger(ledgerPage + 1); });
         document.getElementById('btn-export-cod-csv')?.addEventListener('click', exportLedgerCsv);
 
+        document.getElementById('stl-preview-from')?.addEventListener('change', loadPendingSettlementShops);
+        document.getElementById('stl-preview-to')?.addEventListener('change', loadPendingSettlementShops);
+        document.getElementById('btn-stl-pending-clear-dates')?.addEventListener('click', function () {
+            const fromEl = document.getElementById('stl-preview-from');
+            const toEl = document.getElementById('stl-preview-to');
+            if (fromEl) fromEl.value = '';
+            if (toEl) toEl.value = '';
+            loadPendingSettlementShops();
+        });
+        document.getElementById('btn-stl-pending-retry')?.addEventListener('click', loadPendingSettlementShops);
         document.getElementById('stl-status-filter')?.addEventListener('change', function () { loadSettlements(0); });
         document.getElementById('stl-search-filter')?.addEventListener('input', renderSettlements);
         document.getElementById('btn-stl-retry')?.addEventListener('click', function () { loadSettlements(stlPage); });
         document.getElementById('btn-stl-prev')?.addEventListener('click', function () { loadSettlements(stlPage - 1); });
         document.getElementById('btn-stl-next')?.addEventListener('click', function () { loadSettlements(stlPage + 1); });
-        document.getElementById('btn-preview-settlement')?.addEventListener('click', handlePreviewSettlement);
         document.getElementById('btn-confirm-create-from-preview')?.addEventListener('click', confirmCreateFromPreview);
-        document.getElementById('btn-create-settlement')?.addEventListener('click', handleCreateSettlement);
 
         document.addEventListener('finance:refresh', refreshAllCodData);
         document.addEventListener('click', function (e) {
@@ -1447,6 +1543,10 @@
                 if (hubEl) hubEl.value = id;
                 renderCentralHubSummaryTable();
                 loadHandovers(0);
+            } else if (action === 'preview-shop-stl') {
+                handlePreviewSettlement(id);
+            } else if (action === 'create-shop-stl') {
+                handleCreateSettlement(id, btn);
             } else if (action === 'view-stl') {
                 openSettlementDetail(id);
             } else if (action === 'ask-stl') {

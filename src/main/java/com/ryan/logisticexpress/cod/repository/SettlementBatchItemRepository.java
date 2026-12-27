@@ -54,6 +54,33 @@ public interface SettlementBatchItemRepository extends JpaRepository<SettlementB
 
     @Query("""
             SELECT s FROM Shipment s
+            JOIN FETCH s.shop sh
+            LEFT JOIN FETCH sh.shopProfile
+            WHERE NOT EXISTS (
+                SELECT 1 FROM SettlementBatchItem i
+                WHERE i.shipment.id = s.id
+            )
+            AND (
+                (s.currentStatus = :deliveredStatus
+                    AND (s.amountToCollect = :zero
+                         OR EXISTS (
+                             SELECT 1 FROM CodTransaction t
+                             WHERE t.shipment.id = s.id
+                               AND t.txType = :remittedType
+                         )))
+                OR s.currentStatus = :returnedStatus
+            )
+            ORDER BY s.createdAt ASC
+            """)
+    List<Shipment> findAllEligibleShipmentsForSettlement(
+            @Param("deliveredStatus") ShipmentStatus deliveredStatus,
+            @Param("returnedStatus") ShipmentStatus returnedStatus,
+            @Param("remittedType") CodTxType remittedType,
+            @Param("zero") BigDecimal zero
+    );
+
+    @Query("""
+            SELECT s FROM Shipment s
             WHERE s.shop.id = :shopId
               AND s.currentStatus <> :cancelledStatus
             ORDER BY s.createdAt ASC

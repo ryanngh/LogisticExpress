@@ -96,6 +96,23 @@ public final class CodDtos {
     ) {
     }
 
+    public record PendingSettlementShopRow(
+            UUID shopId,
+            String shopUsername,
+            String shopName,
+            int eligibleCount,
+            BigDecimal totalCodCollected,
+            BigDecimal totalShippingFeeDeducted,
+            BigDecimal totalReturnFeeDeducted,
+            BigDecimal previousDebtBalance,
+            BigDecimal estimatedNetPayout,
+            boolean missingBankAccount,
+            UUID activeBatchId,
+            String activeBatchCode,
+            SettlementStatus activeBatchStatus
+    ) {
+    }
+
     public record SettlementPreviewResponse(
             UUID shopId,
             String shopUsername,
