@@ -9,6 +9,7 @@ import com.ryan.logisticexpress.security.CustomUserDetails;
 import com.ryan.logisticexpress.user.entity.User;
 import com.ryan.logisticexpress.user.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
@@ -33,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+@Slf4j
 @ControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -139,7 +141,16 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public Object handleGeneral(Exception ex, HttpServletRequest request) {
-        return buildResponse(request, HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", ex.getMessage(), null);
+        String method = request != null ? request.getMethod() : "UNKNOWN";
+        String uri = request != null ? request.getRequestURI() : "UNKNOWN";
+        log.error("Unhandled exception on {} {}", method, uri, ex);
+        return buildResponse(
+                request,
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                "INTERNAL_ERROR",
+                "Đã xảy ra lỗi hệ thống nội bộ. Vui lòng thử lại sau.",
+                null
+        );
     }
 
     private Object buildResponse(

@@ -7,15 +7,18 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.util.UUID;
 
 public record UpdateShipmentRequest(
         @NotBlank(message = "Receiver name is required")
+        @Size(max = 150, message = "Receiver name must not exceed 150 characters")
         String receiverName,
 
         @NotBlank(message = "Receiver phone is required")
+        @Size(max = 20, message = "Receiver phone must not exceed 20 characters")
         String receiverPhone,
 
         UUID deliveryAddressId,

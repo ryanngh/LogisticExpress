@@ -123,8 +123,10 @@ public class SettlementService {
             List<Shipment> allShopShipments = settlementBatchItemRepository.findAllNonCancelledShipmentsByShopId(
                     shopId, ShipmentStatus.CANCELLED);
             Set<UUID> batchedIds = new HashSet<>(settlementBatchItemRepository.findAlreadyBatchedShipmentIdsByShopId(shopId));
-            Set<UUID> remittedIds = new HashSet<>(settlementBatchItemRepository.findRemittedShipmentIdsByShopId(
-                    shopId, CodTxType.REMITTED_TO_HUB));
+            Set<UUID> fullyRemittedIds = new HashSet<>(settlementBatchItemRepository.findFullyRemittedShipmentIdsByShopId(
+                    shopId, CodTxType.REMITTED_TO_HUB, BigDecimal.ZERO));
+            Set<UUID> shortageBlockedIds = new HashSet<>(settlementBatchItemRepository.findShortageBlockedShipmentIdsByShopId(
+                    shopId, CodTxType.REMITTED_TO_HUB, BigDecimal.ZERO));
             eligible = new ArrayList<>();
             for (Shipment s : allShopShipments) {
                 Instant created = s.getCreatedAt();
@@ -139,8 +141,11 @@ public class SettlementService {
                 } else if (s.getCurrentStatus() == ShipmentStatus.RETURNED) {
                     eligible.add(s);
                 } else if (s.getCurrentStatus() == ShipmentStatus.DELIVERED) {
-                    if (money(s.getAmountToCollect()).compareTo(BigDecimal.ZERO) == 0 || remittedIds.contains(s.getId())) {
+                    if (money(s.getAmountToCollect()).compareTo(BigDecimal.ZERO) == 0 || fullyRemittedIds.contains(s.getId())) {
                         eligible.add(s);
+                    } else if (shortageBlockedIds.contains(s.getId())) {
+                        excluded.add(new ExcludedShipmentPreview(s.getId(), s.getTrackingCode(), s.getCurrentStatus(),
+                                money(s.getCodAmount()), "Phiếu bàn giao COD đang thiếu hụt chờ thu bù hoàn tất về Hub"));
                     } else {
                         excluded.add(new ExcludedShipmentPreview(s.getId(), s.getTrackingCode(), s.getCurrentStatus(),
                                 money(s.getCodAmount()), "Shipper chưa nộp tiền COD về Hub (chưa có REMITTED_TO_HUB)"));
@@ -546,6 +551,16 @@ public class SettlementService {
             throw new ConflictException(
                     "INVALID_SETTLEMENT_STATUS",
                     "Settlement batch must be CONFIRMED before payment (current: " + batch.getStatus() + ")"
+            );
+        }
+
+        List<String> unresolvedCodes = settlementBatchItemRepository.findUnresolvedShortageTrackingCodesInBatch(
+                batchId, ShipmentStatus.DELIVERED, CodTxType.REMITTED_TO_HUB, BigDecimal.ZERO);
+        if (unresolvedCodes != null && !unresolvedCodes.isEmpty()) {
+            throw new ConflictException(
+                    "HANDOVER_SHORTAGE_UNRESOLVED",
+                    "Không thể thanh toán lô đối soát vì còn vận đơn thuộc phiếu bàn giao COD chưa thu đủ về Hub: "
+                            + String.join(", ", unresolvedCodes)
             );
         }
 

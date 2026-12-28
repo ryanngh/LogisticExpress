@@ -7,30 +7,37 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
 
 public record CreateShipmentRequest(
+        @Size(max = 100, message = "Idempotency key must not exceed 100 characters")
         String idempotencyKey,
 
         @NotBlank(message = "Service type code is required")
+        @Size(max = 30, message = "Service type code must not exceed 30 characters")
         String serviceTypeCode,
 
         @NotBlank(message = "Sender name is required")
+        @Size(max = 150, message = "Sender name must not exceed 150 characters")
         String senderName,
 
         @NotBlank(message = "Sender phone is required")
+        @Size(max = 20, message = "Sender phone must not exceed 20 characters")
         String senderPhone,
 
         UUID pickupAddressId,
         @Valid CreateVerifiedAddressRequest pickupAddress,
 
         @NotBlank(message = "Receiver name is required")
+        @Size(max = 150, message = "Receiver name must not exceed 150 characters")
         String receiverName,
 
         @NotBlank(message = "Receiver phone is required")
+        @Size(max = 20, message = "Receiver phone must not exceed 20 characters")
         String receiverPhone,
 
         UUID deliveryAddressId,

@@ -37,8 +37,14 @@ public interface SettlementBatchItemRepository extends JpaRepository<SettlementB
                       AND (s.amountToCollect = :zero
                            OR EXISTS (
                                SELECT 1 FROM CodTransaction t
+                               JOIN t.shiftHandover sh
                                WHERE t.shipment.id = s.id
                                  AND t.txType = :remittedType
+                                 AND (
+                                     sh.status = com.ryan.logisticexpress.cod.enums.ShiftHandoverStatus.CONFIRMED
+                                     OR (sh.status = com.ryan.logisticexpress.cod.enums.ShiftHandoverStatus.DISCREPANCY
+                                         AND (sh.totalCodExpected - sh.totalCodRemitted - sh.recoveredAmount) <= :zero)
+                                 )
                            )))
                   OR s.currentStatus = :returnedStatus
               )
@@ -65,8 +71,14 @@ public interface SettlementBatchItemRepository extends JpaRepository<SettlementB
                     AND (s.amountToCollect = :zero
                          OR EXISTS (
                              SELECT 1 FROM CodTransaction t
+                             JOIN t.shiftHandover sh
                              WHERE t.shipment.id = s.id
                                AND t.txType = :remittedType
+                               AND (
+                                   sh.status = com.ryan.logisticexpress.cod.enums.ShiftHandoverStatus.CONFIRMED
+                                   OR (sh.status = com.ryan.logisticexpress.cod.enums.ShiftHandoverStatus.DISCREPANCY
+                                       AND (sh.totalCodExpected - sh.totalCodRemitted - sh.recoveredAmount) <= :zero)
+                               )
                          )))
                 OR s.currentStatus = :returnedStatus
             )
@@ -100,5 +112,75 @@ public interface SettlementBatchItemRepository extends JpaRepository<SettlementB
     List<UUID> findRemittedShipmentIdsByShopId(
             @Param("shopId") UUID shopId,
             @Param("remittedType") CodTxType remittedType
+    );
+
+    @Query("""
+            SELECT DISTINCT t.shipment.id FROM CodTransaction t
+            JOIN t.shiftHandover sh
+            WHERE t.shop.id = :shopId
+              AND t.txType = :remittedType
+              AND (
+                  sh.status = com.ryan.logisticexpress.cod.enums.ShiftHandoverStatus.CONFIRMED
+                  OR (sh.status = com.ryan.logisticexpress.cod.enums.ShiftHandoverStatus.DISCREPANCY
+                      AND (sh.totalCodExpected - sh.totalCodRemitted - sh.recoveredAmount) <= :zero)
+              )
+            """)
+    List<UUID> findFullyRemittedShipmentIdsByShopId(
+            @Param("shopId") UUID shopId,
+            @Param("remittedType") CodTxType remittedType,
+            @Param("zero") BigDecimal zero
+    );
+
+    @Query("""
+            SELECT DISTINCT s.id FROM Shipment s
+            WHERE s.shop.id = :shopId
+              AND (
+                  EXISTS (
+                      SELECT 1 FROM ShiftHandoverItem shi
+                      JOIN shi.shiftHandover sh
+                      WHERE shi.shipment.id = s.id
+                        AND sh.status = com.ryan.logisticexpress.cod.enums.ShiftHandoverStatus.DISCREPANCY
+                        AND (sh.totalCodExpected - sh.totalCodRemitted - sh.recoveredAmount) > :zero
+                  )
+                  OR EXISTS (
+                      SELECT 1 FROM CodTransaction t
+                      JOIN t.shiftHandover sh
+                      WHERE t.shipment.id = s.id
+                        AND t.txType = :remittedType
+                        AND sh.status = com.ryan.logisticexpress.cod.enums.ShiftHandoverStatus.DISCREPANCY
+                        AND (sh.totalCodExpected - sh.totalCodRemitted - sh.recoveredAmount) > :zero
+                  )
+              )
+            """)
+    List<UUID> findShortageBlockedShipmentIdsByShopId(
+            @Param("shopId") UUID shopId,
+            @Param("remittedType") CodTxType remittedType,
+            @Param("zero") BigDecimal zero
+    );
+
+    @Query("""
+            SELECT s.trackingCode FROM SettlementBatchItem i
+            JOIN i.shipment s
+            WHERE i.settlementBatch.id = :batchId
+              AND s.currentStatus = :deliveredStatus
+              AND s.amountToCollect > :zero
+              AND NOT EXISTS (
+                  SELECT 1 FROM CodTransaction t
+                  JOIN t.shiftHandover sh
+                  WHERE t.shipment.id = s.id
+                    AND t.txType = :remittedType
+                    AND (
+                        sh.status = com.ryan.logisticexpress.cod.enums.ShiftHandoverStatus.CONFIRMED
+                        OR (sh.status = com.ryan.logisticexpress.cod.enums.ShiftHandoverStatus.DISCREPANCY
+                            AND (sh.totalCodExpected - sh.totalCodRemitted - sh.recoveredAmount) <= :zero)
+                    )
+              )
+            ORDER BY s.trackingCode ASC
+            """)
+    List<String> findUnresolvedShortageTrackingCodesInBatch(
+            @Param("batchId") UUID batchId,
+            @Param("deliveredStatus") ShipmentStatus deliveredStatus,
+            @Param("remittedType") CodTxType remittedType,
+            @Param("zero") BigDecimal zero
     );
 }

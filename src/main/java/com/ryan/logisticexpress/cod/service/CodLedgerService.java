@@ -4,11 +4,13 @@ import com.ryan.logisticexpress.analytics.service.OpsDashboardRealtimePublisher;
 import com.ryan.logisticexpress.cod.dto.CodDtos.*;
 import com.ryan.logisticexpress.cod.entity.CodTransaction;
 import com.ryan.logisticexpress.cod.entity.ShiftHandover;
+import com.ryan.logisticexpress.cod.entity.ShiftHandoverItem;
 import com.ryan.logisticexpress.cod.entity.ShiftHandoverRecovery;
 import com.ryan.logisticexpress.cod.enums.CodTxType;
 import com.ryan.logisticexpress.cod.enums.ShiftHandoverStatus;
 import com.ryan.logisticexpress.cod.enums.ShortageRecoveryStatus;
 import com.ryan.logisticexpress.cod.repository.CodTransactionRepository;
+import com.ryan.logisticexpress.cod.repository.ShiftHandoverItemRepository;
 import com.ryan.logisticexpress.cod.repository.ShiftHandoverRecoveryRepository;
 import com.ryan.logisticexpress.cod.repository.ShiftHandoverRepository;
 import com.ryan.logisticexpress.common.exception.BadRequestException;
@@ -55,6 +57,7 @@ public class CodLedgerService {
     private final CodTransactionRepository codTransactionRepository;
     private final ShiftHandoverRepository shiftHandoverRepository;
     private final ShiftHandoverRecoveryRepository shiftHandoverRecoveryRepository;
+    private final ShiftHandoverItemRepository shiftHandoverItemRepository;
     private final UserService userService;
     private final HubOperationService hubOperationService;
     private final TransactionTemplate transactionTemplate;
@@ -68,7 +71,21 @@ public class CodLedgerService {
             HubOperationService hubOperationService,
             TransactionTemplate transactionTemplate
     ) {
-        this(codTransactionRepository, shiftHandoverRepository, null, userService, hubOperationService, transactionTemplate, null, null);
+        this(codTransactionRepository, shiftHandoverRepository, null, null, userService, hubOperationService, transactionTemplate, null, null);
+    }
+
+    public CodLedgerService(
+            CodTransactionRepository codTransactionRepository,
+            ShiftHandoverRepository shiftHandoverRepository,
+            ShiftHandoverRecoveryRepository shiftHandoverRecoveryRepository,
+            UserService userService,
+            HubOperationService hubOperationService,
+            TransactionTemplate transactionTemplate,
+            OpsDashboardRealtimePublisher realtimePublisher,
+            JdbcTemplate jdbcTemplate
+    ) {
+        this(codTransactionRepository, shiftHandoverRepository, shiftHandoverRecoveryRepository, null,
+                userService, hubOperationService, transactionTemplate, realtimePublisher, jdbcTemplate);
     }
 
     @Autowired
@@ -76,6 +93,7 @@ public class CodLedgerService {
             CodTransactionRepository codTransactionRepository,
             ShiftHandoverRepository shiftHandoverRepository,
             @Autowired(required = false) ShiftHandoverRecoveryRepository shiftHandoverRecoveryRepository,
+            @Autowired(required = false) ShiftHandoverItemRepository shiftHandoverItemRepository,
             UserService userService,
             HubOperationService hubOperationService,
             TransactionTemplate transactionTemplate,
@@ -85,6 +103,7 @@ public class CodLedgerService {
         this.codTransactionRepository = codTransactionRepository;
         this.shiftHandoverRepository = shiftHandoverRepository;
         this.shiftHandoverRecoveryRepository = shiftHandoverRecoveryRepository;
+        this.shiftHandoverItemRepository = shiftHandoverItemRepository;
         this.userService = userService;
         this.hubOperationService = hubOperationService;
         this.transactionTemplate = transactionTemplate;
@@ -168,12 +187,19 @@ public class CodLedgerService {
                 ? request.shiftDate()
                 : LocalDate.now(VN_ZONE);
 
-        List<CodTransaction> unremitted = codTransactionRepository.findUnremittedCollectedByShipperId(
-                shipperUserId,
-                CodTxType.COLLECTED_FROM_RECEIVER,
-                CodTxType.REMITTED_TO_HUB,
-                ShipmentStatus.DELIVERED
-        );
+        List<CodTransaction> unremitted = shiftHandoverItemRepository != null
+                ? codTransactionRepository.findUnboundCollectedByShipperId(
+                        shipperUserId,
+                        CodTxType.COLLECTED_FROM_RECEIVER,
+                        CodTxType.REMITTED_TO_HUB,
+                        ShipmentStatus.DELIVERED
+                )
+                : codTransactionRepository.findUnremittedCollectedByShipperId(
+                        shipperUserId,
+                        CodTxType.COLLECTED_FROM_RECEIVER,
+                        CodTxType.REMITTED_TO_HUB,
+                        ShipmentStatus.DELIVERED
+                );
         BigDecimal totalExpected = sumAmounts(unremitted);
         if (unremitted.isEmpty() || totalExpected.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BadRequestException(
@@ -196,6 +222,16 @@ public class CodLedgerService {
                 .build();
 
         ShiftHandover saved = shiftHandoverRepository.saveAndFlush(handover);
+        if (shiftHandoverItemRepository != null) {
+            List<ShiftHandoverItem> items = unremitted.stream()
+                    .map(collected -> ShiftHandoverItem.builder()
+                            .shiftHandover(saved)
+                            .shipment(collected.getShipment())
+                            .collectedTx(collected)
+                            .build())
+                    .toList();
+            shiftHandoverItemRepository.saveAllAndFlush(items);
+        }
         return ShiftHandoverResponse.from(saved);
     }
 
@@ -249,14 +285,29 @@ public class CodLedgerService {
             );
         }
 
-        List<CodTransaction> unremitted = codTransactionRepository.findUnremittedCollectedByShipperId(
-                handover.getShipper().getId(),
-                CodTxType.COLLECTED_FROM_RECEIVER,
-                CodTxType.REMITTED_TO_HUB,
-                ShipmentStatus.DELIVERED
-        );
+        List<CodTransaction> unremitted = shiftHandoverItemRepository != null
+                ? shiftHandoverItemRepository.findCollectedTransactionsByHandoverId(handoverId)
+                : List.of();
+        boolean fallbackUnbound = unremitted.isEmpty();
+        if (fallbackUnbound) {
+            unremitted = shiftHandoverItemRepository != null
+                    ? codTransactionRepository.findUnboundCollectedByShipperId(
+                            handover.getShipper().getId(),
+                            CodTxType.COLLECTED_FROM_RECEIVER,
+                            CodTxType.REMITTED_TO_HUB,
+                            ShipmentStatus.DELIVERED
+                    )
+                    : codTransactionRepository.findUnremittedCollectedByShipperId(
+                            handover.getShipper().getId(),
+                            CodTxType.COLLECTED_FROM_RECEIVER,
+                            CodTxType.REMITTED_TO_HUB,
+                            ShipmentStatus.DELIVERED
+                    );
+        }
+        boolean allDelivered = unremitted.stream()
+                .allMatch(tx -> tx.getShipment() != null && tx.getShipment().getCurrentStatus() == ShipmentStatus.DELIVERED);
         BigDecimal recalculatedExpected = sumAmounts(unremitted);
-        if (recalculatedExpected.compareTo(money(handover.getTotalCodExpected())) != 0) {
+        if (!allDelivered || recalculatedExpected.compareTo(money(handover.getTotalCodExpected())) != 0) {
             throw new ConflictException(
                     "EXPECTED_COD_CHANGED",
                     "Số tiền COD dự kiến đã thay đổi từ lúc mở phiếu"
@@ -312,8 +363,20 @@ public class CodLedgerService {
         ShiftHandover confirmed = shiftHandoverRepository.findWithDetailsById(handoverId)
                 .orElseThrow(() -> new ResourceNotFoundException("SHIFT_HANDOVER_NOT_FOUND", "Shift handover not found: " + handoverId));
 
-        if (!unremitted.isEmpty()) {
-            // Discrepancy between Shipper cash and Hub stays on shift_handovers — never attached to any Shop/Shipment ledger entry.
+        if (fallbackUnbound && shiftHandoverItemRepository != null && !unremitted.isEmpty()) {
+            List<ShiftHandoverItem> boundItems = unremitted.stream()
+                    .map(collected -> ShiftHandoverItem.builder()
+                            .shiftHandover(confirmed)
+                            .shipment(collected.getShipment())
+                            .collectedTx(collected)
+                            .build())
+                    .toList();
+            shiftHandoverItemRepository.saveAllAndFlush(boundItems);
+        }
+
+        // PA A: Only post REMITTED_TO_HUB when full cash is received (diff >= 0).
+        // When short (diff < 0), items stay locked in shift_handover_items and REMITTED_TO_HUB is deferred until RECOVERED.
+        if (!unremitted.isEmpty() && diff.compareTo(BigDecimal.ZERO) >= 0) {
             List<CodTransaction> remittedTxs = unremitted.stream()
                     .map(collected -> CodTransaction.builder()
                             .shipment(collected.getShipment())
@@ -430,6 +493,28 @@ public class CodLedgerService {
         handover.applyRecovery(amount);
         shiftHandoverRepository.saveAndFlush(handover);
 
+        if (handover.getRecoveryStatus() == ShortageRecoveryStatus.RECOVERED && shiftHandoverItemRepository != null) {
+            List<CodTransaction> pendingRemit = shiftHandoverItemRepository
+                    .findUnremittedCollectedTransactionsByHandoverId(handover.getId());
+            if (!pendingRemit.isEmpty()) {
+                List<CodTransaction> remittedTxs = pendingRemit.stream()
+                        .map(collected -> CodTransaction.builder()
+                                .shipment(collected.getShipment())
+                                .shop(collected.getShop())
+                                .shipper(handover.getShipper())
+                                .txType(CodTxType.REMITTED_TO_HUB)
+                                .amount(money(collected.getAmount()))
+                                .shippingFeeCollected(money(collected.getShippingFeeCollected()))
+                                .direction(null)
+                                .shiftHandover(handover)
+                                .settlementBatch(null)
+                                .actor(staff)
+                                .build())
+                        .toList();
+                codTransactionRepository.saveAllAndFlush(remittedTxs);
+            }
+        }
+
         if (realtimePublisher != null) {
             realtimePublisher.publishCodUpdated(
                     "COD_SHORTAGE_RECOVERED",
@@ -446,16 +531,17 @@ public class CodLedgerService {
     }
 
     private ShiftHandoverDetailResponse buildHandoverDetail(ShiftHandover handover) {
-        List<CodTransaction> items;
-        if (handover.getStatus() == ShiftHandoverStatus.OPEN) {
+        List<CodTransaction> items = codTransactionRepository.findByShiftHandoverIdOrderByCreatedAtAsc(handover.getId());
+        if (items.isEmpty() && shiftHandoverItemRepository != null) {
+            items = shiftHandoverItemRepository.findCollectedTransactionsByHandoverId(handover.getId());
+        }
+        if (items.isEmpty() && handover.getStatus() == ShiftHandoverStatus.OPEN) {
             items = codTransactionRepository.findUnremittedCollectedByShipperId(
                     handover.getShipper().getId(),
                     CodTxType.COLLECTED_FROM_RECEIVER,
                     CodTxType.REMITTED_TO_HUB,
                     ShipmentStatus.DELIVERED
             );
-        } else {
-            items = codTransactionRepository.findByShiftHandoverIdOrderByCreatedAtAsc(handover.getId());
         }
         List<ShiftHandoverRecovery> recoveries = shiftHandoverRecoveryRepository != null
                 ? shiftHandoverRecoveryRepository.findByShiftHandoverIdOrderByCreatedAtAsc(handover.getId())
@@ -585,8 +671,12 @@ public class CodLedgerService {
 
         BigDecimal totalCollected = money(codTransactionRepository.sumAmountByShipperIdAndTxType(
                 shipperId, CodTxType.COLLECTED_FROM_RECEIVER));
-        BigDecimal totalRemittedExpected = money(codTransactionRepository.sumAmountByShipperIdAndTxType(
+        BigDecimal ledgerRemitted = money(codTransactionRepository.sumAmountByShipperIdAndTxType(
                 shipperId, CodTxType.REMITTED_TO_HUB));
+        BigDecimal deferredDiscrepancy = shiftHandoverItemRepository != null
+                ? money(shiftHandoverItemRepository.sumDeferredDiscrepancyExpectedByShipperId(shipperId))
+                : ZERO_MONEY;
+        BigDecimal totalRemittedExpected = money(ledgerRemitted.add(deferredDiscrepancy));
         BigDecimal unremittedBalance = money(totalCollected.subtract(totalRemittedExpected));
         BigDecimal outstandingShortage = money(shiftHandoverRepository.sumOutstandingShortageByShipperId(shipperId));
         BigDecimal overageAmount = money(shiftHandoverRepository.sumOverageByShipperId(shipperId));
@@ -615,8 +705,11 @@ public class CodLedgerService {
         ShopProfile profile = userService.getShopProfileEntityOrThrow(shopUserId);
         BigDecimal collected = money(codTransactionRepository.sumGoodsCodByShopIdAndTxType(
                 shopUserId, CodTxType.COLLECTED_FROM_RECEIVER));
-        BigDecimal remitted = money(codTransactionRepository.sumGoodsCodByShopIdAndTxType(
-                shopUserId, CodTxType.REMITTED_TO_HUB));
+        BigDecimal remitted = shiftHandoverItemRepository != null
+                ? money(codTransactionRepository.sumFullyRemittedGoodsCodByShopId(
+                        shopUserId, CodTxType.REMITTED_TO_HUB, CodTxType.SETTLED_TO_SHOP, BigDecimal.ZERO))
+                : money(codTransactionRepository.sumGoodsCodByShopIdAndTxType(
+                        shopUserId, CodTxType.REMITTED_TO_HUB));
         BigDecimal settled = money(codTransactionRepository.sumGoodsCodByShopIdAndTxType(
                 shopUserId, CodTxType.SETTLED_TO_SHOP));
 
@@ -768,7 +861,30 @@ public class CodLedgerService {
                 txArgs.toArray()
         );
         BigDecimal totalCollected = txTotals != null ? txTotals[0] : ZERO_MONEY;
-        BigDecimal totalRemittedExpected = txTotals != null ? txTotals[1] : ZERO_MONEY;
+        BigDecimal ledgerRemittedExpected = txTotals != null ? txTotals[1] : ZERO_MONEY;
+
+        List<Object> defArgs = new ArrayList<>();
+        String defHubWhere = "";
+        if (effectiveHubId != null) {
+            defHubWhere = " AND sh.hub_id = ? ";
+            defArgs.add(effectiveHubId);
+        }
+        BigDecimal deferredDiscrepancyExpected = money(jdbcTemplate.queryForObject("""
+                SELECT COALESCE(SUM(c.amount), 0)
+                FROM shift_handover_items shi
+                JOIN shift_handovers sh ON sh.id = shi.shift_handover_id
+                JOIN cod_transactions c ON c.id = shi.collected_tx_id
+                WHERE sh.status = 'DISCREPANCY'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM cod_transactions r
+                      WHERE r.shipment_id = shi.shipment_id
+                        AND r.tx_type = 'REMITTED_TO_HUB'
+                  )
+                """ + defHubWhere,
+                BigDecimal.class,
+                defArgs.toArray()
+        ));
+        BigDecimal totalRemittedExpected = money(ledgerRemittedExpected.add(deferredDiscrepancyExpected));
         BigDecimal totalPendingHandover = money(totalCollected.subtract(totalRemittedExpected));
 
         List<Object> hoArgs = new ArrayList<>();
@@ -884,7 +1000,7 @@ public class CodLedgerService {
                        h.id AS hub_id,
                        h.code AS hub_code,
                        COALESCE(tx.collected, 0) AS total_collected,
-                       COALESCE(tx.remitted, 0) AS total_remitted_expected,
+                       (COALESCE(tx.remitted, 0) + COALESCE(def.deferred_expected, 0)) AS total_remitted_expected,
                        COALESCE(ho.outstanding_shortage, 0) AS outstanding_shortage,
                        COALESCE(ho.overage_amount, 0) AS overage_amount,
                        oh.id AS open_handover_id,
@@ -904,6 +1020,20 @@ public class CodLedgerService {
                 ) tx ON tx.shipper_id = u.id
                 LEFT JOIN (
                     SELECT sh.shipper_id,
+                           SUM(c.amount) AS deferred_expected
+                    FROM shift_handover_items shi
+                    JOIN shift_handovers sh ON sh.id = shi.shift_handover_id
+                    JOIN cod_transactions c ON c.id = shi.collected_tx_id
+                    WHERE sh.status = 'DISCREPANCY'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM cod_transactions r
+                          WHERE r.shipment_id = shi.shipment_id
+                            AND r.tx_type = 'REMITTED_TO_HUB'
+                      )
+                    GROUP BY sh.shipper_id
+                ) def ON def.shipper_id = u.id
+                LEFT JOIN (
+                    SELECT sh.shipper_id,
                            SUM(GREATEST(sh.total_cod_expected - sh.total_cod_remitted - sh.recovered_amount, 0)) AS outstanding_shortage,
                            SUM(GREATEST(sh.total_cod_remitted - sh.total_cod_expected, 0)) AS overage_amount
                     FROM shift_handovers sh
@@ -912,7 +1042,7 @@ public class CodLedgerService {
                 ) ho ON ho.shipper_id = u.id
                 LEFT JOIN shift_handovers oh ON oh.shipper_id = u.id AND oh.status = 'OPEN'
                 WHERE u.status = 'ACTIVE'
-                """ + where + " ORDER BY (COALESCE(tx.collected, 0) - COALESCE(tx.remitted, 0) + COALESCE(ho.outstanding_shortage, 0)) DESC, u.username ASC",
+                """ + where + " ORDER BY (COALESCE(tx.collected, 0) - COALESCE(tx.remitted, 0) - COALESCE(def.deferred_expected, 0) + COALESCE(ho.outstanding_shortage, 0)) DESC, u.username ASC",
                 (rs, rowNum) -> {
                     BigDecimal col = money(rs.getBigDecimal("total_collected"));
                     BigDecimal remExp = money(rs.getBigDecimal("total_remitted_expected"));
@@ -960,7 +1090,7 @@ public class CodLedgerService {
                        h.name AS hub_name,
                        COALESCE(sc.shipper_cnt, 0) AS shipper_cnt,
                        COALESCE(tx.collected, 0) AS collected,
-                       COALESCE(tx.remitted_expected, 0) AS remitted_expected,
+                       (COALESCE(tx.remitted_expected, 0) + COALESCE(def.deferred_expected, 0)) AS remitted_expected,
                        COALESCE(ho.cash_received, 0) AS cash_received,
                        COALESCE(ho.open_cnt, 0) AS open_cnt,
                        COALESCE(ho.disc_cnt, 0) AS disc_cnt,
@@ -987,6 +1117,20 @@ public class CodLedgerService {
                 ) tx ON tx.hub_id = h.id
                 LEFT JOIN (
                     SELECT sh.hub_id,
+                           SUM(c.amount) AS deferred_expected
+                    FROM shift_handover_items shi
+                    JOIN shift_handovers sh ON sh.id = shi.shift_handover_id
+                    JOIN cod_transactions c ON c.id = shi.collected_tx_id
+                    WHERE sh.status = 'DISCREPANCY'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM cod_transactions r
+                          WHERE r.shipment_id = shi.shipment_id
+                            AND r.tx_type = 'REMITTED_TO_HUB'
+                      )
+                    GROUP BY sh.hub_id
+                ) def ON def.hub_id = h.id
+                LEFT JOIN (
+                    SELECT sh.hub_id,
                            SUM(CASE WHEN sh.status IN ('CONFIRMED', 'DISCREPANCY') THEN sh.total_cod_remitted + sh.recovered_amount ELSE 0 END) AS cash_received,
                            COUNT(*) FILTER (WHERE sh.status = 'OPEN') AS open_cnt,
                            COUNT(*) FILTER (WHERE sh.status = 'DISCREPANCY') AS disc_cnt,
@@ -996,7 +1140,7 @@ public class CodLedgerService {
                     GROUP BY sh.hub_id
                 ) ho ON ho.hub_id = h.id
                 """ + where + """
-                AND (COALESCE(sc.shipper_cnt, 0) > 0 OR COALESCE(tx.collected, 0) > 0 OR COALESCE(ho.open_cnt, 0) > 0 OR COALESCE(ho.cash_received, 0) > 0)
+                AND (COALESCE(sc.shipper_cnt, 0) > 0 OR COALESCE(tx.collected, 0) > 0 OR COALESCE(def.deferred_expected, 0) > 0 OR COALESCE(ho.open_cnt, 0) > 0 OR COALESCE(ho.cash_received, 0) > 0)
                 ORDER BY h.code ASC
                 """,
                 (rs, rowNum) -> {
