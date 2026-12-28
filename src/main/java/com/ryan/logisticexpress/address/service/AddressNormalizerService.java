@@ -169,9 +169,12 @@ public class AddressNormalizerService {
             Pageable pageable
     ) {
         String cleanKeyword = keyword != null ? keyword.trim() : "";
+        String escapedKeyword = cleanKeyword.isEmpty()
+                ? ""
+                : cleanKeyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
         String cleanProvince = provinceCode != null ? provinceCode.trim() : "";
         String cleanWard = wardCode != null ? wardCode.trim() : "";
-        return mappingRepository.searchMappings(cleanKeyword, cleanProvince, cleanWard, pageable)
+        return mappingRepository.searchMappings(escapedKeyword, cleanProvince, cleanWard, pageable)
                 .map(AdministrativeMappingResponse::from);
     }
 

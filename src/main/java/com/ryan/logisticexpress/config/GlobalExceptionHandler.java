@@ -1,6 +1,7 @@
 package com.ryan.logisticexpress.config;
 
 import com.ryan.logisticexpress.auth.exceptions.InvalidRefreshTokenException;
+import com.ryan.logisticexpress.auth.exceptions.TooManyLoginAttemptsException;
 import com.ryan.logisticexpress.common.exception.BaseException;
 import com.ryan.logisticexpress.hub.entity.Hub;
 import com.ryan.logisticexpress.hub.enums.HubLevel;
@@ -87,6 +88,21 @@ public class GlobalExceptionHandler {
                             request.getRequestURI(),
                             null
                     ));
+        }
+        if (ex instanceof TooManyLoginAttemptsException rateEx && isApiRequest(request)) {
+            long retryAfter = rateEx.getRetryAfterSeconds();
+            ResponseEntity.BodyBuilder builder = ResponseEntity.status(ex.getStatus());
+            if (retryAfter > 0) {
+                builder.header(HttpHeaders.RETRY_AFTER, String.valueOf(Math.max(1L, retryAfter)));
+            }
+            return builder.body(new ApiError(
+                    ex.getStatus().value(),
+                    ex.getErrorCode(),
+                    ex.getMessage(),
+                    Instant.now(),
+                    request.getRequestURI(),
+                    null
+            ));
         }
         return buildResponse(request, ex.getStatus(), ex.getErrorCode(), ex.getMessage(), null);
     }
@@ -204,11 +220,13 @@ public class GlobalExceptionHandler {
                     hasAssignedOpsScope = false;
                 }
             }
-            String opsLandingUrl = isAdmin
-                    ? "/ops/dashboard"
-                    : (isAccountant
-                        ? (hasAssignedOpsScope ? "/ops/finance" : "/ops/403")
-                        : (isRegionalDispatcher ? "/ops/hubs" : (isLocalDispatcher ? "/ops/fleet" : "/ops/403")));
+            String opsLandingUrl = !hasAssignedOpsScope
+                    ? "/"
+                    : (isAdmin
+                        ? "/ops/dashboard"
+                        : (isAccountant
+                            ? "/ops/finance"
+                            : (isRegionalDispatcher ? "/ops/hubs" : (isLocalDispatcher ? "/ops/fleet" : "/"))));
             ModelAndView mav = new ModelAndView("ops/403");
             mav.setStatus(HttpStatus.FORBIDDEN);
             mav.addObject("ops403Message", message);

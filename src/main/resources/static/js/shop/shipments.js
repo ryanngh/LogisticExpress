@@ -4,6 +4,7 @@
     const COD_ADJUSTABLE_STATUSES = new Set([
         'CREATED', 'PICKUP_ASSIGNED', 'PICKED_UP', 'AT_ORIGIN_HUB', 'IN_LINEHAUL', 'AT_DEST_HUB'
     ]);
+    const COD_DECREASE_ONLY_STATUSES = new Set(['IN_LINEHAUL', 'AT_DEST_HUB']);
     const EDIT_CANCEL_STATUSES = new Set(['CREATED', 'PICKUP_ASSIGNED']);
     const SHOP_RETURNABLE_STATUSES = new Set(['ON_HOLD_FOR_RETURN', 'AT_DEST_HUB', 'DELIVERY_FAILED']);
     const RESCHEDULE_STATUSES = new Set(['AT_ORIGIN_HUB', 'IN_LINEHAUL', 'AT_DEST_HUB']);
@@ -502,6 +503,12 @@
 
         // Inline Adjust COD Form (hidden by default)
         if (canAdjustCod) {
+            const codDecreaseOnly = COD_DECREASE_ONLY_STATUSES.has(s.currentStatus);
+            const currentCodInt = Math.round(Number(s.codAmount || 0));
+            const codMaxAttr = codDecreaseOnly ? currentCodInt : 50000000;
+            const codPolicyNote = codDecreaseOnly
+                ? '<p class="mb-0 mt-1 small fw-medium" style="color:var(--le-on-warning-container);">Đơn đã rời bưu cục gốc — chỉ được phép giảm tiền COD (tối đa ' + global.shopCommon.formatVnd(currentCodInt) + ').</p>'
+                : '';
             parts.push(
                 '<div id="drawer-cod-panel" class="px-4 py-3 border-bottom" style="background:var(--le-surface-alt);border-color:var(--le-outline) !important;" hidden>'
                 + '<div class="d-flex flex-wrap align-items-end gap-2">'
@@ -510,13 +517,15 @@
                 + '      <label for="drawer-new-cod" class="le-shop-label mb-0">Tiền thu hộ COD mới (VND)</label>'
                 + '      <span class="le-tabular text-decoration-line-through" style="font-size:12px;color:var(--le-muted);">' + global.shopCommon.formatVnd(s.codAmount || 0) + '</span>'
                 + '    </div>'
-                + '    <input id="drawer-new-cod" type="number" min="0" step="1000" value="' + Math.round(Number(s.codAmount || 0)) + '" class="le-shop-input le-tabular fw-semibold">'
+                + '    <input id="drawer-new-cod" type="number" min="0" max="' + codMaxAttr + '" step="1" value="' + currentCodInt + '" class="le-shop-input le-tabular fw-semibold">'
                 + '  </div>'
                 + '  <div class="d-flex align-items-center gap-2">'
                 + '    <button type="button" id="btn-cod-cancel" class="le-shop-btn le-shop-btn-outline">Hủy</button>'
                 + '    <button type="button" id="btn-cod-save" class="le-shop-btn le-shop-btn-primary">Lưu COD mới</button>'
                 + '  </div>'
                 + '</div>'
+                + codPolicyNote
+                + '<div id="drawer-cod-error" class="invalid-feedback d-block d-none mt-1" role="alert"></div>'
                 + '<p id="drawer-cod-preview" class="mb-0 mt-2 le-tabular" style="font-size:13px;color:var(--le-ink-label);"></p>'
                 + '</div>'
             );
@@ -876,8 +885,24 @@
         if (btnCod && codPanel) {
             const newCodInput = document.getElementById('drawer-new-cod');
             const codPreview = document.getElementById('drawer-cod-preview');
+            const codErrEl = document.getElementById('drawer-cod-error');
+            const setCodErr = function (msg) {
+                if (!codErrEl) return;
+                if (!msg) {
+                    codErrEl.textContent = '';
+                    codErrEl.classList.add('d-none');
+                    newCodInput.classList.remove('is-invalid');
+                } else {
+                    codErrEl.textContent = msg;
+                    codErrEl.classList.remove('d-none');
+                    newCodInput.classList.add('is-invalid');
+                }
+            };
             const updateCodPreview = function () {
-                const codVal = Math.max(0, Number(newCodInput.value) || 0);
+                setCodErr('');
+                const raw = (newCodInput.value || '').trim();
+                const validInt = /^\d+$/.test(raw);
+                const codVal = validInt ? Number(raw) : 0;
                 const fee = Number(s.shippingFee || 0);
                 const collect = s.feePayer === 'RECEIVER' ? codVal + fee : codVal;
                 codPreview.innerHTML = 'Shipper thu tại cửa mới: <strong style="color:var(--le-on-surface);">'
@@ -888,11 +913,29 @@
 
             btnCod.addEventListener('click', function () {
                 codPanel.hidden = !codPanel.hidden;
+                setCodErr('');
             });
             document.getElementById('btn-cod-cancel').addEventListener('click', function () {
                 codPanel.hidden = true;
+                setCodErr('');
             });
             document.getElementById('btn-cod-save').addEventListener('click', async function () {
+                const rawCod = (newCodInput.value || '').trim();
+                if (!/^\d+$/.test(rawCod)) {
+                    setCodErr('Tiền thu hộ COD phải là số nguyên không âm (VNĐ).');
+                    return;
+                }
+                const parsedCod = Number(rawCod);
+                const currentCod = Math.round(Number(s.codAmount || 0));
+                if (parsedCod > 50000000) {
+                    setCodErr('Tiền thu hộ COD không được vượt quá 50.000.000 đ.');
+                    return;
+                }
+                if (COD_DECREASE_ONLY_STATUSES.has(s.currentStatus) && parsedCod > currentCod) {
+                    setCodErr('Đơn đã rời bưu cục gốc — chỉ được phép giảm tiền COD (tối đa ' + global.shopCommon.formatVnd(currentCod) + ').');
+                    return;
+                }
+                setCodErr('');
                 const saveBtn = this;
                 saveBtn.disabled = true;
                 try {
@@ -900,12 +943,13 @@
                         method: 'POST',
                         body: {
                             actionType: 'ADJUST_COD',
-                            newCodAmount: Number(newCodInput.value) || 0,
+                            newCodAmount: parsedCod,
                             reason: 'Shop adjusted COD from detail drawer'
                         }
                     });
                     if (!res.ok) {
                         const err = await global.shopCommon.parseApiError(res);
+                        setCodErr(err.message);
                         global.shopCommon.showToast(err.message, 'error');
                         return;
                     }

@@ -72,12 +72,12 @@ public class UserController {
      */
     @GetMapping("/api/ops/users")
     @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'ACCOUNTANT')")
-    public ResponseEntity<List<StaffResponse>> listStaff(
+    public ResponseEntity<List<?>> listStaff(
             @RequestParam(required = false) Role role,
             @RequestParam(required = false) UUID hubId,
             @AuthenticationPrincipal UUID currentUserId
     ) {
-        return ResponseEntity.ok(userService.listStaffForOps(role, hubId, currentUserId));
+        return ResponseEntity.ok(userService.listStaffForOpsApi(role, hubId, currentUserId));
     }
 
     /**
@@ -86,11 +86,11 @@ public class UserController {
      */
     @GetMapping("/api/ops/users/{id}")
     @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'ACCOUNTANT')")
-    public ResponseEntity<StaffResponse> getStaffById(
+    public ResponseEntity<?> getStaffById(
             @PathVariable UUID id,
             @AuthenticationPrincipal UUID currentUserId
     ) {
-        return ResponseEntity.ok(userService.getStaffByIdForOps(id, currentUserId));
+        return ResponseEntity.ok(userService.getStaffByIdForOpsApi(id, currentUserId));
     }
 
     /**

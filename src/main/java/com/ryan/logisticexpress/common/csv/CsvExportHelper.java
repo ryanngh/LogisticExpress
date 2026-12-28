@@ -12,10 +12,12 @@ import java.io.OutputStreamWriter;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.regex.Pattern;
 
 public final class CsvExportHelper {
 
     private static final byte[] UTF8_BOM = new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
+    private static final Pattern PURE_NEGATIVE_NUMBER = Pattern.compile("^-\\d+(\\.\\d+)?$");
 
     private CsvExportHelper() {
     }
@@ -25,6 +27,18 @@ public final class CsvExportHelper {
             return "";
         }
         String text = String.valueOf(value);
+        if (!(value instanceof Number) && !text.isEmpty()) {
+            char first = text.charAt(0);
+            boolean formulaTrigger = first == '='
+                    || first == '+'
+                    || first == '@'
+                    || first == '\t'
+                    || first == '\r'
+                    || (first == '-' && !PURE_NEGATIVE_NUMBER.matcher(text).matches());
+            if (formulaTrigger) {
+                text = "'" + text;
+            }
+        }
         boolean mustQuote = text.indexOf(',') >= 0
                 || text.indexOf('"') >= 0
                 || text.indexOf('\n') >= 0

@@ -277,6 +277,10 @@
         const codes = Array.from(document.querySelectorAll('.lh-sort-cb[data-dest="' + destHubId + '"]:checked')).map(function (cb) {
             return cb.value;
         });
+        if (codes.length === 0) {
+            showAlert('warning', 'Vui lòng chọn ít nhất 1 mã vận đơn trước khi tạo bao Manifest.');
+            return;
+        }
         const hubId = document.getElementById('lh-hub-select')?.value || null;
         btn.disabled = true;
         try {

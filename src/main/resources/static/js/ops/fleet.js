@@ -103,12 +103,20 @@
         }
     }
 
+    function shipperHubId(s) {
+        return (s && (s.hubId || (s.staffProfile && s.staffProfile.hubId))) || null;
+    }
+
+    function isShipperActive(s) {
+        return s != null && (s.status == null || s.status === 'ACTIVE');
+    }
+
     function computeKpis() {
         const c = global.opsCommon;
         const totalShippers = state.shippers.length;
-        const activeShippers = state.shippers.filter(function (s) { return s.status === 'ACTIVE'; }).length;
+        const activeShippers = state.shippers.filter(isShipperActive).length;
         const configured = state.shippers.filter(function (s) {
-            return s.staffProfile && s.staffProfile.hubId && s.staffProfile.employeeCode;
+            return shipperHubId(s) && s.staffProfile && s.staffProfile.employeeCode;
         }).length;
 
         let totalCapGram = 0;
@@ -158,11 +166,12 @@
 
         return state.shippers.filter(function (s) {
             const p = s.staffProfile;
-            if (hubId && (!p || p.hubId !== hubId)) return false;
-            if (cfg === 'CONFIGURED' && (!p || !p.hubId || !p.vehiclePlate)) return false;
-            if (cfg === 'UNCONFIGURED' && p && p.hubId && p.vehiclePlate) return false;
-            if (cfg === 'ACTIVE' && s.status !== 'ACTIVE') return false;
-            if (cfg === 'INACTIVE' && s.status === 'ACTIVE') return false;
+            const sHub = shipperHubId(s);
+            if (hubId && sHub !== hubId) return false;
+            if (cfg === 'CONFIGURED' && (!p || !sHub || !p.vehiclePlate)) return false;
+            if (cfg === 'UNCONFIGURED' && p && sHub && p.vehiclePlate) return false;
+            if (cfg === 'ACTIVE' && !isShipperActive(s)) return false;
+            if (cfg === 'INACTIVE' && isShipperActive(s)) return false;
 
             if (q) {
                 const hay = [
@@ -195,13 +204,14 @@
         const esc = global.opsCommon.escapeHtml;
         tbody.innerHTML = rows.map(function (s) {
             const p = s.staffProfile || {};
-            const hub = p.hubId ? state.hubMap[p.hubId] : null;
+            const sHub = shipperHubId(s);
+            const hub = sHub ? state.hubMap[sHub] : null;
             const load = state.assignedCountByShipper[s.id] || 0;
             const maxOrders = p.maxOrdersPerShift || 0;
             const pct = maxOrders > 0 ? Math.min(100, Math.round((load / maxOrders) * 100)) : 0;
             const initials = (s.fullName || s.username || 'SH').trim().substring(0, 2).toUpperCase();
 
-            const statusBadge = s.status === 'ACTIVE'
+            const statusBadge = isShipperActive(s)
                 ? '<span class="le-badge le-badge-success">Hoạt động</span>'
                 : '<span class="le-badge le-badge-danger">' + esc(s.status || 'LOCKED') + '</span>';
 
@@ -342,9 +352,9 @@
 
         container.innerHTML = state.hubs.map(function (hub) {
             const hubShippers = state.shippers.filter(function (s) {
-                return s.staffProfile && s.staffProfile.hubId === hub.id;
+                return shipperHubId(s) === hub.id;
             });
-            const activeCount = hubShippers.filter(function (s) { return s.status === 'ACTIVE'; }).length;
+            const activeCount = hubShippers.filter(isShipperActive).length;
             const totalCap = hubShippers.reduce(function (sum, s) {
                 return sum + Number((s.staffProfile && s.staffProfile.maxCapacityGram) || 0);
             }, 0);
@@ -476,9 +486,9 @@
         setInlineError('qa-form-error', '');
 
         const eligible = state.shippers.filter(function (s) {
-            if (s.status !== 'ACTIVE') return false;
+            if (!isShipperActive(s)) return false;
             if (!sh.originHubId) return true;
-            return s.staffProfile && s.staffProfile.hubId === sh.originHubId;
+            return shipperHubId(s) === sh.originHubId;
         });
 
         const esc = global.opsCommon.escapeHtml;

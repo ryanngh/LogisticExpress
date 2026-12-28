@@ -309,6 +309,55 @@ public class UserService {
     }
 
     @Transactional(readOnly = true)
+    public List<?> listStaffForOpsApi(Role role, UUID requestedHubId, UUID actorUserId) {
+        User actor = findUserById(actorUserId);
+        if (actor.hasRole(Role.ROLE_ADMIN)) {
+            return listStaffForOps(role, requestedHubId, actorUserId);
+        }
+        Set<UUID> viewableHubIds = resolveViewableHubIdsForActor(actorUserId).orElse(null);
+        List<User> staff;
+        if (viewableHubIds != null) {
+            if (requestedHubId != null) {
+                if (!viewableHubIds.contains(requestedHubId)) {
+                    throw new ForbiddenException("HUB_ACCESS_DENIED", "You do not have access to this hub");
+                }
+                staff = userRepository.findStaffByHubAndRole(requestedHubId, role);
+            } else if (viewableHubIds.size() == 1) {
+                staff = userRepository.findStaffByHubAndRole(viewableHubIds.iterator().next(), role);
+            } else {
+                staff = userRepository.findStaffByHubIdsAndRole(viewableHubIds, role);
+            }
+        } else if (requestedHubId != null) {
+            staff = userRepository.findStaffByHubAndRole(requestedHubId, role);
+        } else if (role != null) {
+            staff = userRepository.findByRole(role);
+        } else {
+            staff = userRepository.findAllStaff();
+        }
+        return staff.stream()
+                .filter(u -> u.getStatus() == Status.ACTIVE)
+                .map(StaffDirectoryResponse::from)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Object getStaffByIdForOpsApi(UUID id, UUID actorUserId) {
+        User actor = findUserById(actorUserId);
+        if (actor.hasRole(Role.ROLE_ADMIN)) {
+            return getStaffByIdForOps(id, actorUserId);
+        }
+        User target = findUserById(id);
+        Set<UUID> viewableHubIds = resolveViewableHubIdsForActor(actorUserId).orElse(null);
+        if (viewableHubIds != null && !id.equals(actorUserId)) {
+            UUID targetHubId = target.getStaffProfile() != null ? target.getStaffProfile().getHubId() : null;
+            if (targetHubId == null || !viewableHubIds.contains(targetHubId)) {
+                throw new ForbiddenException("HUB_ACCESS_DENIED", "You do not have access to staff from another hub");
+            }
+        }
+        return StaffDirectoryResponse.from(target);
+    }
+
+    @Transactional(readOnly = true)
     public List<StaffResponse> listStaff(Role role, UUID hubId) {
         List<User> staff;
         if (hubId != null) {

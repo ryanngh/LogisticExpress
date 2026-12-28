@@ -831,9 +831,10 @@
         const listBox = document.getElementById('md-shipments-list');
 
         const filteredShippers = activeShippers.filter(function (s) {
-            if (s.status !== 'ACTIVE') return false;
+            if (s.status != null && s.status !== 'ACTIVE') return false;
             if (!hubId) return true;
-            return s.staffProfile && s.staffProfile.hubId === hubId;
+            const sHub = s.hubId || (s.staffProfile && s.staffProfile.hubId);
+            return sHub === hubId;
         });
         if (spSel) {
             spSel.innerHTML = '<option value="">-- Chọn Shipper giao hàng --</option>' +

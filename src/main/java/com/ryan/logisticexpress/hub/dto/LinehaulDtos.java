@@ -40,6 +40,7 @@ public final class LinehaulDtos {
             UUID originHubId,
             @NotNull(message = "Destination hub ID is required")
             UUID destHubId,
+            @NotEmpty(message = "Bao Manifest phải có ít nhất 1 mã vận đơn")
             List<String> trackingCodes
     ) {
     }

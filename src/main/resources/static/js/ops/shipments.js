@@ -853,7 +853,7 @@
             }
             const staff = await res.json();
             const activeShippers = (Array.isArray(staff) ? staff : []).filter(function (u) {
-                return u.status === 'ACTIVE';
+                return u.status == null || u.status === 'ACTIVE';
             });
             const esc = global.opsCommon.escapeHtml;
             if (activeShippers.length === 0) {

@@ -171,6 +171,11 @@ public class ManifestService {
             throw new BadRequestException("SAME_HUB", "Origin hub and destination hub must be different");
         }
 
+        Set<String> uniqueCodes = request.trackingCodes() != null ? normalizeCodes(request.trackingCodes()) : Set.of();
+        if (uniqueCodes.isEmpty()) {
+            throw new BadRequestException("EMPTY_MANIFEST", "Bao Manifest phải có ít nhất 1 mã vận đơn.");
+        }
+
         Manifest manifest = Manifest.builder()
                 .code(generateUniqueManifestCode())
                 .originHub(originHub)
@@ -180,20 +185,17 @@ public class ManifestService {
                 .build();
         Manifest saved = manifestRepository.saveAndFlush(manifest);
 
-        if (request.trackingCodes() != null && !request.trackingCodes().isEmpty()) {
-            Instant now = Instant.now();
-            Set<String> uniqueCodes = normalizeCodes(request.trackingCodes());
-            for (String code : uniqueCodes) {
-                Shipment shipment = shipmentService.getShipmentByTrackingCodeOrThrow(code);
-                validateShipmentForBagging(shipment, originHub);
-                manifestItemRepository.saveAndFlush(ManifestItem.builder()
-                        .manifest(saved)
-                        .shipment(shipment)
-                        .scanOutAt(now)
-                        .missing(false)
-                        .extra(false)
-                        .build());
-            }
+        Instant now = Instant.now();
+        for (String code : uniqueCodes) {
+            Shipment shipment = shipmentService.getShipmentByTrackingCodeOrThrow(code);
+            validateShipmentForBagging(shipment, originHub);
+            manifestItemRepository.saveAndFlush(ManifestItem.builder()
+                    .manifest(saved)
+                    .shipment(shipment)
+                    .scanOutAt(now)
+                    .missing(false)
+                    .extra(false)
+                    .build());
         }
 
         return ManifestResponse.from(

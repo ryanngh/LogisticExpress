@@ -52,12 +52,22 @@ public class PhoneMaskingService {
         if (name == null || name.isBlank()) {
             return name;
         }
-        String clean = name.trim();
-        int lastSpace = clean.lastIndexOf(' ');
-        if (lastSpace > 0 && lastSpace + 1 < clean.length()) {
-            return clean.substring(0, lastSpace + 2) + "***";
+        String[] words = name.trim().split("\\s+");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < words.length; i++) {
+            if (i > 0) {
+                sb.append(' ');
+            }
+            String w = words[i];
+            int cpCount = w.codePointCount(0, w.length());
+            if (cpCount <= 1) {
+                sb.append('*');
+            } else {
+                int firstEnd = w.offsetByCodePoints(0, 1);
+                sb.append(w, 0, firstEnd).append("***");
+            }
         }
-        return clean.substring(0, 1) + "***";
+        return sb.toString();
     }
 
     public AddressResponse maskAddress(AddressResponse address) {

@@ -208,7 +208,7 @@
             const data = await res.json();
             return {
                 status: res.status,
-                code: data.code || data.error || 'ERROR',
+                code: data.errorCode || data.code || data.error || 'ERROR',
                 message: data.message || ('Yêu cầu thất bại (' + res.status + ')'),
                 fieldErrors: data.fieldErrors || null
             };

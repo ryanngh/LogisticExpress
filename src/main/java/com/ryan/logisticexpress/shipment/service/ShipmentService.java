@@ -76,6 +76,10 @@ public class ShipmentService {
             ShipmentStatus.IN_LINEHAUL,
             ShipmentStatus.AT_DEST_HUB
     );
+    private static final Set<ShipmentStatus> COD_DECREASE_ONLY_STATUSES = EnumSet.of(
+            ShipmentStatus.IN_LINEHAUL,
+            ShipmentStatus.AT_DEST_HUB
+    );
     // ponytail: [NEEDS_CONFIRMATION] early shop return permitted from AT_DEST_HUB and DELIVERY_FAILED in addition to ON_HOLD_FOR_RETURN; tighten or expand when return policy is finalized
     // ponytail: [NEEDS_CONFIRMATION] early shop return permitted from AT_DEST_HUB and DELIVERY_FAILED in addition to ON_HOLD_FOR_RETURN; tighten or expand when return policy is finalized
     private static final Set<ShipmentStatus> SHOP_RETURNABLE_STATUSES = EnumSet.of(
@@ -517,7 +521,8 @@ public class ShipmentService {
         }
         if (trackingCode != null && !trackingCode.isBlank()) {
             String clean = trackingCode.trim().toUpperCase();
-            spec = spec.and((root, query, cb) -> cb.like(cb.upper(root.get("trackingCode")), "%" + clean + "%"));
+            String escaped = escapeLike(clean);
+            spec = spec.and((root, query, cb) -> cb.like(cb.upper(root.get("trackingCode")), "%" + escaped + "%", '\\'));
         }
         if (fromDate != null) {
             Instant from = fromDate.atStartOfDay(VN_ZONE).toInstant();
@@ -1039,6 +1044,15 @@ public class ShipmentService {
 
         BigDecimal oldCod = shipment.getCodAmount();
         BigDecimal normalizedCod = ShipmentLimitsProperties.toNormalizedVnd(newCodAmount);
+        if (COD_DECREASE_ONLY_STATUSES.contains(shipment.getCurrentStatus())
+                && normalizedCod.compareTo(oldCod) > 0) {
+            throw new BadRequestException(
+                    "COD_INCREASE_NOT_ALLOWED",
+                    "Đơn hàng đã rời bưu cục gốc (" + shipment.getCurrentStatus()
+                            + "), chỉ được phép giảm tiền thu hộ COD (tối đa "
+                            + oldCod.setScale(0, RoundingMode.DOWN).toPlainString() + " đ)."
+            );
+        }
         BigDecimal newAmountToCollect = pricingEngineService.calculateAmountToCollect(
                 normalizedCod,
                 shipment.getShippingFee(),
@@ -1510,6 +1524,10 @@ public class ShipmentService {
                 shipperId,
                 List.of(ShipmentStatus.OUT_FOR_DELIVERY)
         );
+    }
+
+    private static String escapeLike(String raw) {
+        return raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     private String generateUniqueTrackingCode() {

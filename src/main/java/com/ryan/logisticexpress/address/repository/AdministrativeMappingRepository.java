@@ -43,11 +43,11 @@ public interface AdministrativeMappingRepository extends JpaRepository<Administr
               AND (:wardCode = '' OR w.code = :wardCode)
               AND (
                   :keyword = ''
-                  OR LOWER(m.legacyProvinceName) LIKE LOWER(CONCAT('%', :keyword, '%'))
-                  OR LOWER(m.legacyDistrictName) LIKE LOWER(CONCAT('%', :keyword, '%'))
-                  OR LOWER(m.legacyWardName) LIKE LOWER(CONCAT('%', :keyword, '%'))
-                  OR LOWER(COALESCE(m.aliasKeywords, '')) LIKE LOWER(CONCAT('%', :keyword, '%'))
-                  OR LOWER(w.name) LIKE LOWER(CONCAT('%', :keyword, '%'))
+                  OR LOWER(m.legacyProvinceName) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\'
+                  OR LOWER(m.legacyDistrictName) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\'
+                  OR LOWER(m.legacyWardName) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\'
+                  OR LOWER(COALESCE(m.aliasKeywords, '')) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\'
+                  OR LOWER(w.name) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\'
               )
             """,
             countQuery = """
@@ -58,11 +58,11 @@ public interface AdministrativeMappingRepository extends JpaRepository<Administr
               AND (:wardCode = '' OR w.code = :wardCode)
               AND (
                   :keyword = ''
-                  OR LOWER(m.legacyProvinceName) LIKE LOWER(CONCAT('%', :keyword, '%'))
-                  OR LOWER(m.legacyDistrictName) LIKE LOWER(CONCAT('%', :keyword, '%'))
-                  OR LOWER(m.legacyWardName) LIKE LOWER(CONCAT('%', :keyword, '%'))
-                  OR LOWER(COALESCE(m.aliasKeywords, '')) LIKE LOWER(CONCAT('%', :keyword, '%'))
-                  OR LOWER(w.name) LIKE LOWER(CONCAT('%', :keyword, '%'))
+                  OR LOWER(m.legacyProvinceName) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\'
+                  OR LOWER(m.legacyDistrictName) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\'
+                  OR LOWER(m.legacyWardName) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\'
+                  OR LOWER(COALESCE(m.aliasKeywords, '')) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\'
+                  OR LOWER(w.name) LIKE LOWER(CONCAT('%', :keyword, '%')) ESCAPE '\\'
               )
             """)
     Page<AdministrativeMapping> searchMappings(

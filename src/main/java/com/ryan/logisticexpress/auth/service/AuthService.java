@@ -408,7 +408,9 @@ public class AuthService {
                 stringRedisTemplate.expire(key, Duration.ofSeconds(loginRateLimitWindowSeconds));
             }
             if (attempts != null && attempts > loginRateLimitMaxAttempts) {
-                throw new TooManyLoginAttemptsException("Too many login attempts. Please try again later.");
+                Long ttlSeconds = stringRedisTemplate.getExpire(key, java.util.concurrent.TimeUnit.SECONDS);
+                long retryAfter = (ttlSeconds != null && ttlSeconds > 0) ? ttlSeconds : loginRateLimitWindowSeconds;
+                throw new TooManyLoginAttemptsException("Too many login attempts. Please try again later.", retryAfter);
             }
         } catch (TooManyLoginAttemptsException ex) {
             throw ex;

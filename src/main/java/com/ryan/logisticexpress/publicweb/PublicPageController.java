@@ -2,6 +2,8 @@ package com.ryan.logisticexpress.publicweb;
 
 import com.ryan.logisticexpress.address.dto.AddressResponse;
 import com.ryan.logisticexpress.auth.service.AuthService;
+import com.ryan.logisticexpress.common.exception.BadRequestException;
+import com.ryan.logisticexpress.common.exception.ResourceNotFoundException;
 import com.ryan.logisticexpress.config.ShipmentLimitsProperties;
 import com.ryan.logisticexpress.privacy.service.PhoneMaskingService;
 import com.ryan.logisticexpress.security.CustomUserDetails;
@@ -84,13 +86,10 @@ public class PublicPageController {
 
     @GetMapping("/api/public/track/{trackingCode}")
     @ResponseBody
-    public ResponseEntity<?> lookupPublicTracking(@PathVariable String trackingCode) {
+    public ResponseEntity<PublicTrackingPayload> lookupPublicTracking(@PathVariable String trackingCode) {
         String cleanCode = StringUtils.hasText(trackingCode) ? trackingCode.trim().toUpperCase() : "";
         if (!StringUtils.hasText(cleanCode)) {
-            return ResponseEntity.badRequest().body(Map.of(
-                    "code", "INVALID_TRACKING_CODE",
-                    "message", "Vui lòng nhập mã vận đơn hợp lệ."
-            ));
+            throw new BadRequestException("INVALID_TRACKING_CODE", "Vui lòng nhập mã vận đơn hợp lệ.");
         }
 
         try {
@@ -128,10 +127,7 @@ public class PublicPageController {
             );
             return ResponseEntity.ok(payload);
         } catch (ShipmentNotFoundException ex) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
-                    "code", "SHIPMENT_NOT_FOUND",
-                    "message", "Không tìm thấy vận đơn với mã " + cleanCode
-            ));
+            throw new ResourceNotFoundException("SHIPMENT_NOT_FOUND", "Không tìm thấy vận đơn với mã " + cleanCode);
         }
     }
 

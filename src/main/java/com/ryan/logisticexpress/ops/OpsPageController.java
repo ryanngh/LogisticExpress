@@ -324,16 +324,18 @@ public class OpsPageController {
                 || (isAccountant && (isCentralAccountant || (isHubAccountant && staffHubId != null)));
 
         String opsLandingUrl;
-        if (isAdmin) {
+        if (!hasAssignedOpsScope) {
+            opsLandingUrl = "/";
+        } else if (isAdmin) {
             opsLandingUrl = "/ops/dashboard";
         } else if (isAccountant) {
-            opsLandingUrl = hasAssignedOpsScope ? "/ops/finance" : "/ops/403";
+            opsLandingUrl = "/ops/finance";
         } else if (isRegionalDispatcher) {
             opsLandingUrl = "/ops/hubs";
         } else if (isLocalDispatcher) {
             opsLandingUrl = "/ops/fleet";
         } else {
-            opsLandingUrl = "/ops/dashboard";
+            opsLandingUrl = "/";
         }
 
         String dashboardHeading;

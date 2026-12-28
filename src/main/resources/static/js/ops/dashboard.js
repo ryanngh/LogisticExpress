@@ -368,7 +368,7 @@
         const failRate = finished > 0 ? (g.failed / finished) * 100 : null;
 
         const shipperCount = state.staff.filter(function (u) {
-            return Array.isArray(u.roles) && u.roles.includes('ROLE_SHIPPER');
+            return !Array.isArray(u.roles) || u.roles.includes('ROLE_SHIPPER');
         }).length;
 
         const qInfo = getQuarterInfo(state.toDate);
@@ -525,7 +525,7 @@
         }
 
         if (!state.shopUsersForbidden) {
-            const activeShops = state.shopUsers.filter(function (u) { return u.status === 'ACTIVE'; }).length;
+            const activeShops = state.shopUsers.filter(function (u) { return u.status == null || u.status === 'ACTIVE'; }).length;
             setText('strip-active-shops', c.formatNumber(activeShops));
         } else {
             const distinctShops = new Set(state.shipments.map(function (s) { return s.shopId; }).filter(Boolean));
@@ -1526,12 +1526,13 @@
         const mainEl = document.getElementById('main-content');
         const canViewCod = !mainEl || mainEl.getAttribute('data-can-view-cod') !== 'false';
         const isDispatcher = mainEl && mainEl.getAttribute('data-is-dispatcher') === 'true';
+        const isAdmin = mainEl && mainEl.getAttribute('data-is-admin') === 'true';
 
         const requests = [
             fetchEndpoint('/api/ops/analytics/overview?fromDate=' + state.fromDate + '&toDate=' + state.toDate),
             fetchEndpoint('/api/ops/shipments?' + shipParams.toString()),
             fetchEndpoint('/api/ops/hubs'),
-            fetchEndpoint('/api/ops/users'),
+            fetchEndpoint(isAdmin ? '/api/ops/users' : '/api/ops/users?role=ROLE_SHIPPER'),
             !isDispatcher
                 ? fetchEndpoint('/api/ops/users?role=ROLE_SHOP')
                 : Promise.resolve({ ok: false, status: 403, data: null }),
