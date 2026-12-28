@@ -228,7 +228,7 @@
                             <div class="d-flex flex-wrap align-items-center gap-2">
                                 <div id="cod-payout-select-wrap" hidden>
                                     <label for="cod-payout-batch-select" class="visually-hidden">Chọn phiên đối soát để xem số tiền thực nhận</label>
-                                    <select id="cod-payout-batch-select" class="le-shop-select le-tabular" style="min-width:220px;padding-top:6px;padding-bottom:6px;"></select>
+                                    <select id="cod-payout-batch-select" class="le-shop-select le-tabular" style="min-width:0;max-width:100%;padding-top:6px;padding-bottom:6px;"></select>
                                 </div>
                                 <button id="cod-go-settlements-btn" type="button" class="le-shop-btn le-shop-btn-outline" style="min-height:34px;">
                                     <span>Lịch sử thanh toán</span>
@@ -420,7 +420,7 @@
                 <section id="cod-panel-ledger" role="tabpanel" aria-labelledby="tab-btn-ledger" class="d-flex flex-column gap-3" hidden>
 
                     <form id="cod-ledger-filter" class="le-shop-card p-3 d-flex flex-wrap align-items-end gap-3">
-                        <div style="flex:1 1 220px;min-width:200px;">
+                        <div style="flex:1 1 220px;min-width:0;max-width:100%;">
                             <label for="ledger-tracking-input" class="le-shop-label">Mã vận đơn</label>
                             <div class="position-relative">
                                 <input id="ledger-tracking-input" type="text" class="le-shop-input le-tabular"
@@ -428,7 +428,7 @@
                             </div>
                         </div>
 
-                        <div style="flex:1 1 200px;min-width:190px;">
+                        <div style="flex:1 1 200px;min-width:0;max-width:100%;">
                             <label for="ledger-tx-type" class="le-shop-label">Loại giao dịch</label>
                             <select id="ledger-tx-type" class="le-shop-select">
                                 <option value="">Tất cả loại giao dịch</option>
@@ -440,17 +440,17 @@
                             </select>
                         </div>
 
-                        <div style="flex:0 1 auto;">
+                        <div style="flex:0 1 auto;max-width:100%;">
                             <label for="ledger-from-date" class="le-shop-label">Từ ngày</label>
-                            <input id="ledger-from-date" type="date" class="le-shop-input le-tabular" style="width:auto;">
+                            <input id="ledger-from-date" type="date" class="le-shop-input le-tabular" style="width:auto;max-width:100%;">
                         </div>
 
-                        <div style="flex:0 1 auto;">
+                        <div style="flex:0 1 auto;max-width:100%;">
                             <label for="ledger-to-date" class="le-shop-label">Đến ngày</label>
-                            <input id="ledger-to-date" type="date" class="le-shop-input le-tabular" style="width:auto;">
+                            <input id="ledger-to-date" type="date" class="le-shop-input le-tabular" style="width:auto;max-width:100%;">
                         </div>
 
-                        <div class="d-flex align-items-center gap-2">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
                             <button type="submit" class="le-shop-btn le-shop-btn-dark">
                                 <i data-lucide="search" style="width:14px;height:14px;" aria-hidden="true"></i>
                                 <span>Tra cứu</span>

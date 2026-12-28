@@ -3,7 +3,7 @@
 
 <!-- Mobile Sticky Topbar (< 992px) -->
 <div th:fragment="mobileTopbar(activeNav, shopDisplayName)" class="le-shop-mobile-bar">
-    <div class="d-flex align-items-center gap-2 min-w-0">
+    <div class="d-flex align-items-center gap-2 min-w-0 flex-grow-1">
         <button type="button"
                 class="le-shop-icon-btn"
                 data-bs-toggle="offcanvas"
@@ -20,11 +20,11 @@
                   th:text="${shopDisplayName != null ? shopDisplayName : 'UTE Express'}">UTE Express</span>
         </a>
     </div>
-    <div class="d-flex align-items-center gap-2 shrink-0">
+    <div class="d-flex align-items-center gap-2 flex-shrink-0">
         <button type="button" class="le-shop-icon-btn" data-open-notifications aria-label="Thông báo">
             <i data-lucide="bell" style="width:18px;height:18px;" aria-hidden="true"></i>
         </button>
-        <a th:href="@{/shop/shipments/new}" class="le-shop-btn le-shop-btn-primary" style="min-height:34px;padding:6px 10px;">
+        <a th:href="@{/shop/shipments/new}" class="le-shop-btn le-shop-btn-primary le-shop-mobile-cta" style="min-height:34px;padding:6px 10px;">
             <i data-lucide="plus-circle" style="width:14px;height:14px;" aria-hidden="true"></i>
             <span>Tạo đơn</span>
         </a>
@@ -138,7 +138,7 @@
     <!-- 4. Bottom Profile Footer -->
     <div class="border-top p-3 d-flex align-items-center justify-content-between gap-2 flex-shrink-0"
          style="border-color:var(--le-outline) !important;">
-        <div class="d-flex align-items-center gap-2 min-w-0">
+        <div class="d-flex align-items-center gap-2 min-w-0 flex-grow-1">
             <span class="le-shop-avatar" data-sidebar-initials th:text="${shopInitials != null ? shopInitials : 'SH'}">SH</span>
             <div class="min-w-0">
                 <p class="fw-semibold mb-0 text-truncate" data-sidebar-shop-name
@@ -149,7 +149,7 @@
                    th:text="${shopPhone != null && !shopPhone.isEmpty() ? shopPhone : currentUsername}">shop</p>
             </div>
         </div>
-        <div class="d-flex align-items-center gap-1 shrink-0">
+        <div class="d-flex align-items-center gap-1 flex-shrink-0">
             <button type="button" class="le-shop-icon-btn" data-open-notifications aria-label="Thông báo">
                 <i data-lucide="bell" style="width:16px;height:16px;" aria-hidden="true"></i>
             </button>
