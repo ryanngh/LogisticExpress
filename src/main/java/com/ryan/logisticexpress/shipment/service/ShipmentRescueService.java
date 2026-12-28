@@ -6,6 +6,7 @@ import com.ryan.logisticexpress.address.service.AddressService;
 import com.ryan.logisticexpress.common.exception.BadRequestException;
 import com.ryan.logisticexpress.common.exception.ConflictException;
 import com.ryan.logisticexpress.common.exception.ForbiddenException;
+import com.ryan.logisticexpress.config.ShipmentLimitsProperties;
 import com.ryan.logisticexpress.hub.entity.Hub;
 import com.ryan.logisticexpress.hub.enums.HubLevel;
 import com.ryan.logisticexpress.hub.service.HubScopeService;
@@ -42,6 +43,7 @@ import java.util.UUID;
 public class ShipmentRescueService {
 
     private static final Duration RESCUE_WINDOW = Duration.ofHours(24);
+    private static final ShipmentLimitsProperties DEFAULT_LIMITS = new ShipmentLimitsProperties();
 
     private final ShipmentRepository shipmentRepository;
     private final ShipmentStateMachine shipmentStateMachine;
@@ -52,6 +54,13 @@ public class ShipmentRescueService {
 
     @Autowired(required = false)
     private HubScopeService hubScopeService;
+
+    @Autowired(required = false)
+    private ShipmentLimitsProperties shipmentLimitsProperties;
+
+    private ShipmentLimitsProperties limits() {
+        return shipmentLimitsProperties != null ? shipmentLimitsProperties : DEFAULT_LIMITS;
+    }
 
     @Transactional
     public ShipmentResponse rescueShipment(
@@ -142,7 +151,8 @@ public class ShipmentRescueService {
         }
 
         if (request.newCodAmount() != null) {
-            BigDecimal normalizedCod = request.newCodAmount().setScale(2, RoundingMode.HALF_UP);
+            limits().validateCodAmount(request.newCodAmount());
+            BigDecimal normalizedCod = ShipmentLimitsProperties.toNormalizedVnd(request.newCodAmount());
             if (normalizedCod.compareTo(BigDecimal.ZERO) < 0
                     || normalizedCod.compareTo(shipment.getCodAmount()) > 0) {
                 throw new BadRequestException(

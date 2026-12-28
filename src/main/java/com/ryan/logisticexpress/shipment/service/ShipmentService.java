@@ -8,6 +8,7 @@ import com.ryan.logisticexpress.analytics.service.OpsDashboardRealtimePublisher;
 import com.ryan.logisticexpress.common.exception.BadRequestException;
 import com.ryan.logisticexpress.common.exception.ForbiddenException;
 import com.ryan.logisticexpress.common.outbox.OutboxPublisherService;
+import com.ryan.logisticexpress.config.ShipmentLimitsProperties;
 import com.ryan.logisticexpress.hub.entity.Hub;
 import com.ryan.logisticexpress.hub.enums.HubLevel;
 import com.ryan.logisticexpress.hub.service.HubOperationService;
@@ -87,8 +88,16 @@ public class ShipmentService {
             ShipmentStatus.IN_LINEHAUL,
             ShipmentStatus.AT_DEST_HUB
     );
-    private static final int SHIFT_START_HOUR = 8;
-    private static final int MAX_SHIFT_MINUTES = 600;
+    private static final int MIN_MINUTE_OF_DAY = 0;
+    private static final int MAX_MINUTE_OF_DAY = 1439;
+    private static final ShipmentLimitsProperties DEFAULT_LIMITS = new ShipmentLimitsProperties();
+
+    @Autowired(required = false)
+    private ShipmentLimitsProperties shipmentLimitsProperties;
+
+    private ShipmentLimitsProperties limits() {
+        return shipmentLimitsProperties != null ? shipmentLimitsProperties : DEFAULT_LIMITS;
+    }
 
     private final ShipmentRepository shipmentRepository;
     private final TrackingEventRepository trackingEventRepository;
@@ -198,10 +207,25 @@ public class ShipmentService {
     }
 
     public ShipmentResponse createShipment(CreateShipmentRequest request, UUID shopUserId) {
-        if (request.deliveryTimeWindowStart() != null && request.deliveryTimeWindowEnd() != null
-                && request.deliveryTimeWindowEnd() < request.deliveryTimeWindowStart()) {
-            throw new BadRequestException("INVALID_TIME_WINDOW", "Delivery time window end must be >= start");
+        ShipmentLimitsProperties cfg = limits();
+        cfg.validateVnPhone(request.senderPhone(), "Số điện thoại người gửi");
+        cfg.validateVnPhone(request.receiverPhone(), "Số điện thoại người nhận");
+        cfg.validateWeightAndDimensions(
+                request.actualWeightGram(),
+                request.lengthCm(),
+                request.widthCm(),
+                request.heightCm()
+        );
+        cfg.validateDeclaredValue(request.declaredValue());
+        cfg.validateCodAmount(request.codAmount());
+        if (request.scheduledDeliveryDate() != null
+                && request.scheduledDeliveryDate().isBefore(LocalDate.now(VN_ZONE))) {
+            throw new BadRequestException(
+                    "PAST_DELIVERY_DATE",
+                    "Ngày hẹn giao hàng không được nhỏ hơn ngày hiện tại"
+            );
         }
+        validateDeliveryTimeWindow(request.deliveryTimeWindowStart(), request.deliveryTimeWindowEnd());
 
         String idempotencyKey = (request.idempotencyKey() != null && !request.idempotencyKey().isBlank())
                 ? request.idempotencyKey().trim()
@@ -260,13 +284,14 @@ public class ShipmentService {
                 serviceType.getVolumetricDivisor()
         );
         int chargeableWeight = pricingEngineService.determineChargeableWeight(request.actualWeightGram(), volumetric);
+        limits().validateChargeableWeight(request.actualWeightGram(), volumetric, chargeableWeight);
 
         BigDecimal baseFee = pricingEngineService.calculateBaseFee(rateCard, chargeableWeight);
-        BigDecimal declaredValue = request.declaredValue() != null ? request.declaredValue() : BigDecimal.ZERO;
+        BigDecimal declaredValue = ShipmentLimitsProperties.toNormalizedVnd(request.declaredValue());
         BigDecimal insuranceFee = pricingEngineService.calculateInsuranceFee(declaredValue);
         BigDecimal shippingFee = pricingEngineService.calculateShippingFee(baseFee, insuranceFee);
         BigDecimal returnFee = pricingEngineService.calculateReturnFee(baseFee, rateCard.getReturnFeeRatio());
-        BigDecimal codAmount = request.codAmount() != null ? request.codAmount() : BigDecimal.ZERO;
+        BigDecimal codAmount = ShipmentLimitsProperties.toNormalizedVnd(request.codAmount());
         FeePayer feePayer = request.feePayer();
         BigDecimal amountToCollect = pricingEngineService.calculateAmountToCollect(codAmount, shippingFee, feePayer);
 
@@ -591,6 +616,17 @@ public class ShipmentService {
             throw new InvalidShipmentStateTransitionException("Cannot update shipment once picked up");
         }
 
+        ShipmentLimitsProperties cfg = limits();
+        cfg.validateVnPhone(request.receiverPhone(), "Số điện thoại người nhận");
+        cfg.validateWeightAndDimensions(
+                request.actualWeightGram(),
+                request.lengthCm(),
+                request.widthCm(),
+                request.heightCm()
+        );
+        cfg.validateDeclaredValue(request.declaredValue());
+        cfg.validateCodAmount(request.codAmount());
+
         Address deliveryAddress = shipment.getDeliveryAddress();
         if (request.deliveryAddressId() != null || request.deliveryAddress() != null) {
             deliveryAddress = resolveAddress(request.deliveryAddressId(), request.deliveryAddress(), actorUserId, "Delivery");
@@ -614,13 +650,14 @@ public class ShipmentService {
                 shipment.getServiceType().getVolumetricDivisor()
         );
         int chargeableWeight = pricingEngineService.determineChargeableWeight(request.actualWeightGram(), volumetric);
+        cfg.validateChargeableWeight(request.actualWeightGram(), volumetric, chargeableWeight);
 
         BigDecimal baseFee = pricingEngineService.calculateBaseFee(rateCard, chargeableWeight);
-        BigDecimal declaredValue = request.declaredValue() != null ? request.declaredValue() : BigDecimal.ZERO;
+        BigDecimal declaredValue = ShipmentLimitsProperties.toNormalizedVnd(request.declaredValue());
         BigDecimal insuranceFee = pricingEngineService.calculateInsuranceFee(declaredValue);
         BigDecimal shippingFee = pricingEngineService.calculateShippingFee(baseFee, insuranceFee);
         BigDecimal returnFee = pricingEngineService.calculateReturnFee(baseFee, rateCard.getReturnFeeRatio());
-        BigDecimal codAmount = request.codAmount() != null ? request.codAmount() : BigDecimal.ZERO;
+        BigDecimal codAmount = ShipmentLimitsProperties.toNormalizedVnd(request.codAmount());
         FeePayer feePayer = request.feePayer();
         BigDecimal amountToCollect = pricingEngineService.calculateAmountToCollect(codAmount, shippingFee, feePayer);
 
@@ -859,6 +896,14 @@ public class ShipmentService {
         Hub activeHub = shipment.getCurrentHub() != null ? shipment.getCurrentHub() : shipment.getOriginHub();
         assertHubAccess(actor, activeHub);
 
+        ShipmentLimitsProperties cfg = limits();
+        cfg.validateWeightAndDimensions(
+                request.actualWeightGram(),
+                request.lengthCm(),
+                request.widthCm(),
+                request.heightCm()
+        );
+
         int oldChargeable = shipment.getChargeableWeightGram();
         BigDecimal oldShippingFee = shipment.getShippingFee();
         BigDecimal oldAmountToCollect = shipment.getAmountToCollect();
@@ -870,6 +915,7 @@ public class ShipmentService {
                 shipment.getServiceType().getVolumetricDivisor()
         );
         int newChargeable = pricingEngineService.determineChargeableWeight(request.actualWeightGram(), volumetric);
+        cfg.validateChargeableWeight(request.actualWeightGram(), volumetric, newChargeable);
         BigDecimal newBaseFee = pricingEngineService.calculateBaseFee(shipment.getRateCard(), newChargeable);
         BigDecimal newShippingFee = pricingEngineService.calculateShippingFee(newBaseFee, shipment.getInsuranceFee());
         BigDecimal newReturnFee = pricingEngineService.calculateReturnFee(newBaseFee, shipment.getRateCard().getReturnFeeRatio());
@@ -986,12 +1032,13 @@ public class ShipmentService {
             throw new InvalidShipmentStateTransitionException(
                     "COD adjustment is not allowed in status " + shipment.getCurrentStatus());
         }
-        if (newCodAmount == null || newCodAmount.compareTo(BigDecimal.ZERO) < 0) {
+        if (newCodAmount == null) {
             throw new BadRequestException("INVALID_COD_AMOUNT", "New COD amount must be non-negative");
         }
+        limits().validateCodAmount(newCodAmount);
 
         BigDecimal oldCod = shipment.getCodAmount();
-        BigDecimal normalizedCod = newCodAmount.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal normalizedCod = ShipmentLimitsProperties.toNormalizedVnd(newCodAmount);
         BigDecimal newAmountToCollect = pricingEngineService.calculateAmountToCollect(
                 normalizedCod,
                 shipment.getShippingFee(),
@@ -1034,12 +1081,7 @@ public class ShipmentService {
         }
         int start = request.deliveryTimeWindowStart();
         int end = request.deliveryTimeWindowEnd();
-        if (start < 0 || end > MAX_SHIFT_MINUTES || start >= end) {
-            throw new BadRequestException(
-                    "INVALID_TIME_WINDOW",
-                    "Delivery time window must satisfy 0 <= start < end <= 600"
-            );
-        }
+        validateDeliveryTimeWindow(start, end);
         if (request.scheduledDeliveryDate() != null
                 && request.scheduledDeliveryDate().isBefore(LocalDate.now(VN_ZONE))) {
             throw new BadRequestException(
@@ -1052,7 +1094,7 @@ public class ShipmentService {
         Shipment saved = shipmentRepository.save(shipment);
 
         User actor = userService.getUserEntityById(receiverUserId);
-        String windowLabel = formatShiftMinute(start) + "-" + formatShiftMinute(end);
+        String windowLabel = formatMinuteOfDay(start) + "-" + formatMinuteOfDay(end);
         String note = hasText(request.note())
                 ? "Recipient rescheduled delivery window to " + windowLabel + " | " + request.note().trim()
                 : "Recipient rescheduled delivery window to " + windowLabel;
@@ -1180,9 +1222,20 @@ public class ShipmentService {
         );
     }
 
-    private String formatShiftMinute(int offsetMinutes) {
-        int totalMinutes = SHIFT_START_HOUR * 60 + offsetMinutes;
-        return String.format("%02d:%02d", (totalMinutes / 60) % 24, totalMinutes % 60);
+    private void validateDeliveryTimeWindow(Integer start, Integer end) {
+        if (start == null && end == null) {
+            return;
+        }
+        if (start == null || end == null || start < MIN_MINUTE_OF_DAY || end > MAX_MINUTE_OF_DAY || start >= end) {
+            throw new BadRequestException(
+                    "INVALID_TIME_WINDOW",
+                    "Delivery time window must satisfy 0 <= start < end <= 1439"
+            );
+        }
+    }
+
+    private String formatMinuteOfDay(int minuteOfDay) {
+        return String.format("%02d:%02d", (minuteOfDay / 60) % 24, minuteOfDay % 60);
     }
 
     @Transactional

@@ -34,7 +34,11 @@
                 <div class="row g-4 align-items-start">
                     <!-- Left: Quote Input Form -->
                     <div class="col-lg-7">
-                        <form id="quote-form" class="le-public-card" aria-label="Thông tin báo giá" novalidate>
+                        <form id="quote-form" class="le-public-card" aria-label="Thông tin báo giá" novalidate
+                              th:attr="data-max-weight=${shipmentLimits != null ? shipmentLimits.maxWeightGram : 50000},
+                                       data-max-dimension=${shipmentLimits != null ? shipmentLimits.maxDimensionCm : 200},
+                                       data-max-cod=${shipmentLimits != null ? shipmentLimits.maxCodAmount : 50000000},
+                                       data-max-declared=${shipmentLimits != null ? shipmentLimits.maxDeclaredValue : 100000000}">
                             <div class="row g-3">
                                 <!-- Section 1: Route -->
                                 <div class="col-12">
@@ -82,7 +86,9 @@
 
                                 <div class="col-sm-6">
                                     <label for="weight" class="le-field-label">Trọng lượng thực tế (gram)</label>
-                                    <input id="weight" type="number" min="1" step="50" placeholder="VD: 1000" class="le-field-control">
+                                    <input id="weight" type="number" min="1" step="1"
+                                           th:max="${shipmentLimits != null ? shipmentLimits.maxWeightGram : 50000}"
+                                           placeholder="VD: 1000" class="le-field-control">
                                 </div>
 
                                 <div class="col-sm-6">
@@ -90,15 +96,21 @@
                                     <div class="row g-2">
                                         <div class="col-4">
                                             <label for="length" class="visually-hidden">Dài (cm)</label>
-                                            <input id="length" type="number" min="1" placeholder="Dài" class="le-field-control px-2 text-center">
+                                            <input id="length" type="number" min="1" step="1"
+                                                   th:max="${shipmentLimits != null ? shipmentLimits.maxDimensionCm : 200}"
+                                                   placeholder="Dài" class="le-field-control px-2 text-center">
                                         </div>
                                         <div class="col-4">
                                             <label for="width" class="visually-hidden">Rộng (cm)</label>
-                                            <input id="width" type="number" min="1" placeholder="Rộng" class="le-field-control px-2 text-center">
+                                            <input id="width" type="number" min="1" step="1"
+                                                   th:max="${shipmentLimits != null ? shipmentLimits.maxDimensionCm : 200}"
+                                                   placeholder="Rộng" class="le-field-control px-2 text-center">
                                         </div>
                                         <div class="col-4">
                                             <label for="height" class="visually-hidden">Cao (cm)</label>
-                                            <input id="height" type="number" min="1" placeholder="Cao" class="le-field-control px-2 text-center">
+                                            <input id="height" type="number" min="1" step="1"
+                                                   th:max="${shipmentLimits != null ? shipmentLimits.maxDimensionCm : 200}"
+                                                   placeholder="Cao" class="le-field-control px-2 text-center">
                                         </div>
                                     </div>
                                 </div>
@@ -115,12 +127,16 @@
 
                                 <div class="col-sm-6">
                                     <label for="declared-value" class="le-field-label">Giá trị khai giá (VNĐ)</label>
-                                    <input id="declared-value" type="number" min="0" step="10000" placeholder="0" class="le-field-control">
+                                    <input id="declared-value" type="number" min="0" step="1"
+                                           th:max="${shipmentLimits != null ? shipmentLimits.maxDeclaredValue : 100000000}"
+                                           placeholder="0" class="le-field-control">
                                 </div>
 
                                 <div class="col-sm-6">
                                     <label for="cod-amount" class="le-field-label">Tiền thu hộ COD (VNĐ)</label>
-                                    <input id="cod-amount" type="number" min="0" step="10000" placeholder="0" class="le-field-control">
+                                    <input id="cod-amount" type="number" min="0" step="1"
+                                           th:max="${shipmentLimits != null ? shipmentLimits.maxCodAmount : 50000000}"
+                                           placeholder="0" class="le-field-control">
                                 </div>
 
                                 <div class="col-sm-6">
@@ -217,6 +233,7 @@
 
 <th:block th:fragment="extraScripts">
     <script th:src="@{/js/landing/landing.js}"></script>
+    <script th:src="@{/js/common/shipment-validation.js}"></script>
     <script th:src="@{/js/public/quote.js}"></script>
 </th:block>
 </html>

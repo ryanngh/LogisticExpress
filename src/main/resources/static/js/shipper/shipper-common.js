@@ -102,12 +102,21 @@
         return hh + ':' + mm;
     }
 
+    function minuteOfDayToClock(minuteOfDay) {
+        if (minuteOfDay == null || isNaN(Number(minuteOfDay))) return null;
+        const total = Math.max(0, Math.round(Number(minuteOfDay)));
+        const hh = String(Math.floor(total / 60) % 24).padStart(2, '0');
+        const mm = String(total % 60).padStart(2, '0');
+        return hh + ':' + mm;
+    }
+
     function formatTimeWindow(startMin, endMin) {
         if (startMin == null && endMin == null) return null;
-        const s = Number(startMin ?? 0);
-        const e = Number(endMin ?? 600);
-        if (s <= 0 && e >= 600) return null; // Full shift default -> no special badge clutter
-        return (minutesToClock(s) || '08:00') + '–' + (minutesToClock(e) || '18:00');
+        const shiftEndMin = SHIFT_START_MINUTES + 600;
+        const s = Number(startMin ?? SHIFT_START_MINUTES);
+        const e = Number(endMin ?? shiftEndMin);
+        if (s <= SHIFT_START_MINUTES && e >= shiftEndMin) return null; // Full shift default -> no special badge clutter
+        return (minuteOfDayToClock(s) || '08:00') + '–' + (minuteOfDayToClock(e) || '18:00');
     }
 
     function formatDateTime(iso) {
@@ -554,6 +563,7 @@
         formatVnd: formatVnd,
         formatWeight: formatWeight,
         minutesToClock: minutesToClock,
+        minuteOfDayToClock: minuteOfDayToClock,
         formatTimeWindow: formatTimeWindow,
         formatDateTime: formatDateTime,
         formatFullAddress: formatFullAddress,

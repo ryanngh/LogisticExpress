@@ -65,6 +65,17 @@ public class SettlementBatch {
     @JoinColumn(name = "created_by", nullable = false, updatable = false)
     private User createdBy;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "confirmed_by")
+    private User confirmedBy;
+
+    @Column(name = "confirmed_at")
+    private Instant confirmedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "paid_by")
+    private User paidBy;
+
     @Version
     @Column(name = "version", nullable = false)
     @Builder.Default
@@ -80,16 +91,19 @@ public class SettlementBatch {
     @Column(name = "payment_reference", length = 100)
     private String paymentReference;
 
-    public void confirm() {
+    public void confirm(User checker, Instant confirmedAt) {
         this.status = SettlementStatus.CONFIRMED;
+        this.confirmedBy = checker;
+        this.confirmedAt = confirmedAt;
     }
 
-    public void markPaid(Instant paidAt) {
-        markPaid(paidAt, null);
+    public void markPaid(User payer, Instant paidAt) {
+        markPaid(payer, paidAt, null);
     }
 
-    public void markPaid(Instant paidAt, String paymentReference) {
+    public void markPaid(User payer, Instant paidAt, String paymentReference) {
         this.status = SettlementStatus.PAID;
+        this.paidBy = payer;
         this.paidAt = paidAt;
         this.paymentReference = paymentReference;
     }

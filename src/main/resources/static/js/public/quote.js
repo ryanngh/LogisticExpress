@@ -122,29 +122,48 @@
     }
 
     async function requestQuote(explicitSubmit) {
+        const v = window.ShipmentFormValidation;
         const senderProvinceCode = senderProvinceEl.value;
         const receiverProvinceCode = receiverProvinceEl.value;
-        const actualWeightGram = Number(document.getElementById('weight').value) || 0;
-        if (!senderProvinceCode || !receiverProvinceCode || actualWeightGram < 1) {
+        const weightEl = document.getElementById('weight');
+        const lenEl = document.getElementById('length');
+        const widEl = document.getElementById('width');
+        const heiEl = document.getElementById('height');
+        const declEl = document.getElementById('declared-value');
+        const codEl = document.getElementById('cod-amount');
+
+        const pkg = v.validatePackageFields({
+            weightRaw: weightEl.value,
+            lengthRaw: lenEl.value,
+            widthRaw: widEl.value,
+            heightRaw: heiEl.value,
+            declaredRaw: declEl.value,
+            codRaw: codEl.value,
+            requireWeight: Boolean(explicitSubmit || (weightEl.value && weightEl.value.trim() !== '')),
+            limits: v.readLimits(form)
+        });
+
+        v.setFieldError(weightEl, pkg.errors.weight || '');
+        v.setFieldError(lenEl, pkg.errors.length || '');
+        v.setFieldError(widEl, pkg.errors.width || '');
+        v.setFieldError(heiEl, pkg.errors.height || '');
+        v.setFieldError(declEl, pkg.errors.declared || '');
+        v.setFieldError(codEl, pkg.errors.cod || '');
+
+        if (!pkg.valid) {
             resetQuoteSummary();
-            if (explicitSubmit && actualWeightGram < 1) {
-                showError('Vui lòng nhập trọng lượng thực tế (tối thiểu 1 gram).');
-            } else {
-                showError('');
-            }
+            showError(Object.values(pkg.errors)[0] || 'Vui lòng kiểm tra lại thông số kiện hàng.');
+            return;
+        }
+        if (!senderProvinceCode || !receiverProvinceCode || !pkg.values.actualWeightGram) {
+            resetQuoteSummary();
+            showError(explicitSubmit ? 'Vui lòng chọn Tỉnh/Thành gửi–nhận và nhập trọng lượng thực tế.' : '');
             return;
         }
 
         const selectedService = document.querySelector('input[name="serviceTypeCode"]:checked');
         const serviceTypeCode = selectedService ? selectedService.value : 'STANDARD';
-        const lenVal = Number(document.getElementById('length').value) || 0;
-        const widVal = Number(document.getElementById('width').value) || 0;
-        const heiVal = Number(document.getElementById('height').value) || 0;
-        const lengthCm = lenVal > 0 ? lenVal : null;
-        const widthCm = widVal > 0 ? widVal : null;
-        const heightCm = heiVal > 0 ? heiVal : null;
-        const declaredValue = Math.max(0, Number(document.getElementById('declared-value').value) || 0);
-        const codAmount = Math.max(0, Number(document.getElementById('cod-amount').value) || 0);
+        const { actualWeightGram, lengthCm, widthCm, heightCm, declaredValue, codAmount } = pkg.values;
         const feePayer = document.getElementById('fee-payer').value || 'SENDER';
 
         loadingBadge.classList.remove('d-none');

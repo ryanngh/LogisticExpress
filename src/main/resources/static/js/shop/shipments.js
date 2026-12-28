@@ -15,9 +15,9 @@
     let currentDetail = null;
     let provincesCache = null;
 
-    function formatShiftMinute(min) {
+    function formatMinuteOfDay(min) {
         if (min == null || isNaN(min)) return '—';
-        const total = 8 * 60 + Number(min);
+        const total = Math.max(0, Math.round(Number(min)));
         const h = Math.floor(total / 60) % 24;
         const m = total % 60;
         return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
@@ -472,7 +472,7 @@
                 + '<span class="le-shop-badge le-badge-neutral">Đơn gửi đến tôi · Chế độ người nhận (chỉ xem)</span>'
                 + (s.deliveryTimeWindowStart != null && s.deliveryTimeWindowEnd != null
                     ? '<span class="le-tabular" style="font-size:12px;color:var(--le-ink-nav);">Khung giờ hẹn: '
-                        + formatShiftMinute(s.deliveryTimeWindowStart) + '–' + formatShiftMinute(s.deliveryTimeWindowEnd)
+                        + formatMinuteOfDay(s.deliveryTimeWindowStart) + '–' + formatMinuteOfDay(s.deliveryTimeWindowEnd)
                         + (s.scheduledDeliveryDate ? ' (' + global.shopCommon.escapeHtml(s.scheduledDeliveryDate) + ')' : '')
                         + '</span>'
                     : '')
@@ -579,10 +579,10 @@
                 ? (s.deliveryTimeWindowStart + '-' + s.deliveryTimeWindowEnd)
                 : '';
             const presetWindows = [
-                ['0-240', 'Sáng (08:00 – 12:00)'],
-                ['240-480', 'Chiều (12:00 – 16:00)'],
-                ['360-600', 'Cuối chiều (14:00 – 18:00)'],
-                ['0-600', 'Cả ngày (08:00 – 18:00)']
+                ['480-720', 'Sáng (08:00 – 12:00)'],
+                ['720-960', 'Chiều (12:00 – 16:00)'],
+                ['840-1080', 'Cuối chiều (14:00 – 18:00)'],
+                ['480-1080', 'Cả ngày (08:00 – 18:00)']
             ];
             let hasMatchedPreset = false;
             const winOptions = presetWindows.map(function (pair) {
@@ -591,11 +591,7 @@
                 return '<option value="' + pair[0] + '"' + (isSel ? ' selected' : '') + '>' + pair[1] + '</option>';
             });
             if (savedWin && !hasMatchedPreset) {
-                const fmtMin = function (m) {
-                    const tot = 8 * 60 + Number(m);
-                    return String(Math.floor(tot / 60) % 24).padStart(2, '0') + ':' + String(tot % 60).padStart(2, '0');
-                };
-                winOptions.unshift('<option value="' + global.shopCommon.escapeHtml(savedWin) + '" selected>Đã chọn (' + fmtMin(s.deliveryTimeWindowStart) + ' – ' + fmtMin(s.deliveryTimeWindowEnd) + ')</option>');
+                winOptions.unshift('<option value="' + global.shopCommon.escapeHtml(savedWin) + '" selected>Đã chọn (' + formatMinuteOfDay(s.deliveryTimeWindowStart) + ' – ' + formatMinuteOfDay(s.deliveryTimeWindowEnd) + ')</option>');
             }
             const curSchedText = savedWin
                 ? ('Lịch hiện tại: ' + (s.scheduledDeliveryDate ? (s.scheduledDeliveryDate + ' · ') : '') +
@@ -1125,7 +1121,7 @@
         if (rescheduleForm) {
             rescheduleForm.addEventListener('submit', async function (e) {
                 e.preventDefault();
-                const winVal = (document.getElementById('reschedule-window')?.value || '0-240').split('-');
+                const winVal = (document.getElementById('reschedule-window')?.value || '480-720').split('-');
                 const startMin = Number(winVal[0]);
                 const endMin = Number(winVal[1]);
                 const dateVal = document.getElementById('reschedule-date')?.value || null;

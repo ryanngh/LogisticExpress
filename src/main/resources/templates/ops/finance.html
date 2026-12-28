@@ -20,7 +20,8 @@
                        isAccountant=${currentRoles != null && currentRoles.contains('ACCOUNTANT')},
                        hubAcc=${isHubAccountant != null && isHubAccountant && !isAdmin},
                        centralAcc=${isCentralAccountant != null && isCentralAccountant && !isAdmin}"
-              th:attr="data-is-admin=${isAdmin ? 'true' : 'false'},
+              th:attr="data-current-user-id=${currentUserId ?: ''},
+                       data-is-admin=${isAdmin ? 'true' : 'false'},
                        data-is-accountant=${isAccountant ? 'true' : 'false'},
                        data-finance-scope=${financeScope ?: ''},
                        data-is-hub-accountant=${hubAcc ? 'true' : 'false'},
@@ -557,7 +558,11 @@
                             <p class="small text-muted mb-4">Kiểm tra nhanh cước vận chuyển trước khi áp dụng cho Shop.</p>
                             <div id="quote-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
 
-                            <form id="quote-form">
+                            <form id="quote-form" novalidate
+                                  th:attr="data-max-weight=${shipmentLimits != null ? shipmentLimits.maxWeightGram : 50000},
+                                           data-max-dimension=${shipmentLimits != null ? shipmentLimits.maxDimensionCm : 200},
+                                           data-max-cod=${shipmentLimits != null ? shipmentLimits.maxCodAmount : 50000000},
+                                           data-max-declared=${shipmentLimits != null ? shipmentLimits.maxDeclaredValue : 100000000}">
                                 <div class="row g-3">
                                     <div class="col-md-6">
                                         <label for="q-service" class="form-label small fw-semibold">Gói dịch vụ *</label>
@@ -586,28 +591,40 @@
                                     </div>
                                     <div class="col-6 col-md-3">
                                         <label for="q-weight" class="form-label small fw-semibold">Cân nặng (g) *</label>
-                                        <input type="number" id="q-weight" class="form-control le-tabular" min="1" value="1000" required>
+                                        <input type="number" id="q-weight" class="form-control le-tabular" min="1" step="1"
+                                               th:max="${shipmentLimits != null ? shipmentLimits.maxWeightGram : 50000}"
+                                               value="1000" required>
                                     </div>
                                     <div class="col-6 col-md-3">
                                         <label for="q-length" class="form-label small fw-semibold">Dài (cm)</label>
-                                        <input type="number" id="q-length" class="form-control le-tabular" min="1" value="20">
+                                        <input type="number" id="q-length" class="form-control le-tabular" min="1" step="1"
+                                               th:max="${shipmentLimits != null ? shipmentLimits.maxDimensionCm : 200}"
+                                               value="20">
                                     </div>
                                     <div class="col-6 col-md-3">
                                         <label for="q-width" class="form-label small fw-semibold">Rộng (cm)</label>
-                                        <input type="number" id="q-width" class="form-control le-tabular" min="1" value="15">
+                                        <input type="number" id="q-width" class="form-control le-tabular" min="1" step="1"
+                                               th:max="${shipmentLimits != null ? shipmentLimits.maxDimensionCm : 200}"
+                                               value="15">
                                     </div>
                                     <div class="col-6 col-md-3">
                                         <label for="q-height" class="form-label small fw-semibold">Cao (cm)</label>
-                                        <input type="number" id="q-height" class="form-control le-tabular" min="1" value="10">
+                                        <input type="number" id="q-height" class="form-control le-tabular" min="1" step="1"
+                                               th:max="${shipmentLimits != null ? shipmentLimits.maxDimensionCm : 200}"
+                                               value="10">
                                     </div>
                                     <div class="col-md-6">
                                         <label for="q-declared" class="form-label small fw-semibold">Giá trị khai giá (VNĐ)</label>
-                                        <input type="number" id="q-declared" class="form-control le-tabular" min="0" step="10000" value="0">
+                                        <input type="number" id="q-declared" class="form-control le-tabular" min="0" step="1"
+                                               th:max="${shipmentLimits != null ? shipmentLimits.maxDeclaredValue : 100000000}"
+                                               value="0">
                                         <div class="form-text">Phí bảo hiểm tính theo giá trị hàng khai báo.</div>
                                     </div>
                                     <div class="col-md-6">
                                         <label for="q-cod" class="form-label small fw-semibold">Tiền thu hộ COD (VNĐ)</label>
-                                        <input type="number" id="q-cod" class="form-control le-tabular" min="0" step="10000" value="350000">
+                                        <input type="number" id="q-cod" class="form-control le-tabular" min="0" step="1"
+                                               th:max="${shipmentLimits != null ? shipmentLimits.maxCodAmount : 50000000}"
+                                               value="350000">
                                     </div>
                                     <div class="col-12 d-flex justify-content-end gap-2 pt-2">
                                         <button type="submit" id="btn-calc-quote" class="le-btn le-btn-primary">
@@ -969,6 +986,7 @@
 
 <th:block th:fragment="extraScripts">
     <script th:src="@{/js/ops/ops-common.js}"></script>
+    <script th:src="@{/js/common/shipment-validation.js}"></script>
     <script th:src="@{/js/ops/finance.js}"></script>
     <script th:src="@{/js/ops/finance-cod.js}"></script>
 </th:block>

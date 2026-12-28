@@ -1,10 +1,12 @@
 package com.ryan.logisticexpress.shop;
 
+import com.ryan.logisticexpress.config.ShipmentLimitsProperties;
 import com.ryan.logisticexpress.security.CustomUserDetails;
 import com.ryan.logisticexpress.user.dto.UserProfileResponse;
 import com.ryan.logisticexpress.user.service.UserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -22,7 +24,16 @@ import java.util.UUID;
 @Slf4j
 public class ShopPageController {
 
+    private static final ShipmentLimitsProperties DEFAULT_LIMITS = new ShipmentLimitsProperties();
+
     private final UserService userService;
+
+    @Autowired(required = false)
+    private ShipmentLimitsProperties shipmentLimitsProperties;
+
+    private ShipmentLimitsProperties limits() {
+        return shipmentLimitsProperties != null ? shipmentLimitsProperties : DEFAULT_LIMITS;
+    }
 
     @GetMapping({"", "/", "/dashboard"})
     public String dashboard(Authentication auth, Model model) {
@@ -47,6 +58,7 @@ public class ShopPageController {
 
     @GetMapping("/shipments/new")
     public String createShipment(Authentication auth, Model model) {
+        model.addAttribute("shipmentLimits", limits());
         return renderShopPage("create", "shop/create-shipment", auth, model);
     }
 
@@ -62,6 +74,7 @@ public class ShopPageController {
 
     @GetMapping("/quote")
     public String quote(Authentication auth, Model model) {
+        model.addAttribute("shipmentLimits", limits());
         return renderShopPage("quote", "shop/quote", auth, model);
     }
 

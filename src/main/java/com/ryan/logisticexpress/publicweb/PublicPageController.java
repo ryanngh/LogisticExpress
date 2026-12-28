@@ -2,6 +2,7 @@ package com.ryan.logisticexpress.publicweb;
 
 import com.ryan.logisticexpress.address.dto.AddressResponse;
 import com.ryan.logisticexpress.auth.service.AuthService;
+import com.ryan.logisticexpress.config.ShipmentLimitsProperties;
 import com.ryan.logisticexpress.privacy.service.PhoneMaskingService;
 import com.ryan.logisticexpress.security.CustomUserDetails;
 import com.ryan.logisticexpress.shipment.dto.ShipmentDetailResponse;
@@ -13,6 +14,7 @@ import com.ryan.logisticexpress.shipment.exceptions.ShipmentNotFoundException;
 import com.ryan.logisticexpress.shipment.service.ShipmentService;
 import com.ryan.logisticexpress.user.enums.Role;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -42,9 +44,18 @@ public class PublicPageController {
     private static final DateTimeFormatter VN_DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy · HH:mm")
             .withZone(VN_ZONE);
 
+    private static final ShipmentLimitsProperties DEFAULT_LIMITS = new ShipmentLimitsProperties();
+
     private final ShipmentService shipmentService;
     private final AuthService authService;
     private final PhoneMaskingService phoneMaskingService;
+
+    @Autowired(required = false)
+    private ShipmentLimitsProperties shipmentLimitsProperties;
+
+    private ShipmentLimitsProperties limits() {
+        return shipmentLimitsProperties != null ? shipmentLimitsProperties : DEFAULT_LIMITS;
+    }
 
     @GetMapping("/track")
     public String trackPage(Authentication authentication, Model model) {
@@ -58,6 +69,7 @@ public class PublicPageController {
     public String quotePage(Authentication authentication, Model model) {
         populateHeaderAuth(authentication, model);
         model.addAttribute("activePublicNav", "quote");
+        model.addAttribute("shipmentLimits", limits());
         return "public/quote";
     }
 

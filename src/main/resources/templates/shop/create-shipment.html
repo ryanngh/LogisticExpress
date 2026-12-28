@@ -17,7 +17,11 @@
 
         <main id="main-content" class="le-shop-main">
             <!-- Form Workspace -->
-            <div id="create-form-workspace" class="w-100 d-flex flex-column gap-4">
+            <div id="create-form-workspace" class="w-100 d-flex flex-column gap-4"
+                 th:attr="data-max-weight=${shipmentLimits != null ? shipmentLimits.maxWeightGram : 50000},
+                          data-max-dimension=${shipmentLimits != null ? shipmentLimits.maxDimensionCm : 200},
+                          data-max-cod=${shipmentLimits != null ? shipmentLimits.maxCodAmount : 50000000},
+                          data-max-declared=${shipmentLimits != null ? shipmentLimits.maxDeclaredValue : 100000000}">
                 <!-- 1. Breadcrumb & Title -->
                 <div>
                     <nav aria-label="Breadcrumb" class="d-flex align-items-center gap-2 le-shop-meta">
@@ -64,7 +68,7 @@
                                 <div id="pickup-edit-fields" hidden class="row g-3 mt-2 pt-3 border-top" style="border-color:var(--le-outline) !important;">
                                     <div class="col-12 col-sm-6">
                                         <label for="sender-name" class="le-shop-label">Tên người gửi <span class="text-danger">*</span></label>
-                                        <input id="sender-name" type="text" class="le-shop-input" placeholder="Tên người gửi">
+                                        <input id="sender-name" type="text" maxlength="150" class="le-shop-input" placeholder="Tên người gửi">
                                     </div>
                                     <div class="col-12 col-sm-6">
                                         <label for="sender-phone" class="le-shop-label">SĐT liên hệ lấy hàng <span class="text-danger">*</span></label>
@@ -92,7 +96,7 @@
                                 <div class="row g-3">
                                     <div class="col-12 col-sm-6">
                                         <label for="recv-name" class="le-shop-label">Họ tên người nhận <span class="text-danger">*</span></label>
-                                        <input id="recv-name" type="text" class="le-shop-input" placeholder="VD: Nguyễn Hoàng Nam">
+                                        <input id="recv-name" type="text" maxlength="150" class="le-shop-input" placeholder="VD: Nguyễn Hoàng Nam">
                                     </div>
                                     <div class="col-12 col-sm-6">
                                         <label for="recv-phone" class="le-shop-label">Số điện thoại <span class="text-danger">*</span></label>
@@ -151,19 +155,27 @@
                                     <div class="row g-3">
                                         <div class="col-6 col-sm-3">
                                             <label for="inp-weight" class="le-shop-label">Cân nặng thực (g) <span class="text-danger">*</span></label>
-                                            <input id="inp-weight" type="number" min="1" placeholder="VD: 500" class="le-shop-input le-tabular">
+                                            <input id="inp-weight" type="number" min="1" step="1"
+                                                   th:max="${shipmentLimits != null ? shipmentLimits.maxWeightGram : 50000}"
+                                                   placeholder="VD: 500" class="le-shop-input le-tabular">
                                         </div>
                                         <div class="col-6 col-sm-3">
                                             <label for="inp-len" class="le-shop-label fw-medium">Dài (cm)</label>
-                                            <input id="inp-len" type="number" min="1" placeholder="VD: 20" class="le-shop-input le-tabular">
+                                            <input id="inp-len" type="number" min="1" step="1"
+                                                   th:max="${shipmentLimits != null ? shipmentLimits.maxDimensionCm : 200}"
+                                                   placeholder="VD: 20" class="le-shop-input le-tabular">
                                         </div>
                                         <div class="col-6 col-sm-3">
                                             <label for="inp-wid" class="le-shop-label fw-medium">Rộng (cm)</label>
-                                            <input id="inp-wid" type="number" min="1" placeholder="VD: 15" class="le-shop-input le-tabular">
+                                            <input id="inp-wid" type="number" min="1" step="1"
+                                                   th:max="${shipmentLimits != null ? shipmentLimits.maxDimensionCm : 200}"
+                                                   placeholder="VD: 15" class="le-shop-input le-tabular">
                                         </div>
                                         <div class="col-6 col-sm-3">
                                             <label for="inp-hei" class="le-shop-label fw-medium">Cao (cm)</label>
-                                            <input id="inp-hei" type="number" min="1" placeholder="VD: 10" class="le-shop-input le-tabular">
+                                            <input id="inp-hei" type="number" min="1" step="1"
+                                                   th:max="${shipmentLimits != null ? shipmentLimits.maxDimensionCm : 200}"
+                                                   placeholder="VD: 10" class="le-shop-input le-tabular">
                                         </div>
                                     </div>
                                     <p id="weight-helper" class="mb-0 mt-2 le-tabular" style="font-size:12px;color:var(--le-muted);">
@@ -175,11 +187,15 @@
                                 <div class="row g-3">
                                     <div class="col-12 col-sm-6">
                                         <label for="inp-cod" class="le-shop-label">Tiền thu hộ COD (đ)</label>
-                                        <input id="inp-cod" type="number" min="0" step="1000" placeholder="0" class="le-shop-input le-tabular fw-semibold">
+                                        <input id="inp-cod" type="number" min="0" step="1"
+                                               th:max="${shipmentLimits != null ? shipmentLimits.maxCodAmount : 50000000}"
+                                               placeholder="0" class="le-shop-input le-tabular fw-semibold">
                                     </div>
                                     <div class="col-12 col-sm-6">
                                         <label for="inp-declared" class="le-shop-label">Giá trị khai báo (đ)</label>
-                                        <input id="inp-declared" type="number" min="0" step="1000" placeholder="0" class="le-shop-input le-tabular">
+                                        <input id="inp-declared" type="number" min="0" step="1"
+                                               th:max="${shipmentLimits != null ? shipmentLimits.maxDeclaredValue : 100000000}"
+                                               placeholder="0" class="le-shop-input le-tabular">
                                         <p class="mb-0 mt-1" style="font-size:11px;color:var(--le-muted);">Bảo hiểm 0,5% nếu &gt; 1.000.000 đ</p>
                                     </div>
                                 </div>
@@ -355,6 +371,7 @@
 
 <th:block th:fragment="extraScripts">
     <script th:src="@{/js/shop/shop-common.js}"></script>
+    <script th:src="@{/js/common/shipment-validation.js}"></script>
     <script th:src="@{/js/shop/create-shipment.js}"></script>
 </th:block>
 </html>

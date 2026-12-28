@@ -311,13 +311,15 @@ public class VrptwSolverService {
             int seq = 1;
             for (SolvedStop solvedStop : solvedRoute.stops) {
                 for (Shipment s : solvedStop.node.shipments) {
+                    int absEnd = Math.min(1439, shiftStartMin + solvedStop.node.windowEnd);
+                    int absStart = Math.min(absEnd - 1, Math.max(0, shiftStartMin + solvedStop.node.windowStart));
                     DeliveryStop savedStop = deliveryStopRepository.save(DeliveryStop.builder()
                             .route(route)
                             .shipment(s)
                             .stopSequence(seq++)
                             .plannedEtaMinutes(solvedStop.etaMinutes)
-                            .timeWindowStartMin(solvedStop.node.windowStart)
-                            .timeWindowEndMin(solvedStop.node.windowEnd)
+                            .timeWindowStartMin(absStart)
+                            .timeWindowEndMin(absEnd)
                             .stopStatus(StopStatus.PENDING)
                             .build());
                     stopDtos.add(toPlannedStopDto(savedStop, solvedStop.node, shiftStart));
@@ -1137,16 +1139,18 @@ public class VrptwSolverService {
         );
     }
 
-    private String formatWindowLabel(LocalTime shiftStart, Integer relStart, Integer relEnd) {
-        if (relStart == null && relEnd == null) {
+    private String formatWindowLabel(LocalTime shiftStart, Integer absStart, Integer absEnd) {
+        if (absStart == null && absEnd == null) {
             return "Cả ca";
         }
-        int s = relStart != null ? relStart : 0;
-        int e = relEnd != null ? relEnd : MAX_SHIFT_MINUTES;
-        if (s <= 0 && e >= MAX_SHIFT_MINUTES) {
+        int shiftStartMin = shiftStart.getHour() * 60 + shiftStart.getMinute();
+        int shiftEndMin = Math.min(1439, shiftStartMin + MAX_SHIFT_MINUTES);
+        int s = absStart != null ? absStart : shiftStartMin;
+        int e = absEnd != null ? absEnd : shiftEndMin;
+        if (s <= shiftStartMin && e >= shiftEndMin) {
             return "Cả ca";
         }
-        return shiftStart.plusMinutes(s) + "–" + shiftStart.plusMinutes(e);
+        return String.format(Locale.ROOT, "%02d:%02d–%02d:%02d", s / 60, s % 60, e / 60, e % 60);
     }
 
     private String formatRawWindowLabel(Integer rawStart, Integer rawEnd) {

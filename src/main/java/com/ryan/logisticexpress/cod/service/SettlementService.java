@@ -487,14 +487,8 @@ public class SettlementService {
     }
 
     public SettlementBatchDetailResponse confirmBatch(UUID batchId, UUID actorUserId) {
-        User actor = userService.getUserEntityById(actorUserId);
-        UserService.requireCentralFinanceAccess(actor);
-        return confirmBatch(batchId);
-    }
-
-    public SettlementBatchDetailResponse confirmBatch(UUID batchId) {
         try {
-            return transactionTemplate.execute(status -> confirmBatchInTx(batchId));
+            return transactionTemplate.execute(status -> confirmBatchInTx(batchId, actorUserId));
         } catch (ObjectOptimisticLockingFailureException ex) {
             SettlementBatchDetailResponse replayed = findBatchInStatus(batchId, SettlementStatus.CONFIRMED);
             if (replayed != null) {
@@ -504,9 +498,18 @@ public class SettlementService {
         }
     }
 
-    private SettlementBatchDetailResponse confirmBatchInTx(UUID batchId) {
+    private SettlementBatchDetailResponse confirmBatchInTx(UUID batchId, UUID actorUserId) {
+        User actor = userService.getUserEntityById(actorUserId);
+        UserService.requireCentralFinanceAccess(actor);
+
         SettlementBatch batch = getBatchWithDetailsOrThrow(batchId);
         List<SettlementBatchItem> items = settlementBatchItemRepository.findBySettlementBatchIdOrderByCreatedAtAsc(batchId);
+        if (batch.getCreatedBy() != null && batch.getCreatedBy().getId().equals(actor.getId())) {
+            throw new ForbiddenException(
+                    "MAKER_CHECKER_VIOLATION",
+                    "Người lập lô đối soát (Maker) không được tự chốt lô. Vui lòng chuyển Kế toán Trung tâm khác (Checker) phê duyệt."
+            );
+        }
         if (batch.getStatus() == SettlementStatus.CONFIRMED) {
             return SettlementBatchDetailResponse.from(batch, items);
         }
@@ -517,7 +520,7 @@ public class SettlementService {
             );
         }
 
-        batch.confirm();
+        batch.confirm(actor, Instant.now());
         SettlementBatch saved = settlementBatchRepository.saveAndFlush(batch);
         return SettlementBatchDetailResponse.from(saved, items);
     }
@@ -544,6 +547,12 @@ public class SettlementService {
 
         SettlementBatch batch = getBatchWithDetailsOrThrow(batchId);
         List<SettlementBatchItem> items = settlementBatchItemRepository.findBySettlementBatchIdOrderByCreatedAtAsc(batchId);
+        if (batch.getCreatedBy() != null && batch.getCreatedBy().getId().equals(actor.getId())) {
+            throw new ForbiddenException(
+                    "MAKER_CHECKER_VIOLATION",
+                    "Người lập lô đối soát (Maker) không được tự xác nhận thanh toán lô. Vui lòng chuyển Kế toán Trung tâm khác (Checker) thực hiện."
+            );
+        }
         if (batch.getStatus() == SettlementStatus.PAID) {
             return SettlementBatchDetailResponse.from(batch, items);
         }
@@ -593,7 +602,7 @@ public class SettlementService {
             userService.saveShopProfile(shopProfile);
         }
 
-        batch.markPaid(Instant.now(), ref);
+        batch.markPaid(actor, Instant.now(), ref);
         SettlementBatch paidBatch = settlementBatchRepository.saveAndFlush(batch);
 
         String txReason = ref != null ? "CK: " + ref : null;

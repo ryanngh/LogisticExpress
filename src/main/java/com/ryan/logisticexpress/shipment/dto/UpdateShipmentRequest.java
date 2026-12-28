@@ -1,12 +1,14 @@
 package com.ryan.logisticexpress.shipment.dto;
 
 import com.ryan.logisticexpress.address.dto.CreateVerifiedAddressRequest;
+import com.ryan.logisticexpress.config.ShipmentLimitsProperties;
 import com.ryan.logisticexpress.pricing.enums.FeePayer;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
@@ -19,6 +21,7 @@ public record UpdateShipmentRequest(
 
         @NotBlank(message = "Receiver phone is required")
         @Size(max = 20, message = "Receiver phone must not exceed 20 characters")
+        @Pattern(regexp = ShipmentLimitsProperties.VN_PHONE_REGEX, message = "Số điện thoại người nhận không hợp lệ")
         String receiverPhone,
 
         UUID deliveryAddressId,

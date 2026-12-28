@@ -24,6 +24,7 @@
     let isAdmin = false;
     let isHubAccountant = false;
     let isCentralAccountant = false;
+    let currentUserId = '';
     let scopedHubId = '';
 
     let summaryData = null;
@@ -1287,10 +1288,25 @@
         }).join('');
 
         const net = Number(b.netPayoutAmount || 0);
+        const isMaker = Boolean(currentUserId && b.createdBy && String(b.createdBy) === String(currentUserId));
+        const makerCheckerBlocked = isCentralAccountant && isMaker && (b.status === 'DRAFT' || b.status === 'CONFIRMED');
+        const makerCheckerBanner = makerCheckerBlocked
+            ? '<div class="alert alert-warning py-2 px-3 small mb-3" role="alert">' +
+                '<strong>Kiểm soát hai lớp (Maker-Checker):</strong> Bạn là người lập lô đối soát này nên không được tự ' +
+                (b.status === 'DRAFT' ? 'chốt lô' : 'xác nhận thanh toán') +
+                '. Vui lòng chuyển Kế toán Trung tâm khác phê duyệt.' +
+              '</div>'
+            : '';
+        const auditTrailBox =
+            '<div class="row g-2 mb-3 small text-muted">' +
+                '<div class="col-12 col-md-4"><div class="p-2 rounded border bg-light">Người lập (Maker): <strong class="text-dark">' + esc(b.createdByUsername || '—') + '</strong></div></div>' +
+                '<div class="col-12 col-md-4"><div class="p-2 rounded border bg-light">Người chốt (Checker): <strong class="text-dark">' + esc(b.confirmedByUsername || 'Chưa ghi nhận') + '</strong></div></div>' +
+                '<div class="col-12 col-md-4"><div class="p-2 rounded border bg-light">Người chi: <strong class="text-dark">' + esc(b.paidByUsername || 'Chưa chi') + '</strong></div></div>' +
+            '</div>';
         const paidRefBanner = (b.status === 'PAID' && b.paymentReference)
             ? '<div class="mt-3 p-2 px-3 rounded border bg-light small">Mã tham chiếu ngân hàng: <strong class="font-monospace">' + esc(b.paymentReference) + '</strong></div>'
             : '';
-        const payRefSection = (isCentralAccountant && b.status === 'CONFIRMED')
+        const payRefSection = (isCentralAccountant && b.status === 'CONFIRMED' && !isMaker)
             ? '<div class="mt-3 p-3 rounded border bg-light">' +
                 '<label for="sd-payment-ref" class="form-label small fw-semibold mb-1">' +
                     'Mã giao dịch chuyển khoản ngân hàng' + (net > 0 ? ' <span class="text-danger">*</span>' : ' (không bắt buộc)') +
@@ -1307,12 +1323,14 @@
             : '';
 
         body.innerHTML =
+            makerCheckerBanner +
             '<div class="row g-2 mb-3 small">' +
                 '<div class="col-6 col-md-3"><div class="le-metric-box p-2"><div class="text-muted">Tổng COD thu hộ</div><div class="fw-bold le-tabular">' + esc(c.formatVnd(b.totalCodCollected)) + '</div></div></div>' +
                 '<div class="col-6 col-md-3"><div class="le-metric-box p-2"><div class="text-muted">Trừ cước</div><div class="fw-bold le-tabular">' + esc(c.formatVnd(b.totalShippingFeeDeducted)) + '</div></div></div>' +
                 '<div class="col-6 col-md-3"><div class="le-metric-box p-2"><div class="text-muted">Trừ hoàn + nợ cũ</div><div class="fw-bold le-tabular">' + esc(c.formatVnd(Number(b.totalReturnFeeDeducted || 0) + Number(b.previousDebtDeducted || 0))) + '</div></div></div>' +
                 '<div class="col-6 col-md-3"><div class="le-metric-box is-success p-2"><div class="text-muted">Thực trả cho Shop</div><div class="fw-bold le-tabular">' + esc(c.formatVnd(b.netPayoutAmount)) + '</div></div></div>' +
             '</div>' +
+            auditTrailBox +
             '<div class="table-responsive"><table class="table table-sm le-table mb-0"><thead><tr><th>Mã vận đơn</th><th>Trạng thái</th><th>Trả phí</th><th class="text-end">COD</th><th class="text-end">Trừ cước</th><th class="text-end">Phí hoàn</th></tr></thead><tbody>' +
             (itemsHtml || '<tr><td colspan="6" class="text-center py-3 text-muted">Không có đơn trong lô.</td></tr>') +
             '</tbody></table></div>' +
@@ -1336,9 +1354,17 @@
         if (isCentralAccountant) {
             if (b.status === 'DRAFT') {
                 btns.push('<button type="button" class="le-btn le-btn-tertiary text-danger" data-cod-action="ask-stl" data-stl-op="cancel-stl" data-id="' + esc(b.id) + '" data-code="' + esc(b.code) + '">Hủy nháp</button>');
-                btns.push('<button type="button" class="le-btn le-btn-primary" data-cod-action="ask-stl" data-stl-op="confirm-stl" data-id="' + esc(b.id) + '" data-code="' + esc(b.code) + '">Chốt lô đối soát</button>');
+                if (isMaker) {
+                    btns.push('<button type="button" class="le-btn le-btn-primary" disabled title="Người lập lô không được tự chốt lô (Maker-Checker)">Chốt lô đối soát</button>');
+                } else {
+                    btns.push('<button type="button" class="le-btn le-btn-primary" data-cod-action="ask-stl" data-stl-op="confirm-stl" data-id="' + esc(b.id) + '" data-code="' + esc(b.code) + '">Chốt lô đối soát</button>');
+                }
             } else if (b.status === 'CONFIRMED') {
-                btns.push('<button type="button" class="le-btn le-btn-primary" data-cod-action="ask-stl" data-stl-op="pay-stl" data-id="' + esc(b.id) + '" data-code="' + esc(b.code) + '" data-net-payout="' + esc(String(net)) + '">Xác nhận đã thanh toán</button>');
+                if (isMaker) {
+                    btns.push('<button type="button" class="le-btn le-btn-primary" disabled title="Người lập lô không được tự thanh toán lô (Maker-Checker)">Xác nhận đã thanh toán</button>');
+                } else {
+                    btns.push('<button type="button" class="le-btn le-btn-primary" data-cod-action="ask-stl" data-stl-op="pay-stl" data-id="' + esc(b.id) + '" data-code="' + esc(b.code) + '" data-net-payout="' + esc(String(net)) + '">Xác nhận đã thanh toán</button>');
+                }
             }
         }
         footer.innerHTML = btns.join('');
@@ -1398,7 +1424,10 @@
         try {
             const res = await global.apiFetch(cfg.url, fetchOpts);
             if (!res.ok) {
-                showAlert('danger', await extractMsg(res, 'Thao tác đối soát thất bại.'));
+                const msg = await extractMsg(res, 'Thao tác đối soát thất bại.');
+                document.getElementById('sd-confirm-bar')?.classList.add('d-none');
+                pendingSettlementAction = null;
+                showAlert('danger', msg);
                 return;
             }
             settlementDetailModal?.hide();
@@ -1428,6 +1457,7 @@
         isAdmin = mainEl?.getAttribute('data-is-admin') === 'true';
         isHubAccountant = mainEl?.getAttribute('data-is-hub-accountant') === 'true';
         isCentralAccountant = mainEl?.getAttribute('data-is-central-accountant') === 'true';
+        currentUserId = mainEl?.getAttribute('data-current-user-id') || '';
         scopedHubId = mainEl?.getAttribute('data-staff-hub-id') || '';
 
         if (global.bootstrap) {

@@ -84,6 +84,12 @@ app:
     goong-maptiles-key: ${GOONG_MAPTILES_KEY:}
   rescue:
     auto-return-check-ms: ${APP_RESCUE_AUTO_RETURN_CHECK_MS}
+  shipment:
+    limits:
+      max-weight-gram: ${APP_SHIPMENT_MAX_WEIGHT_GRAM:50000}
+      max-dimension-cm: ${APP_SHIPMENT_MAX_DIMENSION_CM:200}
+      max-cod-amount: ${APP_SHIPMENT_MAX_COD_AMOUNT:50000000}
+      max-declared-value: ${APP_SHIPMENT_MAX_DECLARED_VALUE:100000000}
 
 jwt:
   secret: ${JWT_SECRET}

@@ -262,23 +262,50 @@
     async function handleCalculateQuote(e) {
         e.preventDefault();
         setBoxError('quote-error', '');
+        const v = global.ShipmentFormValidation;
+        const formEl = document.getElementById('quote-form');
+        const weightEl = document.getElementById('q-weight');
+        const lenEl = document.getElementById('q-length');
+        const widEl = document.getElementById('q-width');
+        const heiEl = document.getElementById('q-height');
+        const declEl = document.getElementById('q-declared');
+        const codEl = document.getElementById('q-cod');
 
         const serviceTypeCode = document.getElementById('q-service').value;
         const senderProvinceCode = document.getElementById('q-sender-prov').value;
         const receiverProvinceCode = document.getElementById('q-receiver-prov').value;
-        const actualWeightGram = parseInt(document.getElementById('q-weight').value, 10);
-        const lengthVal = document.getElementById('q-length').value;
-        const widthVal = document.getElementById('q-width').value;
-        const heightVal = document.getElementById('q-height').value;
-        const declaredValue = Number(document.getElementById('q-declared').value || 0);
-        const codAmount = Number(document.getElementById('q-cod').value || 0);
         const feePayer = document.getElementById('q-fee-payer').value || 'SENDER';
+        const svc = serviceTypes.find(function (s) { return s.code === serviceTypeCode; });
+        const divisor = (svc && svc.volumetricDivisor) || 6000;
 
-        if (!serviceTypeCode || !senderProvinceCode || !receiverProvinceCode || !actualWeightGram || actualWeightGram < 1) {
-            setBoxError('quote-error', 'Vui lòng chọn Gói dịch vụ, Tỉnh gửi, Tỉnh nhận và nhập cân nặng hợp lệ.');
+        const pkg = v.validatePackageFields({
+            weightRaw: weightEl.value,
+            lengthRaw: lenEl.value,
+            widthRaw: widEl.value,
+            heightRaw: heiEl.value,
+            declaredRaw: declEl.value,
+            codRaw: codEl.value,
+            divisor: divisor,
+            requireWeight: true,
+            limits: v.readLimits(formEl)
+        });
+        v.setFieldError(weightEl, pkg.errors.weight || '');
+        v.setFieldError(lenEl, pkg.errors.length || '');
+        v.setFieldError(widEl, pkg.errors.width || '');
+        v.setFieldError(heiEl, pkg.errors.height || '');
+        v.setFieldError(declEl, pkg.errors.declared || '');
+        v.setFieldError(codEl, pkg.errors.cod || '');
+
+        if (!serviceTypeCode || !senderProvinceCode || !receiverProvinceCode) {
+            setBoxError('quote-error', 'Vui lòng chọn Gói dịch vụ, Tỉnh gửi và Tỉnh nhận.');
+            return;
+        }
+        if (!pkg.valid) {
+            setBoxError('quote-error', Object.values(pkg.errors)[0] || 'Vui lòng kiểm tra lại thông số.');
             return;
         }
 
+        const codAmount = pkg.values.codAmount;
         const btn = document.getElementById('btn-calc-quote');
         btn.disabled = true;
         try {
@@ -286,11 +313,11 @@
                 serviceTypeCode: serviceTypeCode,
                 senderProvinceCode: senderProvinceCode,
                 receiverProvinceCode: receiverProvinceCode,
-                actualWeightGram: actualWeightGram,
-                lengthCm: lengthVal ? parseInt(lengthVal, 10) : null,
-                widthCm: widthVal ? parseInt(widthVal, 10) : null,
-                heightCm: heightVal ? parseInt(heightVal, 10) : null,
-                declaredValue: declaredValue,
+                actualWeightGram: pkg.values.actualWeightGram,
+                lengthCm: pkg.values.lengthCm,
+                widthCm: pkg.values.widthCm,
+                heightCm: pkg.values.heightCm,
+                declaredValue: pkg.values.declaredValue,
                 codAmount: codAmount,
                 feePayer: feePayer
             };

@@ -30,7 +30,12 @@
                 <div class="row g-4 align-items-start">
                     <!-- Left Input Form (col-lg-7) -->
                     <section class="col-12 col-lg-7" aria-label="Thông số ước tính cước">
-                        <div class="le-shop-card p-4 d-flex flex-column gap-4">
+                        <div id="shop-quote-form" class="le-shop-card p-4 d-flex flex-column gap-4"
+                             th:attr="data-max-weight=${shipmentLimits != null ? shipmentLimits.maxWeightGram : 50000},
+                                      data-max-dimension=${shipmentLimits != null ? shipmentLimits.maxDimensionCm : 200},
+                                      data-max-cod=${shipmentLimits != null ? shipmentLimits.maxCodAmount : 50000000},
+                                      data-max-declared=${shipmentLimits != null ? shipmentLimits.maxDeclaredValue : 100000000}">
+                            <div id="q-quote-error" class="alert alert-danger py-2 px-3 small d-none mb-0" role="alert"></div>
                             <div class="row g-3">
                                 <div class="col-12 col-sm-6">
                                     <label for="q-from-province" class="le-shop-label">Tỉnh / Thành gửi <span class="text-danger">*</span></label>
@@ -52,30 +57,42 @@
                             <div class="row g-3 align-items-end">
                                 <div class="col-12 col-sm-6 col-xl-3">
                                     <label for="q-weight" class="le-shop-label">Khối lượng thực tế (g) <span class="text-danger">*</span></label>
-                                    <input id="q-weight" type="number" min="1" placeholder="VD: 1000" class="le-shop-input le-tabular">
+                                    <input id="q-weight" type="number" min="1" step="1"
+                                           th:max="${shipmentLimits != null ? shipmentLimits.maxWeightGram : 50000}"
+                                           placeholder="VD: 1000" class="le-shop-input le-tabular">
                                 </div>
                                 <div class="col-4 col-sm-2 col-xl-3">
                                     <label for="q-len" class="le-shop-label fw-medium">Chiều dài (cm)</label>
-                                    <input id="q-len" type="number" min="1" placeholder="Dài" class="le-shop-input le-tabular">
+                                    <input id="q-len" type="number" min="1" step="1"
+                                           th:max="${shipmentLimits != null ? shipmentLimits.maxDimensionCm : 200}"
+                                           placeholder="Dài" class="le-shop-input le-tabular">
                                 </div>
                                 <div class="col-4 col-sm-2 col-xl-3">
                                     <label for="q-wid" class="le-shop-label fw-medium">Chiều rộng (cm)</label>
-                                    <input id="q-wid" type="number" min="1" placeholder="Rộng" class="le-shop-input le-tabular">
+                                    <input id="q-wid" type="number" min="1" step="1"
+                                           th:max="${shipmentLimits != null ? shipmentLimits.maxDimensionCm : 200}"
+                                           placeholder="Rộng" class="le-shop-input le-tabular">
                                 </div>
                                 <div class="col-4 col-sm-2 col-xl-3">
                                     <label for="q-hei" class="le-shop-label fw-medium">Chiều cao (cm)</label>
-                                    <input id="q-hei" type="number" min="1" placeholder="Cao" class="le-shop-input le-tabular">
+                                    <input id="q-hei" type="number" min="1" step="1"
+                                           th:max="${shipmentLimits != null ? shipmentLimits.maxDimensionCm : 200}"
+                                           placeholder="Cao" class="le-shop-input le-tabular">
                                 </div>
                             </div>
 
                             <div class="row g-3">
                                 <div class="col-12 col-sm-6">
                                     <label for="q-cod" class="le-shop-label">Tiền thu hộ COD (đ)</label>
-                                    <input id="q-cod" type="number" min="0" step="1000" placeholder="0" class="le-shop-input le-tabular fw-semibold">
+                                    <input id="q-cod" type="number" min="0" step="1"
+                                           th:max="${shipmentLimits != null ? shipmentLimits.maxCodAmount : 50000000}"
+                                           placeholder="0" class="le-shop-input le-tabular fw-semibold">
                                 </div>
                                 <div class="col-12 col-sm-6">
                                     <label for="q-declared" class="le-shop-label">Giá trị khai báo (đ)</label>
-                                    <input id="q-declared" type="number" min="0" step="1000" placeholder="0" class="le-shop-input le-tabular">
+                                    <input id="q-declared" type="number" min="0" step="1"
+                                           th:max="${shipmentLimits != null ? shipmentLimits.maxDeclaredValue : 100000000}"
+                                           placeholder="0" class="le-shop-input le-tabular">
                                     <span class="d-block mt-1" style="font-size:11px;color:var(--le-muted);">Miễn phí bảo hiểm nếu ≤ 1.000.000 đ; 0,5% nếu &gt; 1.000.000 đ.</span>
                                 </div>
                             </div>
@@ -247,6 +264,7 @@
 
 <th:block th:fragment="extraScripts">
     <script th:src="@{/js/shop/shop-common.js}"></script>
+    <script th:src="@{/js/common/shipment-validation.js}"></script>
     <script th:src="@{/js/shop/quote.js}"></script>
 </th:block>
 </html>

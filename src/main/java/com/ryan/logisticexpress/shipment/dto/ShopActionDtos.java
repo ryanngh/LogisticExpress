@@ -1,6 +1,8 @@
 package com.ryan.logisticexpress.shipment.dto;
 
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 
 import java.math.BigDecimal;
@@ -63,8 +65,12 @@ public final class ShopActionDtos {
 
     public record RescheduleDeliveryRequest(
             @NotNull(message = "Delivery time window start is required")
+            @Min(value = 0, message = "Time window start must be >= 0")
+            @Max(value = 1439, message = "Time window start must be <= 1439")
             Integer deliveryTimeWindowStart,
             @NotNull(message = "Delivery time window end is required")
+            @Min(value = 0, message = "Time window end must be >= 0")
+            @Max(value = 1439, message = "Time window end must be <= 1439")
             Integer deliveryTimeWindowEnd,
             LocalDate scheduledDeliveryDate,
             String note

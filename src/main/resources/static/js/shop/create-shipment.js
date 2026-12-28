@@ -45,14 +45,42 @@
         }).join('');
     }
 
-    function updateVolumetricHelper() {
-        const w = Math.max(0, Number(document.getElementById('inp-weight').value) || 0);
-        const l = Math.max(0, Number(document.getElementById('inp-len').value) || 0);
-        const wi = Math.max(0, Number(document.getElementById('inp-wid').value) || 0);
-        const h = Math.max(0, Number(document.getElementById('inp-hei').value) || 0);
+    function getActiveDivisor() {
         const svc = serviceTypes.find(function (s) { return s.code === selectedServiceCode; });
-        const divisor = (svc && svc.volumetricDivisor) || 6000;
-        const vol = (l > 0 && wi > 0 && h > 0) ? Math.ceil((l * wi * h * 1000) / divisor) : 0;
+        return (svc && svc.volumetricDivisor) || 6000;
+    }
+
+    function readValidatedPackage(requireWeight) {
+        const v = global.ShipmentFormValidation;
+        const root = document.getElementById('create-form-workspace');
+        return v.validatePackageFields({
+            weightRaw: document.getElementById('inp-weight').value,
+            lengthRaw: document.getElementById('inp-len').value,
+            widthRaw: document.getElementById('inp-wid').value,
+            heightRaw: document.getElementById('inp-hei').value,
+            codRaw: document.getElementById('inp-cod').value,
+            declaredRaw: document.getElementById('inp-declared').value,
+            divisor: getActiveDivisor(),
+            requireWeight: requireWeight,
+            limits: v.readLimits(root)
+        });
+    }
+
+    function applyPackageInlineErrors(pkg) {
+        const v = global.ShipmentFormValidation;
+        v.setFieldError(document.getElementById('inp-weight'), pkg.errors.weight || '');
+        v.setFieldError(document.getElementById('inp-len'), pkg.errors.length || '');
+        v.setFieldError(document.getElementById('inp-wid'), pkg.errors.width || '');
+        v.setFieldError(document.getElementById('inp-hei'), pkg.errors.height || '');
+        v.setFieldError(document.getElementById('inp-cod'), pkg.errors.cod || '');
+        v.setFieldError(document.getElementById('inp-declared'), pkg.errors.declared || '');
+    }
+
+    function updateVolumetricHelper() {
+        const pkg = readValidatedPackage(false);
+        const w = pkg.values.actualWeightGram || 0;
+        const vol = pkg.values.volumetricWeightGram || 0;
+        const divisor = getActiveDivisor();
         if (w === 0 && vol === 0) {
             document.getElementById('weight-helper').innerHTML =
                 'Quy đổi: — → Tính cước theo <strong style="color:var(--le-on-surface);">—</strong>';
@@ -100,28 +128,22 @@
         return defaultPickupProvinceCode || document.getElementById('pickup-province').value || '';
     }
 
-    function buildQuotePayload(svcCode) {
+    function buildQuotePayload(svcCode, validatedPkg) {
         const senderProv = getActiveSenderProvinceCode();
         const recvProv = document.getElementById('recv-province').value || '';
-        const weight = Number(document.getElementById('inp-weight').value) || 0;
-        if (!svcCode || !senderProv || !recvProv || weight < 1) return null;
-
-        const len = Number(document.getElementById('inp-len').value) || null;
-        const wid = Number(document.getElementById('inp-wid').value) || null;
-        const hei = Number(document.getElementById('inp-hei').value) || null;
-        const declared = Math.max(0, Number(document.getElementById('inp-declared').value) || 0);
-        const cod = Math.max(0, Number(document.getElementById('inp-cod').value) || 0);
+        const pkg = validatedPkg || readValidatedPackage(false);
+        if (!svcCode || !senderProv || !recvProv || !pkg.valid || !pkg.values.actualWeightGram) return null;
 
         return {
             serviceTypeCode: svcCode,
             senderProvinceCode: senderProv,
             receiverProvinceCode: recvProv,
-            actualWeightGram: weight,
-            lengthCm: len && len > 0 ? len : null,
-            widthCm: wid && wid > 0 ? wid : null,
-            heightCm: hei && hei > 0 ? hei : null,
-            declaredValue: declared,
-            codAmount: cod,
+            actualWeightGram: pkg.values.actualWeightGram,
+            lengthCm: pkg.values.lengthCm,
+            widthCm: pkg.values.widthCm,
+            heightCm: pkg.values.heightCm,
+            declaredValue: pkg.values.declaredValue,
+            codAmount: pkg.values.codAmount,
             feePayer: selectedFeePayer
         };
     }
@@ -166,11 +188,21 @@
     }
 
     async function refreshQuote() {
+        const weightRaw = document.getElementById('inp-weight').value;
+        const pkg = readValidatedPackage(Boolean(weightRaw && weightRaw.trim() !== ''));
+        applyPackageInlineErrors(pkg);
         updateVolumetricHelper();
         const errEl = document.getElementById('q-quote-error');
         errEl.classList.add('d-none');
 
-        const mainPayload = buildQuotePayload(selectedServiceCode);
+        if (!pkg.valid) {
+            resetQuoteDisplay('Chưa hợp lệ');
+            errEl.textContent = Object.values(pkg.errors)[0] || 'Vui lòng kiểm tra thông số kiện hàng.';
+            errEl.classList.remove('d-none');
+            return;
+        }
+
+        const mainPayload = buildQuotePayload(selectedServiceCode, pkg);
         if (!mainPayload) {
             resetQuoteDisplay('Chưa rõ');
             return;
@@ -225,6 +257,7 @@
     function clearErrors() {
         document.getElementById('create-error-summary').hidden = true;
         document.getElementById('create-error-list').innerHTML = '';
+        global.ShipmentFormValidation.clearFormFieldErrors(document.getElementById('create-form-workspace'));
         document.querySelectorAll('.is-invalid').forEach(function (el) {
             el.classList.remove('is-invalid');
         });
@@ -237,7 +270,7 @@
         heading.textContent = 'Vui lòng sửa ' + errors.length + ' trường chưa hợp lệ:';
         list.innerHTML = errors.map(function (e) {
             const input = document.getElementById(e.id);
-            if (input) input.classList.add('is-invalid');
+            if (input) global.ShipmentFormValidation.setFieldError(input, e.message);
             return '<li><a href="#' + e.id + '" data-focus-id="' + e.id + '" class="fw-medium text-decoration-underline" style="color:var(--le-primary-hover);">'
                 + global.shopCommon.escapeHtml(e.message) + '</a></li>';
         }).join('');
@@ -257,12 +290,13 @@
 
     function validateForm() {
         const errs = [];
-        const phoneRegex = /^(0|\+84)[0-9]{9,10}$/;
+        const v = global.ShipmentFormValidation;
 
         const senderName = document.getElementById('sender-name').value.trim();
         const senderPhone = document.getElementById('sender-phone').value.replace(/\s+/g, '');
         if (!senderName) errs.push({ id: 'sender-name', message: 'Tên người gửi bắt buộc' });
-        if (!phoneRegex.test(senderPhone)) errs.push({ id: 'sender-phone', message: 'SĐT người gửi không hợp lệ' });
+        else if (senderName.length > 150) errs.push({ id: 'sender-name', message: 'Tên người gửi tối đa 150 ký tự' });
+        if (!v.validateVnPhone(senderPhone)) errs.push({ id: 'sender-phone', message: 'SĐT người gửi không hợp lệ' });
 
         if (usePickupOverride || !defaultPickupAddressId) {
             const pickWardEl = document.getElementById('pickup-ward');
@@ -278,7 +312,8 @@
         const recvName = document.getElementById('recv-name').value.trim();
         const recvPhone = document.getElementById('recv-phone').value.replace(/\s+/g, '');
         if (!recvName) errs.push({ id: 'recv-name', message: 'Họ tên người nhận bắt buộc' });
-        if (!phoneRegex.test(recvPhone)) errs.push({ id: 'recv-phone', message: 'SĐT người nhận không hợp lệ' });
+        else if (recvName.length > 150) errs.push({ id: 'recv-name', message: 'Họ tên người nhận tối đa 150 ký tự' });
+        if (!v.validateVnPhone(recvPhone)) errs.push({ id: 'recv-phone', message: 'SĐT người nhận không hợp lệ' });
         if (!document.getElementById('recv-province').value) errs.push({ id: 'recv-province', message: 'Chọn Tỉnh/Thành người nhận' });
         const recvWardEl = document.getElementById('recv-ward');
         if (!recvWardEl.value) {
@@ -288,10 +323,20 @@
         }
         if (!document.getElementById('recv-street').value.trim()) errs.push({ id: 'recv-street', message: 'Nhập địa chỉ chi tiết người nhận' });
 
-        const weight = Number(document.getElementById('inp-weight').value);
-        if (!weight || weight < 1) errs.push({ id: 'inp-weight', message: 'Cân nặng thực phải >= 1 gram' });
+        const pkg = readValidatedPackage(true);
+        if (pkg.errors.weight) errs.push({ id: 'inp-weight', message: pkg.errors.weight });
+        if (pkg.errors.length) errs.push({ id: 'inp-len', message: pkg.errors.length });
+        if (pkg.errors.width) errs.push({ id: 'inp-wid', message: pkg.errors.width });
+        if (pkg.errors.height) errs.push({ id: 'inp-hei', message: pkg.errors.height });
+        if (pkg.errors.cod) errs.push({ id: 'inp-cod', message: pkg.errors.cod });
+        if (pkg.errors.declared) errs.push({ id: 'inp-declared', message: pkg.errors.declared });
 
-        return errs;
+        const dateRes = v.validateDeliveryDate(document.getElementById('deliv-date').value);
+        if (!dateRes.valid) errs.push({ id: 'deliv-date', message: dateRes.error });
+        const winRes = v.validateTimeWindow(document.getElementById('deliv-from').value, document.getElementById('deliv-to').value);
+        if (!winRes.valid) errs.push({ id: 'deliv-from', message: winRes.error });
+
+        return { errs: errs, pkg: pkg, dateRes: dateRes, winRes: winRes };
     }
 
     function renderSuccess(s) {
@@ -313,7 +358,8 @@
 
     async function submitShipment() {
         clearErrors();
-        const errs = validateForm();
+        const validation = validateForm();
+        const errs = validation.errs;
         if (errs.length) {
             if (errs.some(function (e) { return e.id.startsWith('pickup-') || e.id.startsWith('sender-'); })) {
                 document.getElementById('pickup-edit-fields').hidden = false;
@@ -326,12 +372,10 @@
         btn.disabled = true;
         btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Đang tạo vận đơn...';
 
-        const len = Number(document.getElementById('inp-len').value) || null;
-        const wid = Number(document.getElementById('inp-wid').value) || null;
-        const hei = Number(document.getElementById('inp-hei').value) || null;
-        const delivDate = document.getElementById('deliv-date').value || null;
-        const delivFrom = document.getElementById('deliv-from').value ? Number(document.getElementById('deliv-from').value) : null;
-        const delivTo = document.getElementById('deliv-to').value ? Number(document.getElementById('deliv-to').value) : null;
+        const pkgVals = validation.pkg.values;
+        const delivDate = validation.dateRes.value;
+        const delivFrom = validation.winRes.start;
+        const delivTo = validation.winRes.end;
 
         const payload = {
             idempotencyKey: idempotencyKey,
@@ -351,12 +395,12 @@
                 wardCode: document.getElementById('recv-ward').value,
                 streetDetail: document.getElementById('recv-street').value.trim()
             },
-            actualWeightGram: Number(document.getElementById('inp-weight').value),
-            lengthCm: len && len > 0 ? len : null,
-            widthCm: wid && wid > 0 ? wid : null,
-            heightCm: hei && hei > 0 ? hei : null,
-            declaredValue: Math.max(0, Number(document.getElementById('inp-declared').value) || 0),
-            codAmount: Math.max(0, Number(document.getElementById('inp-cod').value) || 0),
+            actualWeightGram: pkgVals.actualWeightGram,
+            lengthCm: pkgVals.lengthCm,
+            widthCm: pkgVals.widthCm,
+            heightCm: pkgVals.heightCm,
+            declaredValue: pkgVals.declaredValue,
+            codAmount: pkgVals.codAmount,
             feePayer: selectedFeePayer,
             deliveryTimeWindowStart: delivFrom,
             deliveryTimeWindowEnd: delivTo,

@@ -196,24 +196,71 @@
         document.getElementById('res-vol-label').textContent = 'Khối lượng quy đổi';
     }
 
+    function validateQuoteForm(requireWeight) {
+        const v = global.ShipmentFormValidation;
+        const formRoot = document.getElementById('shop-quote-form');
+        const weightEl = document.getElementById('q-weight');
+        const lenEl = document.getElementById('q-len');
+        const widEl = document.getElementById('q-wid');
+        const heiEl = document.getElementById('q-hei');
+        const codEl = document.getElementById('q-cod');
+        const declEl = document.getElementById('q-declared');
+        const svc = serviceTypes.find(function (s) { return s.code === selectedServiceCode; });
+        const divisor = (svc && svc.volumetricDivisor) || 6000;
+
+        const pkg = v.validatePackageFields({
+            weightRaw: weightEl.value,
+            lengthRaw: lenEl.value,
+            widthRaw: widEl.value,
+            heightRaw: heiEl.value,
+            codRaw: codEl.value,
+            declaredRaw: declEl.value,
+            divisor: divisor,
+            requireWeight: requireWeight,
+            limits: v.readLimits(formRoot)
+        });
+        v.setFieldError(weightEl, pkg.errors.weight || '');
+        v.setFieldError(lenEl, pkg.errors.length || '');
+        v.setFieldError(widEl, pkg.errors.width || '');
+        v.setFieldError(heiEl, pkg.errors.height || '');
+        v.setFieldError(codEl, pkg.errors.cod || '');
+        v.setFieldError(declEl, pkg.errors.declared || '');
+        return pkg;
+    }
+
     async function calculateQuote(explicitTrigger) {
+        const errBox = document.getElementById('q-quote-error');
+        if (errBox) {
+            errBox.textContent = '';
+            errBox.classList.add('d-none');
+        }
         const fromProv = document.getElementById('q-from-province').value;
         const toProv = document.getElementById('q-to-province').value;
-        const weight = Number(document.getElementById('q-weight').value) || 0;
-        if (!selectedServiceCode || !fromProv || !toProv || weight < 1) {
+        const weightVal = document.getElementById('q-weight').value;
+        const pkg = validateQuoteForm(Boolean(explicitTrigger || (weightVal && weightVal.trim() !== '')));
+
+        if (!pkg.valid) {
             resetQuoteResult();
-            if (explicitTrigger) {
+            if (errBox) {
+                errBox.textContent = Object.values(pkg.errors)[0] || 'Vui lòng kiểm tra lại thông số.';
+                errBox.classList.remove('d-none');
+            }
+            return;
+        }
+        if (!selectedServiceCode || !fromProv || !toProv || !pkg.values.actualWeightGram) {
+            resetQuoteResult();
+            if (explicitTrigger && errBox) {
                 errBox.textContent = 'Vui lòng chọn Tỉnh/Thành gửi–nhận và nhập khối lượng thực tế tối thiểu 1 gram.';
                 errBox.classList.remove('d-none');
             }
             return;
         }
 
-        const len = Number(document.getElementById('q-len').value) || null;
-        const wid = Number(document.getElementById('q-wid').value) || null;
-        const hei = Number(document.getElementById('q-hei').value) || null;
-        const cod = Math.max(0, Number(document.getElementById('q-cod').value) || 0);
-        const declared = Math.max(0, Number(document.getElementById('q-declared').value) || 0);
+        const len = pkg.values.lengthCm;
+        const wid = pkg.values.widthCm;
+        const hei = pkg.values.heightCm;
+        const cod = pkg.values.codAmount;
+        const declared = pkg.values.declaredValue;
 
         try {
             const res = await global.shopCommon.apiMutation('/api/public/quote', {
@@ -222,10 +269,10 @@
                     serviceTypeCode: selectedServiceCode,
                     senderProvinceCode: fromProv,
                     receiverProvinceCode: toProv,
-                    actualWeightGram: weight,
-                    lengthCm: len && len > 0 ? len : null,
-                    widthCm: wid && wid > 0 ? wid : null,
-                    heightCm: hei && hei > 0 ? hei : null,
+                    actualWeightGram: pkg.values.actualWeightGram,
+                    lengthCm: len,
+                    widthCm: wid,
+                    heightCm: hei,
                     declaredValue: declared,
                     codAmount: cod,
                     feePayer: selectedPayer
@@ -352,15 +399,24 @@
         });
 
         document.getElementById('btn-use-quote').addEventListener('click', function () {
+            const pkg = validateQuoteForm(true);
+            if (!pkg.valid) {
+                const errBox = document.getElementById('q-quote-error');
+                if (errBox) {
+                    errBox.textContent = Object.values(pkg.errors)[0] || 'Vui lòng sửa thông số không hợp lệ.';
+                    errBox.classList.remove('d-none');
+                }
+                return;
+            }
             const qs = new URLSearchParams({
                 serviceTypeCode: selectedServiceCode,
                 receiverProvinceCode: document.getElementById('q-to-province').value,
-                actualWeightGram: document.getElementById('q-weight').value,
-                lengthCm: document.getElementById('q-len').value,
-                widthCm: document.getElementById('q-wid').value,
-                heightCm: document.getElementById('q-hei').value,
-                codAmount: document.getElementById('q-cod').value,
-                declaredValue: document.getElementById('q-declared').value,
+                actualWeightGram: String(pkg.values.actualWeightGram),
+                lengthCm: pkg.values.lengthCm != null ? String(pkg.values.lengthCm) : '',
+                widthCm: pkg.values.widthCm != null ? String(pkg.values.widthCm) : '',
+                heightCm: pkg.values.heightCm != null ? String(pkg.values.heightCm) : '',
+                codAmount: String(pkg.values.codAmount),
+                declaredValue: String(pkg.values.declaredValue),
                 feePayer: selectedPayer
             });
             global.location.assign('/shop/shipments/new?' + qs.toString());

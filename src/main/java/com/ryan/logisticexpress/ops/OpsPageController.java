@@ -2,6 +2,7 @@ package com.ryan.logisticexpress.ops;
 
 import com.ryan.logisticexpress.address.dto.AddressResponse;
 import com.ryan.logisticexpress.common.exception.ForbiddenException;
+import com.ryan.logisticexpress.config.ShipmentLimitsProperties;
 import com.ryan.logisticexpress.dispatch.service.DispatchService;
 import com.ryan.logisticexpress.hub.entity.Hub;
 import com.ryan.logisticexpress.hub.enums.HubLevel;
@@ -18,6 +19,7 @@ import com.ryan.logisticexpress.user.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
@@ -60,9 +62,18 @@ public class OpsPageController {
             ShipmentStatus.CANCELLED
     );
 
+    private static final ShipmentLimitsProperties DEFAULT_LIMITS = new ShipmentLimitsProperties();
+
     private final ShipmentService shipmentService;
     private final DispatchService dispatchService;
     private final UserService userService;
+
+    @Autowired(required = false)
+    private ShipmentLimitsProperties shipmentLimitsProperties;
+
+    private ShipmentLimitsProperties limits() {
+        return shipmentLimitsProperties != null ? shipmentLimitsProperties : DEFAULT_LIMITS;
+    }
     private final HubOperationService hubOperationService;
 
     @GetMapping({"", "/", "/dashboard"})
@@ -212,6 +223,7 @@ public class OpsPageController {
     @GetMapping("/finance")
     @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
     public String finance(Authentication auth, Model model) {
+        model.addAttribute("shipmentLimits", limits());
         return renderOpsPage("finance", "ops/finance", auth, model, true);
     }
 
@@ -241,7 +253,9 @@ public class OpsPageController {
         model.addAttribute("isAuthenticated", true);
         List<String> roles = List.of();
         UUID staffHubId = null;
+        String currentUserId = "";
         if (auth != null && auth.getPrincipal() instanceof CustomUserDetails user) {
+            currentUserId = user.getId().toString();
             model.addAttribute("currentUsername", user.getUsername());
             model.addAttribute("currentEmail", user.getEmail());
             roles = auth.getAuthorities().stream()
@@ -249,6 +263,7 @@ public class OpsPageController {
                     .toList();
             staffHubId = userService.findStaffHubId(user.getId()).orElse(null);
         }
+        model.addAttribute("currentUserId", currentUserId);
         boolean isAdmin = roles.contains("ADMIN");
         boolean isDispatcher = roles.contains("DISPATCHER");
         boolean isAccountant = roles.contains("ACCOUNTANT");

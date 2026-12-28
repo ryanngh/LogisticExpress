@@ -5,6 +5,7 @@ import com.ryan.logisticexpress.address.enums.Region;
 import com.ryan.logisticexpress.address.service.AddressService;
 import com.ryan.logisticexpress.common.exception.ConflictException;
 import com.ryan.logisticexpress.common.exception.ResourceNotFoundException;
+import com.ryan.logisticexpress.config.ShipmentLimitsProperties;
 import com.ryan.logisticexpress.pricing.dto.*;
 import com.ryan.logisticexpress.pricing.entity.RateCard;
 import com.ryan.logisticexpress.pricing.entity.ServiceType;
@@ -34,11 +35,23 @@ public class PricingEngineService {
     private static final BigDecimal INSURANCE_THRESHOLD = new BigDecimal("1000000");
     private static final BigDecimal INSURANCE_RATE = new BigDecimal("0.005");
     private static final BigDecimal ZERO_MONEY = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+    private static final ShipmentLimitsProperties DEFAULT_LIMITS = new ShipmentLimitsProperties();
 
     private final ServiceTypeRepository serviceTypeRepository;
     private final RateCardRepository rateCardRepository;
     private final AddressService addressService;
     private final CacheManager cacheManager;
+
+    @Autowired(required = false)
+    private ShipmentLimitsProperties shipmentLimitsProperties;
+
+    public void setShipmentLimitsProperties(ShipmentLimitsProperties shipmentLimitsProperties) {
+        this.shipmentLimitsProperties = shipmentLimitsProperties;
+    }
+
+    private ShipmentLimitsProperties limits() {
+        return shipmentLimitsProperties != null ? shipmentLimitsProperties : DEFAULT_LIMITS;
+    }
 
     public PricingEngineService(ServiceTypeRepository serviceTypeRepository) {
         this(serviceTypeRepository, null, null, null);
@@ -231,6 +244,16 @@ public class PricingEngineService {
 
     @Transactional(readOnly = true)
     public QuoteResponse calculateQuote(QuoteRequest request) {
+        ShipmentLimitsProperties cfg = limits();
+        cfg.validateWeightAndDimensions(
+                request.actualWeightGram(),
+                request.lengthCm(),
+                request.widthCm(),
+                request.heightCm()
+        );
+        cfg.validateDeclaredValue(request.declaredValue());
+        cfg.validateCodAmount(request.codAmount());
+
         ServiceType serviceType = getServiceTypeEntityByCode(request.serviceTypeCode());
         ProvinceResponse senderProvince = addressService.getProvinceResponse(request.senderProvinceCode());
         ProvinceResponse receiverProvince = addressService.getProvinceResponse(request.receiverProvinceCode());
@@ -251,6 +274,7 @@ public class PricingEngineService {
                 serviceType.getVolumetricDivisor()
         );
         int chargeableWeight = determineChargeableWeight(request.actualWeightGram(), volumetric);
+        cfg.validateChargeableWeight(request.actualWeightGram(), volumetric, chargeableWeight);
 
         BigDecimal baseFee = calculateBaseFee(
                 rateCard.baseWeightGram(),
@@ -410,6 +434,6 @@ public class PricingEngineService {
     }
 
     private BigDecimal money(BigDecimal value) {
-        return value.setScale(2, RoundingMode.HALF_UP);
+        return value.setScale(0, RoundingMode.HALF_UP).setScale(2, RoundingMode.UNNECESSARY);
     }
 }

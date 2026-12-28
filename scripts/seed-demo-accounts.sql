@@ -1,7 +1,7 @@
 -- =============================================================================
 -- scripts/seed-demo-accounts.sql
 -- Hardcoded standalone SQL script for demo/test accounts across all 5 official roles.
--- Password for all 16 demo accounts: "123456" (stored as {bcrypt} hash).
+-- Password for all 17 demo accounts: "123456" (stored as {bcrypt} hash).
 -- Idempotent (ON CONFLICT DO NOTHING) - safe to re-run without creating duplicates.
 -- Usage (UTF-8 safe on Windows & Linux/macOS):
 --   docker cp scripts/seed-demo-accounts.sql logistic-postgres:/tmp/seed-demo-accounts.sql
@@ -30,7 +30,8 @@ VALUES
     ('31000000-0000-0000-0000-000000000013', 'ryan_dispatcher_hdn', 'ryan.huuhuynh.hdn@dispatcher.com', 'ACTIVE', now()),
     ('31000000-0000-0000-0000-000000000014', 'ryan_accountant_sg1', 'ryan.huuhuynh.sg1@accountant.com', 'ACTIVE', now()),
     ('31000000-0000-0000-0000-000000000015', 'ryan_accountant_td',  'ryan.huuhuynh.td@accountant.com',  'ACTIVE', now()),
-    ('31000000-0000-0000-0000-000000000016', 'ryan_accountant_hn',  'ryan.huuhuynh.hn@accountant.com',  'ACTIVE', now())
+    ('31000000-0000-0000-0000-000000000016', 'ryan_accountant_hn',       'ryan.huuhuynh.hn@accountant.com',       'ACTIVE', now()),
+    ('31000000-0000-0000-0000-000000000017', 'ryan_accountant_central2', 'ryan.huuhuynh.central2@accountant.com', 'ACTIVE', now())
 ON CONFLICT DO NOTHING;
 
 INSERT INTO user_credentials (user_id, password_hash, must_change_password, failed_login_count)
@@ -52,7 +53,8 @@ WHERE u.email IN (
     'ryan.huuhuynh.hdn@dispatcher.com',
     'ryan.huuhuynh.sg1@accountant.com',
     'ryan.huuhuynh.td@accountant.com',
-    'ryan.huuhuynh.hn@accountant.com'
+    'ryan.huuhuynh.hn@accountant.com',
+    'ryan.huuhuynh.central2@accountant.com'
 )
 ON CONFLICT DO NOTHING;
 
@@ -75,7 +77,8 @@ FROM (
         ('ryan.huuhuynh.hdn@dispatcher.com','Ryan Điều phối Hub Vùng Đà Nẵng',   '0901000013'),
         ('ryan.huuhuynh.sg1@accountant.com','Ryan Thu ngân Bưu cục Sài Gòn Q1',  '0901000014'),
         ('ryan.huuhuynh.td@accountant.com', 'Ryan Thu ngân Bưu cục Thủ Đức',     '0901000015'),
-        ('ryan.huuhuynh.hn@accountant.com', 'Ryan Thu ngân Bưu cục Cầu Giấy HN', '0901000016')
+        ('ryan.huuhuynh.hn@accountant.com',       'Ryan Thu ngân Bưu cục Cầu Giấy HN',   '0901000016'),
+        ('ryan.huuhuynh.central2@accountant.com', 'Ryan Huu Huynh (Kế toán Trung tâm 2)','0901000017')
 ) AS v(email, full_name, phone)
 JOIN users u ON u.email = v.email
 ON CONFLICT (user_id) DO UPDATE
@@ -102,7 +105,8 @@ FROM (
         ('ryan.huuhuynh.hdn@dispatcher.com','ROLE_DISPATCHER'),
         ('ryan.huuhuynh.sg1@accountant.com','ROLE_ACCOUNTANT'),
         ('ryan.huuhuynh.td@accountant.com', 'ROLE_ACCOUNTANT'),
-        ('ryan.huuhuynh.hn@accountant.com', 'ROLE_ACCOUNTANT')
+        ('ryan.huuhuynh.hn@accountant.com',       'ROLE_ACCOUNTANT'),
+        ('ryan.huuhuynh.central2@accountant.com', 'ROLE_ACCOUNTANT')
 ) AS v(email, role)
 JOIN users u ON u.email = v.email
 ON CONFLICT DO NOTHING;
@@ -125,7 +129,8 @@ SELECT u.id, h.id, v.finance_scope, v.employee_code, v.vehicle_plate, v.max_capa
 FROM (
     VALUES
         ('ryan.huuhuynh@dispatcher.com',    'BC-SG-Q1',   NULL,      'RYAN-DSP-SG1', NULL,          NULL, NULL),
-        ('ryan.huuhuynh@accountant.com',    NULL,         'CENTRAL', 'RYAN-ACC-001', NULL,          NULL, NULL),
+        ('ryan.huuhuynh@accountant.com',          NULL,         'CENTRAL', 'RYAN-ACC-001', NULL,          NULL, NULL),
+        ('ryan.huuhuynh.central2@accountant.com', NULL,         'CENTRAL', 'RYAN-ACC-002', NULL,          NULL, NULL),
         ('ryan.huuhuynh.sg1@accountant.com','BC-SG-Q1',   'HUB',     'RYAN-ACC-SG1', NULL,          NULL, NULL),
         ('ryan.huuhuynh.td@accountant.com', 'BC-SG-TD',   'HUB',     'RYAN-ACC-TD1', NULL,          NULL, NULL),
         ('ryan.huuhuynh.hn@accountant.com', 'BC-HN-CG',   'HUB',     'RYAN-ACC-HN1', NULL,          NULL, NULL),

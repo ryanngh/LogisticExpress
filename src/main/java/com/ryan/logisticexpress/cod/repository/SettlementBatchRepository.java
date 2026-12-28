@@ -26,10 +26,10 @@ public interface SettlementBatchRepository
     @EntityGraph(attributePaths = {"shop"})
     List<SettlementBatch> findByStatusIn(Collection<SettlementStatus> statuses);
 
-    @EntityGraph(attributePaths = {"shop", "createdBy"})
+    @EntityGraph(attributePaths = {"shop", "createdBy", "confirmedBy", "paidBy"})
     Optional<SettlementBatch> findWithDetailsById(UUID id);
 
     @Override
-    @EntityGraph(attributePaths = {"shop", "createdBy"})
+    @EntityGraph(attributePaths = {"shop", "createdBy", "confirmedBy", "paidBy"})
     Page<SettlementBatch> findAll(Specification<SettlementBatch> spec, Pageable pageable);
 }
