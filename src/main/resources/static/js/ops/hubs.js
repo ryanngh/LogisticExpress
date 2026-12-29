@@ -1238,6 +1238,7 @@
             lng: Number(hub.lng),
             title: hub.name,
             subtitle: hub.code,
+            externalUrl: global.leMap.buildGoogleMapsPinUrl(hub.lat, hub.lng, hub.addressText || hub.name),
             color: hub.level === 'REGIONAL_HUB' ? '#DC2626' : '#0D9488',
             zoom: 15,
             openPopup: false

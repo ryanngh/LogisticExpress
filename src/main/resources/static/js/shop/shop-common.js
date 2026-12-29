@@ -373,9 +373,22 @@
             });
         });
 
+        const a6ModalEl = document.getElementById('shopA6LabelModal');
+        if (a6ModalEl) {
+            a6ModalEl.addEventListener('show.bs.modal', function () {
+                document.body.classList.remove('le-print-a4');
+                document.body.classList.add('le-print-a6');
+            });
+            a6ModalEl.addEventListener('hidden.bs.modal', function () {
+                document.body.classList.remove('le-print-a6');
+            });
+        }
+
         const printBtn = document.getElementById('btn-a6-print-now');
         if (printBtn) {
             printBtn.addEventListener('click', function () {
+                document.body.classList.remove('le-print-a4');
+                document.body.classList.add('le-print-a6');
                 global.print();
             });
         }

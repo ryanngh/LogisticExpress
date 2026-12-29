@@ -63,6 +63,14 @@ public class OptimizationBatch {
     @Column(name = "time_window_violations", nullable = false)
     private Integer timeWindowViolations = 0;
 
+    @Builder.Default
+    @Column(name = "shift_start_time", nullable = false, length = 8)
+    private String shiftStartTime = "08:00";
+
+    // ponytail: JSON TEXT column instead of a batch_unassigned_shipments table; normalize when SQL reporting by reason_code is needed
+    @Column(name = "unassigned_shipments_json", columnDefinition = "TEXT")
+    private String unassignedShipmentsJson;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by", nullable = false, updatable = false)
     private User createdBy;

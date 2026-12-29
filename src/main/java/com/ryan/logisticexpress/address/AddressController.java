@@ -176,4 +176,16 @@ public class AddressController {
     ) {
         return ResponseEntity.ok(addressService.updateAddressCoordinates(id, request.lat(), request.lng()));
     }
+
+    @PostMapping("/api/ops/addresses/{id}/regeocode")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public ResponseEntity<RegeocodeAddressResponse> regeocodeAddress(@PathVariable UUID id) {
+        return ResponseEntity.ok(addressService.regeocodeAddress(id));
+    }
+
+    @PostMapping("/api/ops/addresses/regeocode-stale")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
+    public ResponseEntity<Map<String, Integer>> regeocodeStaleAddresses() {
+        return ResponseEntity.ok(addressService.regeocodeAllStaleAddresses(50));
+    }
 }

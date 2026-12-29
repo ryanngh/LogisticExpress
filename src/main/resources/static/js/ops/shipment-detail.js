@@ -11,8 +11,11 @@
     let podModalInstance = null;
     let pinMapCtrl = null;
     let currentPinMode = 'delivery';
+    let isEditingPin = false;
+    const autoRegeocodedIds = new Set();
     const pinState = {
         canEditCoords: false,
+        canRegeocode: false,
         pickup: { addrId: '', lat: null, lng: null, wardLat: null, wardLng: null, text: '' },
         delivery: { addrId: '', lat: null, lng: null, wardLat: null, wardLng: null, text: '' }
     };
@@ -603,9 +606,17 @@
         return isNaN(n) ? null : n;
     }
 
+    function isWardCentroid(info) {
+        if (!info || info.lat == null || info.lng == null || info.wardLat == null || info.wardLng == null) {
+            return false;
+        }
+        return Math.abs(info.lat - info.wardLat) < 1e-5 && Math.abs(info.lng - info.wardLng) < 1e-5;
+    }
+
     function initShipmentPinMap(mainEl) {
         if (!mainEl) return;
         pinState.canEditCoords = mainEl.getAttribute('data-can-edit-coords') === 'true';
+        pinState.canRegeocode = mainEl.getAttribute('data-can-regeocode') === 'true';
         pinState.pickup = {
             addrId: mainEl.getAttribute('data-pickup-addr-id') || '',
             lat: parseNumOrNull(mainEl.getAttribute('data-pickup-lat')),
@@ -644,6 +655,32 @@
                 document.getElementById('shipment-pin-map')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
             });
         });
+        document.getElementById('btn-shipment-regeocode')?.addEventListener('click', async function () {
+            const btn = this;
+            btn.disabled = true;
+            try {
+                if (currentPinMode === 'both') {
+                    await regeocodeSide('pickup', false);
+                    await regeocodeSide('delivery', false);
+                } else {
+                    await regeocodeSide(currentPinMode === 'pickup' ? 'pickup' : 'delivery', false);
+                }
+            } finally {
+                btn.disabled = false;
+            }
+        });
+        document.getElementById('btn-shipment-edit-pin')?.addEventListener('click', function () {
+            if (!pinState.canEditCoords) return;
+            if (currentPinMode === 'both') {
+                currentPinMode = 'delivery';
+                document.querySelectorAll('[data-pin-mode]').forEach(function (b) {
+                    b.classList.toggle('is-active', b.getAttribute('data-pin-mode') === currentPinMode);
+                });
+            }
+            isEditingPin = !isEditingPin;
+            this.classList.toggle('is-active', isEditingPin);
+            renderShipmentPinMap();
+        });
         document.getElementById('btn-smc-use-ward')?.addEventListener('click', function () {
             const side = document.getElementById('smc-side')?.value || 'delivery';
             const info = pinState[side];
@@ -655,14 +692,70 @@
         document.getElementById('smc-coord-form')?.addEventListener('submit', handleSaveMissingCoords);
 
         renderShipmentPinMap();
+        maybeAutoRegeocode('delivery');
+    }
+
+    function maybeAutoRegeocode(side) {
+        const info = pinState[side];
+        if (!pinState.canRegeocode || !info || !info.addrId || !isWardCentroid(info)) return;
+        if (autoRegeocodedIds.has(info.addrId)) return;
+        autoRegeocodedIds.add(info.addrId);
+        regeocodeSide(side, true);
+    }
+
+    async function regeocodeSide(side, silent) {
+        const info = pinState[side];
+        if (!info || !info.addrId) return;
+        try {
+            const res = await global.apiFetch('/api/ops/addresses/' + encodeURIComponent(info.addrId) + '/regeocode', {
+                method: 'POST'
+            });
+            if (!res.ok) {
+                if (!silent) showToast('Chưa tìm được tọa độ chi tiết hơn; Admin có thể bấm Chỉnh ghim để kéo ghim thủ công.', 'warning');
+                return;
+            }
+            const data = await res.json();
+            if (data && data.geocoded && data.address && data.address.lat != null && data.address.lng != null) {
+                info.lat = Number(data.address.lat);
+                info.lng = Number(data.address.lng);
+                showToast('Đã cập nhật tọa độ chính xác cho địa chỉ.');
+                renderShipmentPinMap();
+            } else if (!silent) {
+                showToast('Chưa tìm được tọa độ chi tiết hơn; Admin có thể bấm Chỉnh ghim để kéo ghim thủ công.', 'warning');
+            }
+        } catch (_) {
+            if (!silent) showToast('Lỗi kết nối máy chủ khi định vị lại địa chỉ.', 'danger');
+        }
     }
 
     function switchPinMode(mode) {
         currentPinMode = mode || 'delivery';
+        isEditingPin = false;
+        document.getElementById('btn-shipment-edit-pin')?.classList.remove('is-active');
         document.querySelectorAll('[data-pin-mode]').forEach(function (b) {
             b.classList.toggle('is-active', b.getAttribute('data-pin-mode') === currentPinMode);
         });
         renderShipmentPinMap();
+        if (currentPinMode === 'pickup') {
+            maybeAutoRegeocode('pickup');
+        } else if (currentPinMode === 'delivery') {
+            maybeAutoRegeocode('delivery');
+        }
+    }
+
+    function updateCoordHint(targetSide, target) {
+        const hintEl = document.getElementById('shipment-coord-hint');
+        if (!hintEl) return;
+        if (isEditingPin && pinState.canEditCoords && currentPinMode !== 'both') {
+            hintEl.textContent = 'Kéo ghim trên bản đồ hoặc nhập Vĩ độ/Kinh độ bên dưới rồi bấm Lưu tọa độ GPS.';
+            hintEl.classList.remove('d-none');
+        } else if (currentPinMode !== 'both' && isWardCentroid(target)) {
+            hintEl.textContent = 'Ghim hiện tại đang ở tâm Phường/Xã (tọa độ ước lượng). Bấm "Định vị lại" để lấy tọa độ chính xác theo địa chỉ.';
+            hintEl.classList.remove('d-none');
+        } else {
+            hintEl.textContent = '';
+            hintEl.classList.add('d-none');
+        }
     }
 
     async function renderShipmentPinMap() {
@@ -691,16 +784,17 @@
         }
 
         if (currentPinMode === 'both') {
+            updateCoordHint(targetSide, target);
             const points = [];
             if (p.lat != null && p.lng != null) points.push([p.lat, p.lng]);
             if (d.lat != null && d.lng != null) points.push([d.lat, d.lng]);
             if (points.length === 0) {
-                await global.leMap.renderPinMap(container, { lat: null, lng: null });
+                await global.leMap.renderPinMap(container, { lat: null, lng: null, tileStyle: 'street' });
                 updateMissingCoordBox('delivery', d);
                 return;
             }
             if (missingBox) missingBox.classList.add('d-none');
-            pinMapCtrl = await global.leMap.createMap(container, { center: points[0], zoom: 12 });
+            pinMapCtrl = await global.leMap.createMap(container, { center: points[0], zoom: 12, tileStyle: 'street' });
             if (!pinMapCtrl) return;
             const esc = global.opsCommon.escapeHtml;
             if (p.lat != null && p.lng != null) {
@@ -733,7 +827,9 @@
         }
 
         updateMissingCoordBox(targetSide, target);
+        updateCoordHint(targetSide, target);
         const labelTitle = targetSide === 'pickup' ? 'Điểm lấy hàng' : 'Điểm giao hàng';
+        const allowDrag = isEditingPin && pinState.canEditCoords && currentPinMode !== 'both';
         pinMapCtrl = await global.leMap.renderPinMap(container, {
             lat: target.lat,
             lng: target.lng,
@@ -742,7 +838,16 @@
             color: targetSide === 'pickup' ? '#0D9488' : '#DC2626',
             label: targetSide === 'pickup' ? 'L' : 'G',
             externalUrl: global.leMap.buildGoogleMapsPinUrl(target.lat, target.lng, target.text),
-            zoom: 15
+            zoom: 15,
+            tileStyle: 'street',
+            draggable: allowDrag,
+            openPopup: !allowDrag,
+            onDragEnd: allowDrag ? function (newLat, newLng) {
+                const latInput = document.getElementById('smc-lat');
+                const lngInput = document.getElementById('smc-lng');
+                if (latInput) latInput.value = Number(newLat).toFixed(6);
+                if (lngInput) lngInput.value = Number(newLng).toFixed(6);
+            } : undefined
         });
     }
 
@@ -750,16 +855,19 @@
         const box = document.getElementById('shipment-missing-coord-box');
         if (!box) return;
         const missing = !info || info.lat == null || info.lng == null;
-        if (!missing || !pinState.canEditCoords || !info.addrId) {
+        const showForEdit = isEditingPin && pinState.canEditCoords && info && info.addrId;
+        if ((!missing && !showForEdit) || !pinState.canEditCoords || !info || !info.addrId) {
             box.classList.add('d-none');
             return;
         }
         box.classList.remove('d-none');
-        document.getElementById('smc-title').textContent = (side === 'pickup' ? 'Địa chỉ lấy hàng' : 'Địa chỉ giao hàng') + ' chưa có tọa độ GPS';
+        document.getElementById('smc-title').textContent = showForEdit
+            ? 'Chỉnh tọa độ GPS thủ công'
+            : ((side === 'pickup' ? 'Địa chỉ lấy hàng' : 'Địa chỉ giao hàng') + ' chưa có tọa độ GPS');
         document.getElementById('smc-address-id').value = info.addrId;
         document.getElementById('smc-side').value = side;
-        document.getElementById('smc-lat').value = '';
-        document.getElementById('smc-lng').value = '';
+        document.getElementById('smc-lat').value = info.lat != null ? Number(info.lat).toFixed(6) : '';
+        document.getElementById('smc-lng').value = info.lng != null ? Number(info.lng).toFixed(6) : '';
         document.getElementById('smc-error')?.classList.add('d-none');
         const wardBtn = document.getElementById('btn-smc-use-ward');
         if (wardBtn) {
@@ -800,6 +908,8 @@
             const updated = await res.json();
             pinState[side].lat = Number(updated.lat);
             pinState[side].lng = Number(updated.lng);
+            isEditingPin = false;
+            document.getElementById('btn-shipment-edit-pin')?.classList.remove('is-active');
             showToast('Đã cập nhật tọa độ GPS cho địa chỉ.');
             renderShipmentPinMap();
         } catch (_) {

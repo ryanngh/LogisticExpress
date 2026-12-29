@@ -6,6 +6,7 @@ import com.google.ortools.Loader;
 import com.google.ortools.constraintsolver.*;
 import com.google.protobuf.Duration;
 import com.ryan.logisticexpress.address.entity.Address;
+import com.ryan.logisticexpress.address.service.AddressService;
 import com.ryan.logisticexpress.analytics.service.OpsDashboardRealtimePublisher;
 import com.ryan.logisticexpress.common.exception.BadRequestException;
 import com.ryan.logisticexpress.common.exception.ForbiddenException;
@@ -92,6 +93,9 @@ public class VrptwSolverService {
 
     @Autowired(required = false)
     private HubScopeService hubScopeService;
+
+    @Autowired(required = false)
+    private AddressService addressService;
 
     public VrptwSolverService(
             ShipmentRepository shipmentRepository,
@@ -215,6 +219,13 @@ public class VrptwSolverService {
             throw new BadRequestException("NO_SHIPMENTS_AT_HUB", "No AT_DEST_HUB shipments available for optimization");
         }
 
+        if (addressService != null) {
+            addressService.regeocodeStaleAddresses(
+                    candidates.stream().map(Shipment::getDeliveryAddress).toList(),
+                    25
+            );
+        }
+
         List<User> shippers = resolveAvailableShippers(hub.getId(), request != null ? request.shipperIds() : null);
         if (shippers.isEmpty()) {
             throw new BadRequestException("NO_SHIPPERS_AVAILABLE", "No active shippers available at hub " + hub.getCode());
@@ -285,6 +296,8 @@ public class VrptwSolverService {
                 .vehiclesUsed(solverOutput.vehiclesUsed)
                 .totalDurationMinutes(solverOutput.totalDurationMinutes)
                 .timeWindowViolations(solverOutput.timeWindowViolations)
+                .shiftStartTime(shiftStart.toString())
+                .unassignedShipmentsJson(allUnassigned.isEmpty() ? null : serializeUnassigned(allUnassigned))
                 .createdBy(actor)
                 .build());
 
@@ -386,7 +399,7 @@ public class VrptwSolverService {
                 : deliveryStopRepository.findByRouteIdInOrderByStopSequenceAsc(routeIds).stream()
                         .collect(Collectors.groupingBy(s -> s.getRoute().getId()));
 
-        LocalTime defaultShiftStart = LocalTime.of(8, 0);
+        LocalTime shiftStart = parseShiftStart(batch.getShiftStartTime());
         List<PlannedRouteDto> routeDtos = new ArrayList<>();
         List<Shipment> batchShipments = new ArrayList<>();
         for (DispatchRoute route : routes) {
@@ -421,7 +434,7 @@ public class VrptwSolverService {
                                 sh.getTrackingCode(),
                                 stop.getStopSequence(),
                                 stop.getPlannedEtaMinutes(),
-                                formatEtaLabel(defaultShiftStart, stop.getPlannedEtaMinutes()),
+                                formatEtaLabel(shiftStart, stop.getPlannedEtaMinutes()),
                                 stop.getTimeWindowStartMin(),
                                 stop.getTimeWindowEndMin(),
                                 wardCode,
@@ -432,20 +445,29 @@ public class VrptwSolverService {
                                 sh.getChargeableWeightGram(),
                                 sh.getReceiverName(),
                                 wardName,
-                                formatWindowLabel(defaultShiftStart, stop.getTimeWindowStartMin(), stop.getTimeWindowEndMin()),
+                                formatWindowLabel(shiftStart, stop.getTimeWindowStartMin(), stop.getTimeWindowEndMin()),
                                 stop.getStopStatus().name()
                         );
                     })
                     .toList();
-            routeDtos.add(toPlannedRouteDto(route, route.getShipper(), batch.getHub(), roundTripDuration, defaultShiftStart, stopDtos));
+            routeDtos.add(toPlannedRouteDto(route, route.getShipper(), batch.getHub(), roundTripDuration, shiftStart, stopDtos));
         }
 
-        List<String> warnings = new ArrayList<>();
-        if (batch.getUnassignedOrders() != null && batch.getUnassignedOrders() > 0) {
-            warnings.add("Có " + batch.getUnassignedOrders() + " đơn chưa được phân bổ trong lô tối ưu này.");
-        }
-        if (batch.getTimeWindowViolations() != null && batch.getTimeWindowViolations() > 0) {
-            warnings.add("Phát hiện " + batch.getTimeWindowViolations() + " vi phạm khung giờ giao hàng.");
+        List<UnassignedShipmentDto> unassigned = deserializeUnassigned(batch.getUnassignedShipmentsJson());
+        List<UUID> unassignedIds = unassigned.stream().map(UnassignedShipmentDto::shipmentId).toList();
+        int assignedCount = batch.getAssignedOrders() != null ? batch.getAssignedOrders() : 0;
+        int violationsCount = batch.getTimeWindowViolations() != null ? batch.getTimeWindowViolations() : 0;
+        List<String> warnings;
+        if (!unassigned.isEmpty()) {
+            warnings = buildConstraintWarnings(unassigned, violationsCount, assignedCount + unassigned.size(), assignedCount);
+        } else {
+            warnings = new ArrayList<>();
+            if (batch.getUnassignedOrders() != null && batch.getUnassignedOrders() > 0) {
+                warnings.add("Có " + batch.getUnassignedOrders() + " đơn chưa được phân bổ trong lô tối ưu này.");
+            }
+            if (violationsCount > 0) {
+                warnings.add("Phát hiện " + violationsCount + " vi phạm khung giờ giao hàng.");
+            }
         }
 
         return OptimizationBatchResponse.fromSummary(
@@ -454,11 +476,43 @@ public class VrptwSolverService {
                 BigDecimal.valueOf(hubCoords[1]).setScale(6, RoundingMode.HALF_UP),
                 buildWardClusters(batchShipments),
                 routeDtos,
-                List.of(),
-                defaultShiftStart.toString(),
-                List.of(),
+                unassignedIds,
+                shiftStart.toString(),
+                unassigned,
                 warnings
         );
+    }
+
+    private LocalTime parseShiftStart(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return LocalTime.of(8, 0);
+        }
+        try {
+            return LocalTime.parse(raw.trim());
+        } catch (Exception ex) {
+            return LocalTime.of(8, 0);
+        }
+    }
+
+    private String serializeUnassigned(List<UnassignedShipmentDto> list) {
+        try {
+            return objectMapper.writeValueAsString(list);
+        } catch (Exception ex) {
+            log.warn("Failed to serialize unassigned shipments JSON: {}", ex.getMessage());
+            return null;
+        }
+    }
+
+    private List<UnassignedShipmentDto> deserializeUnassigned(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            return Arrays.asList(objectMapper.readValue(json, UnassignedShipmentDto[].class));
+        } catch (Exception ex) {
+            log.warn("Failed to deserialize unassigned shipments JSON: {}", ex.getMessage());
+            return List.of();
+        }
     }
 
     private SolverOutput solveWithBoundedExecutor(

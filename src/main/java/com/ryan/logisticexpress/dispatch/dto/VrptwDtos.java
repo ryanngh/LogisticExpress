@@ -164,7 +164,7 @@ public final class VrptwDtos {
                     clusters,
                     routes,
                     unassignedShipmentIds,
-                    "08:00",
+                    batch.getShiftStartTime(),
                     List.of(),
                     List.of()
             );

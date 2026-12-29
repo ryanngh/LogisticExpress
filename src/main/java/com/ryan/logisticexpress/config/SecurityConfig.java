@@ -111,6 +111,8 @@ public class SecurityConfig {
                         .requestMatchers("/ops/reports", "/ops/reports/**").hasAnyRole("ADMIN", "ACCOUNTANT")
                         .requestMatchers("/ops/fleet", "/ops/fleet/**", "/api/ops/dispatch/**").hasAnyRole("ADMIN", "DISPATCHER")
                         .requestMatchers("/ops/hubs", "/ops/hubs/**").hasAnyRole("ADMIN", "DISPATCHER")
+                        .requestMatchers(HttpMethod.POST, "/api/ops/addresses/regeocode-stale").hasAnyRole("ADMIN", "DISPATCHER")
+                        .requestMatchers(HttpMethod.POST, "/api/ops/addresses/*/regeocode").hasAnyRole("ADMIN", "DISPATCHER")
                         .requestMatchers("/ops/addresses", "/ops/addresses/**", "/api/ops/addresses/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/ops/users", "/api/ops/users/**").hasAnyRole("ADMIN", "DISPATCHER", "ACCOUNTANT")
                         .requestMatchers(HttpMethod.PUT, "/api/ops/users/*/staff-profile").hasAnyRole("ADMIN", "DISPATCHER")

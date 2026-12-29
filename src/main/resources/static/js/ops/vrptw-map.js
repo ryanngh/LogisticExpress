@@ -1089,6 +1089,30 @@
         document.getElementById('btn-vrptw-fit-map')?.addEventListener('click', function () {
             if (mapCtrl && currentBounds.length > 0) mapCtrl.fitBounds(currentBounds, 36);
         });
+        document.getElementById('btn-vrptw-regeocode-stale')?.addEventListener('click', async function () {
+            const btn = this;
+            btn.disabled = true;
+            try {
+                const res = await global.apiFetch('/api/ops/addresses/regeocode-stale', { method: 'POST' });
+                if (!res.ok) {
+                    showFleetAlert('danger', 'Không thể định vị lại tọa độ GPS.');
+                    return;
+                }
+                const data = await res.json();
+                const updated = Number(data && data.updated || 0);
+                const scanned = Number(data && data.scanned || 0);
+                if (updated > 0) {
+                    showFleetAlert('success', 'Đã cập nhật tọa độ chính xác cho ' + updated + '/' + scanned + ' địa chỉ.');
+                    await loadLatestBatch();
+                } else {
+                    showFleetAlert('info', 'Tất cả địa chỉ đã có tọa độ hoặc chưa tìm được tọa độ chi tiết hơn.');
+                }
+            } catch (_) {
+                showFleetAlert('danger', 'Lỗi kết nối máy chủ khi định vị lại GPS.');
+            } finally {
+                btn.disabled = false;
+            }
+        });
 
         document.getElementById('btn-confirm-cancel-route')?.addEventListener('click', confirmCancelPlannedRoute);
         document.getElementById('btn-open-manual-dispatch')?.addEventListener('click', openManualDispatchModal);

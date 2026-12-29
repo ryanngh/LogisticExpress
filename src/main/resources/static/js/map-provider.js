@@ -319,11 +319,11 @@
             zoomControl: true
         });
 
-        const useStreetTiles = opts.tileStyle === 'street';
-        L.tileLayer(useStreetTiles ? STREET_TILE_URL : MINIMAL_TILE_URL, {
-            attribution: useStreetTiles ? STREET_ATTRIBUTION : MINIMAL_ATTRIBUTION,
+        const useMinimalTiles = opts.tileStyle === 'minimal';
+        L.tileLayer(useMinimalTiles ? MINIMAL_TILE_URL : STREET_TILE_URL, {
+            attribution: useMinimalTiles ? MINIMAL_ATTRIBUTION : STREET_ATTRIBUTION,
             minZoom: minZoom,
-            maxNativeZoom: useStreetTiles ? 19 : 16,
+            maxNativeZoom: useMinimalTiles ? 16 : 19,
             maxZoom: maxZoom
         }).addTo(map);
 
@@ -1312,10 +1312,10 @@
             return null;
         }
 
-        const externalUrl = opts.externalUrl || buildGoogleMapsPinUrl(lat, lng, opts.title);
+        const externalUrl = opts.externalUrl || buildGoogleMapsPinUrl(lat, lng, opts.subtitle || opts.title);
         const cfg = getProviderConfig();
         if (cfg.mode === 'google' || cfg.mode === 'goong' || cfg.mode === 'carto_leaflet') {
-            const ctrl = await createMap(container, { center: [lat, lng], zoom: opts.zoom || 15 });
+            const ctrl = await createMap(container, { center: [lat, lng], zoom: opts.zoom || 15, tileStyle: opts.tileStyle });
             if (ctrl && ctrl.mode !== 'embed_only') {
                 const defaultPopup = '<strong>' + escapeHtml(opts.title || 'Vị trí đã chọn') + '</strong>'
                     + (opts.subtitle ? '<br><span style="color:#475569;font-size:12px;">' + escapeHtml(opts.subtitle) + '</span>' : '')
@@ -1329,6 +1329,8 @@
                     color: opts.color || '#DC2626',
                     shape: opts.shape || 'circle',
                     size: 24,
+                    draggable: !!opts.draggable,
+                    onDragEnd: opts.onDragEnd,
                     popupHtml: opts.popupHtml || defaultPopup
                 });
                 if (opts.openPopup !== false) {

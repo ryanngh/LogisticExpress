@@ -260,4 +260,12 @@ public final class AddressNormalizationDtos {
             BigDecimal lng
     ) {
     }
+
+    public record RegeocodeAddressResponse(
+            AddressResponse address,
+            boolean geocoded,
+            String provider,
+            boolean isWardFallback
+    ) {
+    }
 }

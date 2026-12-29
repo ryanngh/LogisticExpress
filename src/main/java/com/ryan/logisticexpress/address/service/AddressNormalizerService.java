@@ -18,6 +18,7 @@ import com.ryan.logisticexpress.common.exception.BadRequestException;
 import com.ryan.logisticexpress.common.exception.ConflictException;
 import com.ryan.logisticexpress.common.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -68,6 +69,9 @@ public class AddressNormalizerService {
     private final WardRepository wardRepository;
     private final AdministrativeMappingRepository mappingRepository;
     private final AddressRepository addressRepository;
+
+    @Autowired(required = false)
+    private AddressService addressService;
 
     public String preprocessText(String rawText) {
         if (rawText == null) {
@@ -271,8 +275,16 @@ public class AddressNormalizerService {
         if (request.streetDetail() != null && !request.streetDetail().isBlank()) {
             address.setStreetDetail(request.streetDetail().trim());
         }
-        address.setLat(request.lat() != null ? request.lat() : ward.getCenterLat());
-        address.setLng(request.lng() != null ? request.lng() : ward.getCenterLng());
+        if (request.lat() != null && request.lng() != null) {
+            address.setLat(request.lat());
+            address.setLng(request.lng());
+        } else {
+            BigDecimal[] geocoded = addressService != null
+                    ? addressService.resolveCoordinatesForSnapshot(address.getStreetDetail(), ward, province)
+                    : null;
+            address.setLat(geocoded != null ? geocoded[0] : ward.getCenterLat());
+            address.setLng(geocoded != null ? geocoded[1] : ward.getCenterLng());
+        }
         address.setMatchScore(new BigDecimal("1.000"));
         address.setNormalizationStatus(NormalizationStatus.VERIFIED);
         address.setVerifiedBy(reviewerUserId);

@@ -1661,29 +1661,85 @@ button.le-cod-kpi-card:hover {
     page: a4doc;
   }
 
-  body:not(.le-print-a4) {
+  body.le-print-a6 {
     page: a6label;
   }
 
-  body:not(.le-print-a4) * {
-    visibility: hidden !important;
+  body.le-print-a6 > *:not(#shopA6LabelModal) {
+    display: none !important;
   }
 
-  body:not(.le-print-a4) #shop-a6-print-area,
-  body:not(.le-print-a4) #shop-a6-print-area * {
-    visibility: visible !important;
+  body.le-print-a6 #shopA6LabelModal {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    opacity: 1 !important;
+    background: transparent !important;
   }
 
-  body:not(.le-print-a4) #shop-a6-print-area {
-    position: fixed !important;
-    top: 0 !important;
-    left: 0 !important;
+  body.le-print-a6 #shopA6LabelModal .modal-dialog {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    transform: none !important;
+  }
+
+  body.le-print-a6 #shopA6LabelModal .modal-content {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+  }
+
+  body.le-print-a6 #shopA6LabelModal .modal-header,
+  body.le-print-a6 #shopA6LabelModal .modal-footer {
+    display: none !important;
+  }
+
+  body.le-print-a6 #shopA6LabelModal .modal-body {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+  }
+
+  body.le-print-a6 #shop-a6-print-area {
+    position: static !important;
+    display: block !important;
     margin: 0 !important;
     width: 105mm !important;
     max-width: 105mm !important;
-    min-height: 146mm !important;
+    min-height: 144mm !important;
+    max-height: 147mm !important;
+    padding: 4.5mm !important;
+    box-sizing: border-box !important;
     border: 1.5px solid #000000 !important;
     box-shadow: none !important;
+    overflow: hidden !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
   body.le-print-a4 > *:not(#shop-settlement-print-sheet) {

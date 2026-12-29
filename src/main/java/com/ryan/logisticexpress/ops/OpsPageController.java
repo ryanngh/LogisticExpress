@@ -1,6 +1,7 @@
 package com.ryan.logisticexpress.ops;
 
 import com.ryan.logisticexpress.address.dto.AddressResponse;
+import com.ryan.logisticexpress.address.service.AddressService;
 import com.ryan.logisticexpress.common.exception.ForbiddenException;
 import com.ryan.logisticexpress.config.ShipmentLimitsProperties;
 import com.ryan.logisticexpress.dispatch.service.DispatchService;
@@ -70,6 +71,9 @@ public class OpsPageController {
 
     @Autowired(required = false)
     private ShipmentLimitsProperties shipmentLimitsProperties;
+
+    @Autowired(required = false)
+    private AddressService addressService;
 
     private ShipmentLimitsProperties limits() {
         return shipmentLimitsProperties != null ? shipmentLimitsProperties : DEFAULT_LIMITS;
@@ -161,6 +165,14 @@ public class OpsPageController {
             model.addAttribute("canRescueOps", shipment.currentStatus() == ShipmentStatus.ON_HOLD_FOR_RETURN && isAdminOrDispatcher);
             model.addAttribute("pickupAddressText", formatAddress(shipment.pickupAddress()));
             model.addAttribute("deliveryAddressText", formatAddress(shipment.deliveryAddress()));
+            BigDecimal[] pickupWardCenter = (addressService != null && shipment.pickupAddress() != null)
+                    ? addressService.getWardCenter(shipment.pickupAddress().wardCode()) : null;
+            BigDecimal[] deliveryWardCenter = (addressService != null && shipment.deliveryAddress() != null)
+                    ? addressService.getWardCenter(shipment.deliveryAddress().wardCode()) : null;
+            model.addAttribute("pickupWardLat", pickupWardCenter != null ? pickupWardCenter[0] : null);
+            model.addAttribute("pickupWardLng", pickupWardCenter != null ? pickupWardCenter[1] : null);
+            model.addAttribute("deliveryWardLat", deliveryWardCenter != null ? deliveryWardCenter[0] : null);
+            model.addAttribute("deliveryWardLng", deliveryWardCenter != null ? deliveryWardCenter[1] : null);
 
             model.addAttribute("declaredValueFormatted", formatVnd(shipment.declaredValue()));
             model.addAttribute("codFormatted", formatVnd(cod));

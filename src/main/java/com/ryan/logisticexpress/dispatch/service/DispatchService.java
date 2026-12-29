@@ -1,5 +1,7 @@
 package com.ryan.logisticexpress.dispatch.service;
 
+import com.ryan.logisticexpress.address.entity.Address;
+import com.ryan.logisticexpress.address.service.AddressService;
 import com.ryan.logisticexpress.cod.service.CodLedgerService;
 import com.ryan.logisticexpress.common.exception.BadRequestException;
 import com.ryan.logisticexpress.common.exception.ConflictException;
@@ -94,6 +96,9 @@ public class DispatchService {
 
     @Autowired(required = false)
     private HubScopeService hubScopeService;
+
+    @Autowired(required = false)
+    private AddressService addressService;
 
     public DispatchService(
             DispatchRouteRepository dispatchRouteRepository,
@@ -646,6 +651,33 @@ public class DispatchService {
             }
         }
 
+        List<Shipment> pickupShipments = shipmentService
+                .findShipmentsByPickupShipperAndStatuses(
+                        shipperUserId,
+                        List.of(ShipmentStatus.PICKUP_ASSIGNED, ShipmentStatus.PICKED_UP)
+                );
+
+        List<Shipment> returnShipments = shipmentService
+                .findShipmentsByDeliveryShipperAndStatuses(shipperUserId, List.of(ShipmentStatus.IN_RETURN_TRANSIT));
+
+        if (addressService != null) {
+            List<Address> addressesToCheck = new ArrayList<>();
+            for (List<DeliveryStop> stopList : stopsByRoute.values()) {
+                for (DeliveryStop stop : stopList) {
+                    if (stop.getShipment() != null) {
+                        addressesToCheck.add(stop.getShipment().getDeliveryAddress());
+                    }
+                }
+            }
+            for (Shipment sh : pickupShipments) {
+                addressesToCheck.add(sh.getPickupAddress());
+            }
+            for (Shipment sh : returnShipments) {
+                addressesToCheck.add(sh.getPickupAddress());
+            }
+            addressService.regeocodeStaleAddresses(addressesToCheck, 15);
+        }
+
         List<DispatchRouteResponse> routeResponses = routes.stream()
                 .map(route -> {
                     List<DeliveryStopResponse> stopDtos = stopsByRoute.getOrDefault(route.getId(), List.of()).stream()
@@ -658,18 +690,11 @@ public class DispatchService {
                 })
                 .toList();
 
-        List<ShipmentResponse> pickupTasks = shipmentService
-                .findShipmentsByPickupShipperAndStatuses(
-                        shipperUserId,
-                        List.of(ShipmentStatus.PICKUP_ASSIGNED, ShipmentStatus.PICKED_UP)
-                )
-                .stream()
+        List<ShipmentResponse> pickupTasks = pickupShipments.stream()
                 .map(s -> phoneMaskingService.maskForShipper(s, shipperUserId))
                 .toList();
 
-        List<ShipmentResponse> returnTasks = shipmentService
-                .findShipmentsByDeliveryShipperAndStatuses(shipperUserId, List.of(ShipmentStatus.IN_RETURN_TRANSIT))
-                .stream()
+        List<ShipmentResponse> returnTasks = returnShipments.stream()
                 .map(s -> phoneMaskingService.maskForShipper(s, shipperUserId))
                 .toList();
 

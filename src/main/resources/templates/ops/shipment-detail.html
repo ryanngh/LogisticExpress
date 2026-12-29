@@ -34,13 +34,18 @@
                        data-cod-amount=${shipment != null && shipment.codAmount() != null ? shipment.codAmount() : 0},
                        data-can-rescue-ops=${canRescueOps ? 'true' : 'false'},
                        data-can-edit-coords=${isAdminRole ? 'true' : 'false'},
+                       data-can-regeocode=${(isAdminRole || isDispatcherRole) ? 'true' : 'false'},
                        data-pickup-addr-id=${shipment != null && shipment.pickupAddress() != null ? shipment.pickupAddress().id() : ''},
                        data-pickup-lat=${shipment != null && shipment.pickupAddress() != null && shipment.pickupAddress().lat() != null ? shipment.pickupAddress().lat() : ''},
                        data-pickup-lng=${shipment != null && shipment.pickupAddress() != null && shipment.pickupAddress().lng() != null ? shipment.pickupAddress().lng() : ''},
+                       data-pickup-ward-lat=${pickupWardLat != null ? pickupWardLat : ''},
+                       data-pickup-ward-lng=${pickupWardLng != null ? pickupWardLng : ''},
                        data-pickup-addr-text=${pickupAddressText ?: ''},
                        data-delivery-addr-id=${shipment != null && shipment.deliveryAddress() != null ? shipment.deliveryAddress().id() : ''},
                        data-delivery-lat=${shipment != null && shipment.deliveryAddress() != null && shipment.deliveryAddress().lat() != null ? shipment.deliveryAddress().lat() : ''},
                        data-delivery-lng=${shipment != null && shipment.deliveryAddress() != null && shipment.deliveryAddress().lng() != null ? shipment.deliveryAddress().lng() : ''},
+                       data-delivery-ward-lat=${deliveryWardLat != null ? deliveryWardLat : ''},
+                       data-delivery-ward-lng=${deliveryWardLng != null ? deliveryWardLng : ''},
                        data-delivery-addr-text=${deliveryAddressText ?: ''}">
 
             <!-- Back Link -->
@@ -350,6 +355,14 @@
                                     <button type="button" class="le-segment-subtle-btn" data-pin-mode="pickup">Điểm lấy</button>
                                     <button type="button" class="le-segment-subtle-btn" data-pin-mode="both">Cả hai</button>
                                 </div>
+                                <button th:if="${isAdminRole || isDispatcherRole}" type="button" id="btn-shipment-regeocode" class="le-btn le-btn-tertiary le-btn-sm" title="Tìm lại tọa độ chính xác theo địa chỉ">
+                                    <i data-lucide="locate-fixed" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                    <span>Định vị lại</span>
+                                </button>
+                                <button th:if="${isAdminRole}" type="button" id="btn-shipment-edit-pin" class="le-btn le-btn-tertiary le-btn-sm" title="Kéo ghim hoặc nhập tọa độ GPS">
+                                    <i data-lucide="map-pin" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                    <span>Chỉnh ghim</span>
+                                </button>
                                 <a id="btn-shipment-open-gmaps" href="#" target="_blank" rel="noopener" class="le-btn le-btn-tertiary le-btn-sm text-decoration-none">
                                     <i data-lucide="external-link" style="width:14px;height:14px;" aria-hidden="true"></i>
                                     <span>Google Maps</span>
@@ -358,6 +371,7 @@
                         </div>
 
                         <div id="shipment-pin-map" class="rounded border overflow-hidden" style="height:260px;background:#F8FAFC;"></div>
+                        <div id="shipment-coord-hint" class="small text-muted mt-2 d-none"></div>
 
                         <!-- Coordinate assignment form when selected address has no GPS -->
                         <div id="shipment-missing-coord-box" class="alert alert-warning mt-3 mb-0 d-none">

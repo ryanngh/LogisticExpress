@@ -592,11 +592,15 @@
                     box.dataset.rendered = '1';
                     const latRaw = btn.getAttribute('data-pin-lat');
                     const lngRaw = btn.getAttribute('data-pin-lng');
+                    const latVal = latRaw ? Number(latRaw) : null;
+                    const lngVal = lngRaw ? Number(lngRaw) : null;
+                    const sub = btn.getAttribute('data-pin-sub') || '';
                     await global.leMap.renderPinMap(box, {
-                        lat: latRaw ? Number(latRaw) : null,
-                        lng: lngRaw ? Number(lngRaw) : null,
+                        lat: latVal,
+                        lng: lngVal,
                         title: btn.getAttribute('data-pin-title') || 'Vị trí điểm dừng',
-                        subtitle: btn.getAttribute('data-pin-sub') || '',
+                        subtitle: sub,
+                        externalUrl: global.leMap.buildGoogleMapsPinUrl(latVal, lngVal, sub),
                         zoom: 15,
                         openPopup: false
                     });
