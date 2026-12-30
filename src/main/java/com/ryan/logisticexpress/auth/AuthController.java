@@ -47,12 +47,38 @@ public class AuthController {
             @RequestHeader(value = "User-Agent", required = false) String userAgent
     ) {
         TokenResponse response = authService.registerShop(request, resolveClientIp(httpRequest), userAgent);
-        ResponseCookie accessCookie = authService.createAuthCookie(response.accessToken());
-        ResponseCookie refreshCookie = authService.createRefreshTokenCookie(response.refreshToken());
         rotateCsrfToken(httpRequest, httpResponse);
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .header(HttpHeaders.SET_COOKIE, accessCookie.toString(), refreshCookie.toString())
-                .body(response);
+        if (StringUtils.hasText(response.accessToken()) && StringUtils.hasText(response.refreshToken())) {
+            ResponseCookie accessCookie = authService.createAuthCookie(response.accessToken());
+            ResponseCookie refreshCookie = authService.createRefreshTokenCookie(response.refreshToken());
+            httpResponse.addHeader(HttpHeaders.SET_COOKIE, accessCookie.toString());
+            httpResponse.addHeader(HttpHeaders.SET_COOKIE, refreshCookie.toString());
+            return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @PostMapping("/verify-email")
+    public ResponseEntity<Map<String, String>> verifyEmail(
+            @Valid @RequestBody VerifyEmailRequest request
+    ) {
+        authService.verifyEmail(request.token());
+        return ResponseEntity.ok(Map.of(
+                "status", "VERIFIED",
+                "message", "Email verified successfully"
+        ));
+    }
+
+    @PostMapping("/resend-verification")
+    public ResponseEntity<Map<String, String>> resendVerification(
+            @Valid @RequestBody ForgotPasswordRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        authService.resendEmailVerification(request.email(), resolveClientIp(httpRequest));
+        return ResponseEntity.ok(Map.of(
+                "status", "OK",
+                "message", "If the account is pending verification, a verification email has been sent"
+        ));
     }
 
     @PostMapping("/login")
@@ -66,9 +92,9 @@ public class AuthController {
         ResponseCookie accessCookie = authService.createAuthCookie(response.accessToken());
         ResponseCookie refreshCookie = authService.createRefreshTokenCookie(response.refreshToken());
         rotateCsrfToken(httpRequest, httpResponse);
-        return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, accessCookie.toString(), refreshCookie.toString())
-                .body(response);
+        httpResponse.addHeader(HttpHeaders.SET_COOKIE, accessCookie.toString());
+        httpResponse.addHeader(HttpHeaders.SET_COOKIE, refreshCookie.toString());
+        return ResponseEntity.ok().body(response);
     }
 
     @PostMapping("/logout")
@@ -85,9 +111,9 @@ public class AuthController {
         ResponseCookie clearAccessCookie = authService.createClearCookie();
         ResponseCookie clearRefreshCookie = authService.createClearRefreshTokenCookie();
         rotateCsrfToken(httpRequest, httpResponse);
-        return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, clearAccessCookie.toString(), clearRefreshCookie.toString())
-                .body(Map.of("status", "LOGGED_OUT", "message", "Logged out successfully"));
+        httpResponse.addHeader(HttpHeaders.SET_COOKIE, clearAccessCookie.toString());
+        httpResponse.addHeader(HttpHeaders.SET_COOKIE, clearRefreshCookie.toString());
+        return ResponseEntity.ok().body(Map.of("status", "LOGGED_OUT", "message", "Logged out successfully"));
     }
 
     @PostMapping("/refresh")
@@ -105,9 +131,9 @@ public class AuthController {
         ResponseCookie accessCookie = authService.createAuthCookie(response.accessToken());
         ResponseCookie refreshCookie = authService.createRefreshTokenCookie(response.refreshToken());
         rotateCsrfToken(httpRequest, httpResponse);
-        return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, accessCookie.toString(), refreshCookie.toString())
-                .body(response);
+        httpResponse.addHeader(HttpHeaders.SET_COOKIE, accessCookie.toString());
+        httpResponse.addHeader(HttpHeaders.SET_COOKIE, refreshCookie.toString());
+        return ResponseEntity.ok().body(response);
     }
 
     @PostMapping("/forgot-password")

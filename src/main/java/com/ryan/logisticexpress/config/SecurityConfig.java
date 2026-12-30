@@ -15,6 +15,8 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
@@ -47,7 +49,7 @@ public class SecurityConfig {
     @Autowired
     public SecurityConfig(
             JwtAuthenticationFilter jwtAuthenticationFilter,
-            @Value("${app.cookie.secure:false}") boolean cookieSecure
+            @Value("${app.cookie.secure}") boolean cookieSecure
     ) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.cookieSecure = cookieSecure;
@@ -81,13 +83,16 @@ public class SecurityConfig {
                 )
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.GET, "/login", "/register").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/login", "/register", "/forgot-password", "/verify-email", "/ws/**").permitAll()
                         .requestMatchers(
                                 "/",
+                                "/error",
                                 "/track/**",
                                 "/api/public/**",
                                 "/auth/login",
                                 "/auth/register",
+                                "/auth/verify-email",
+                                "/auth/resend-verification",
                                 "/auth/refresh",
                                 "/auth/logout",
                                 "/auth/forgot-password",
@@ -101,14 +106,21 @@ public class SecurityConfig {
                         .requestMatchers("/auth/change-password").authenticated()
                         .requestMatchers("/shop/**", "/api/shop/**").hasRole("SHOP")
                         .requestMatchers("/shipper/**", "/api/shipper/**").hasRole("SHIPPER")
-                        .requestMatchers("/ops/users/**", "/api/ops/users/**").hasAnyRole("ADMIN", "DISPATCHER")
+                        .requestMatchers("/ops/settings", "/ops/settings/**", "/api/ops/privacy/**").hasRole("ADMIN")
+                        .requestMatchers("/ops/finance", "/ops/finance/**", "/api/ops/cod/**", "/api/ops/rate-cards/**").hasAnyRole("ADMIN", "ACCOUNTANT")
+                        .requestMatchers("/ops/reports", "/ops/reports/**").hasAnyRole("ADMIN", "ACCOUNTANT")
+                        .requestMatchers("/ops/fleet", "/ops/fleet/**", "/api/ops/dispatch/**").hasAnyRole("ADMIN", "DISPATCHER")
+                        .requestMatchers("/ops/hubs", "/ops/hubs/**").hasAnyRole("ADMIN", "DISPATCHER")
+                        .requestMatchers(HttpMethod.POST, "/api/ops/addresses/regeocode-stale").hasAnyRole("ADMIN", "DISPATCHER")
+                        .requestMatchers(HttpMethod.POST, "/api/ops/addresses/*/regeocode").hasAnyRole("ADMIN", "DISPATCHER")
+                        .requestMatchers("/ops/addresses", "/ops/addresses/**", "/api/ops/addresses/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/ops/users", "/api/ops/users/**").hasAnyRole("ADMIN", "DISPATCHER", "ACCOUNTANT")
+                        .requestMatchers(HttpMethod.PUT, "/api/ops/users/*/staff-profile").hasAnyRole("ADMIN", "DISPATCHER")
+                        .requestMatchers("/ops/users", "/ops/users/**", "/api/ops/users/**").hasRole("ADMIN")
                         .requestMatchers("/ops/**", "/api/ops/**").hasAnyRole(
                                 "ADMIN",
                                 "DISPATCHER",
-                                "HUB_STAFF",
-                                "ACCOUNTANT",
-                                "MANAGER",
-                                "CSKH"
+                                "ACCOUNTANT"
                         )
                         .anyRequest().authenticated()
                 )
@@ -128,6 +140,10 @@ public class SecurityConfig {
                         .accessDeniedHandler((request, response, accessEx) -> {
                             if (isApiOrAjaxRequest(request)) {
                                 response.sendError(HttpServletResponse.SC_FORBIDDEN, "Forbidden");
+                            } else if (isOpsUserForOpsPage(request)) {
+                                response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                                request.setAttribute("ops403Message", "Bạn không có quyền truy cập trang hoặc dữ liệu này.");
+                                request.getRequestDispatcher("/ops/403").forward(request, response);
                             } else {
                                 response.sendRedirect("/login?error=forbidden");
                             }
@@ -142,6 +158,20 @@ public class SecurityConfig {
     public static boolean hasBearerAuthorizationHeader(HttpServletRequest request) {
         String header = request.getHeader(HttpHeaders.AUTHORIZATION);
         return StringUtils.hasText(header) && header.startsWith("Bearer ");
+    }
+
+    private static boolean isOpsUserForOpsPage(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        if (uri == null || !uri.startsWith("/ops")) {
+            return false;
+        }
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated()) {
+            return false;
+        }
+        return auth.getAuthorities().stream()
+                .map(a -> a.getAuthority())
+                .anyMatch(r -> "ROLE_ADMIN".equals(r) || "ROLE_DISPATCHER".equals(r) || "ROLE_ACCOUNTANT".equals(r));
     }
 
     private static boolean isApiOrAjaxRequest(HttpServletRequest request) {

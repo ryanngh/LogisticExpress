@@ -1,0 +1,374 @@
+/* Public Portal Styles (Tracking & Shipping Quote) — Stitch Design System */
+
+.le-public-main {
+  flex: 1;
+  background-color: var(--le-surface-alt);
+}
+
+.le-public-hero {
+  background-color: var(--le-surface);
+  border-bottom: 1px solid var(--le-outline);
+  padding: 2.5rem 0;
+}
+
+.le-public-heading {
+  font-size: clamp(1.75rem, 3vw, 2.25rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--le-on-surface);
+  margin: 0;
+}
+
+.le-public-subtitle {
+  margin-top: 0.5rem;
+  font-size: 0.95rem;
+  color: var(--le-ink-body);
+  max-width: 44rem;
+}
+
+.le-public-section {
+  padding: 2.5rem 0 3.5rem;
+}
+
+.le-public-card {
+  background-color: var(--le-surface);
+  border: 1px solid var(--le-outline);
+  border-radius: var(--le-radius-md);
+  box-shadow: var(--le-shadow-card);
+  padding: 1.5rem;
+}
+
+@media (min-width: 768px) {
+  .le-public-card {
+    padding: 1.75rem;
+  }
+}
+
+.le-public-card-accent {
+  border-top: 4px solid var(--le-primary);
+}
+
+.le-public-card-accent.is-delivered {
+  border-top-color: var(--le-success);
+}
+
+/* Tracking Search Bar */
+.le-track-search-wrap {
+  position: relative;
+  flex: 1;
+}
+
+.le-track-search-icon {
+  position: absolute;
+  left: 0.9rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--le-muted);
+  pointer-events: none;
+}
+
+.le-track-input {
+  width: 100%;
+  border: 1px solid var(--le-outline-strong);
+  border-radius: var(--le-radius);
+  background: var(--le-surface);
+  padding: 0.75rem 1rem 0.75rem 2.6rem;
+  font-size: 0.925rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--le-on-surface);
+  transition: border-color var(--le-ease-state), box-shadow var(--le-ease-state);
+}
+
+.le-track-input:focus {
+  outline: none;
+  border-color: var(--le-primary);
+  box-shadow: 0 0 0 3px var(--le-rose-line);
+}
+
+.le-sample-chip {
+  border: 1px solid var(--le-outline);
+  background: var(--le-surface-subtle);
+  color: var(--le-ink-label);
+  border-radius: var(--le-radius-full);
+  padding: 0.25rem 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: all var(--le-ease-state);
+}
+
+.le-sample-chip:hover,
+.le-sample-chip.is-active {
+  border-color: var(--le-rose-line);
+  background: var(--le-rose);
+  color: var(--le-primary-hover);
+}
+
+/* Status Pills */
+.le-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: var(--le-radius-full);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.le-status-pill.is-primary {
+  background: var(--le-rose);
+  border: 1px solid var(--le-rose-line);
+  color: var(--le-primary-hover);
+}
+
+.le-status-pill.is-success {
+  background: var(--le-success-container);
+  border: 1px solid var(--le-success-border);
+  color: var(--le-on-success-container);
+}
+
+.le-status-pill.is-warning {
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #92400E;
+}
+
+.le-status-pill.is-neutral {
+  background: var(--le-surface-subtle);
+  border: 1px solid var(--le-outline);
+  color: var(--le-ink-label);
+}
+
+/* 4-Step Progress Stepper */
+.le-stepper {
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+@media (min-width: 576px) {
+  .le-stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 992px) {
+  .le-stepper {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.le-step-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.le-step-circle {
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: var(--le-surface-subtle);
+  color: var(--le-muted);
+}
+
+.le-step-item.is-done .le-step-circle {
+  background: var(--le-success-container);
+  color: var(--le-on-success-container);
+}
+
+.le-step-item.is-current .le-step-circle {
+  background: var(--le-primary);
+  color: var(--le-on-primary);
+  box-shadow: 0 0 0 4px var(--le-rose);
+}
+
+.le-step-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--le-on-surface);
+  margin: 0;
+}
+
+.le-step-item.is-current .le-step-title {
+  color: var(--le-primary);
+}
+
+.le-step-item.is-pending .le-step-title {
+  color: var(--le-muted);
+}
+
+.le-step-sub {
+  font-size: 0.78rem;
+  color: var(--le-muted);
+  margin: 0.15rem 0 0;
+}
+
+/* Vertical Timeline */
+.le-track-timeline {
+  list-style: none;
+  margin: 1.5rem 0 0;
+  padding: 0 0 0 1.5rem;
+  border-left: 2px solid var(--le-outline);
+}
+
+.le-track-timeline li {
+  position: relative;
+  padding-bottom: 1.4rem;
+}
+
+.le-track-timeline li:last-child {
+  padding-bottom: 0;
+}
+
+.le-track-dot {
+  position: absolute;
+  left: calc(-1.5rem - 7px);
+  top: 0.25rem;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: var(--le-outline-strong);
+  border: 2px solid var(--le-surface);
+}
+
+.le-track-timeline li.is-latest .le-track-dot {
+  background: var(--le-primary);
+  box-shadow: 0 0 0 3px var(--le-rose-line);
+}
+
+.le-track-timeline li.is-latest.is-delivered .le-track-dot {
+  background: var(--le-success);
+  box-shadow: 0 0 0 3px var(--le-success-border);
+}
+
+/* Package Info Rows */
+.le-info-highlight {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  background: var(--le-surface-alt);
+  border-radius: var(--le-radius-sm);
+  padding: 0.65rem 0.9rem;
+}
+
+.le-info-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.45rem 0.25rem;
+  font-size: 0.875rem;
+}
+
+.le-info-row-total {
+  border-top: 1px dashed var(--le-outline-strong);
+  padding-top: 0.9rem;
+  margin-top: 0.5rem;
+}
+
+.le-rose-callout {
+  background: var(--le-rose);
+  border: 1px solid var(--le-rose-line);
+  border-radius: var(--le-radius-md);
+  padding: 1.25rem;
+}
+
+/* Delivered Success Banner */
+.le-delivered-banner {
+  background: var(--le-success-container);
+  border: 1px solid var(--le-success-border);
+  border-radius: var(--le-radius-md);
+  padding: 1rem 1.25rem;
+  color: var(--le-on-success-container);
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+/* Skeleton Shimmer */
+.le-skeleton-line {
+  background: linear-gradient(90deg, #E2E8F0 25%, #F1F5F9 50%, #E2E8F0 75%);
+  background-size: 200% 100%;
+  animation: leShimmer 1.35s infinite linear;
+  border-radius: 6px;
+}
+
+@keyframes leShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* Quote Form Controls */
+.le-form-section-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--le-outline);
+  color: var(--le-wine);
+  font-size: 0.925rem;
+  font-weight: 700;
+}
+
+.le-field-label {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--le-ink-label);
+}
+
+.le-field-control {
+  width: 100%;
+  border: 1px solid var(--le-outline-strong);
+  border-radius: var(--le-radius);
+  background: var(--le-surface);
+  padding: 0.6rem 0.85rem;
+  font-size: 0.875rem;
+  color: var(--le-on-surface);
+}
+
+.le-field-control:focus {
+  outline: none;
+  border-color: var(--le-primary);
+  box-shadow: 0 0 0 3px var(--le-rose-line);
+}
+
+.le-service-radio {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  cursor: pointer;
+  border: 1px solid var(--le-outline-strong);
+  border-radius: var(--le-radius);
+  padding: 0.65rem 0.9rem;
+  background: var(--le-surface);
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--le-ink-label);
+  transition: all var(--le-ease-state);
+}
+
+.le-service-radio:has(input:checked) {
+  border-color: var(--le-primary);
+  background: var(--le-rose);
+  color: var(--le-wine);
+}
+
+.le-service-radio input {
+  accent-color: var(--le-primary);
+}
+
+.le-volume-hint {
+  background: var(--le-rose);
+  border: 1px solid var(--le-rose-line);
+  border-radius: var(--le-radius-sm);
+  padding: 0.65rem 0.95rem;
+  font-size: 0.825rem;
+  color: var(--le-wine);
+}

@@ -1,7 +1,7 @@
 package com.ryan.logisticexpress.pricing;
 
-import com.ryan.logisticexpress.pricing.dto.ServiceTypeRequest;
-import com.ryan.logisticexpress.pricing.dto.ServiceTypeResponse;
+import com.ryan.logisticexpress.pricing.dto.*;
+import com.ryan.logisticexpress.pricing.enums.ZoneType;
 import com.ryan.logisticexpress.pricing.service.PricingEngineService;
 import com.ryan.logisticexpress.shipment.enums.FailureReasonCode;
 import jakarta.validation.Valid;
@@ -24,6 +24,47 @@ public class PricingController {
     @GetMapping({"/api/public/service-types", "/api/ops/service-types"})
     public ResponseEntity<List<ServiceTypeResponse>> listServiceTypes() {
         return ResponseEntity.ok(pricingEngineService.listServiceTypes());
+    }
+
+    @PostMapping("/api/public/quote")
+    public ResponseEntity<QuoteResponse> calculateQuote(@Valid @RequestBody QuoteRequest request) {
+        return ResponseEntity.ok(pricingEngineService.calculateQuote(request));
+    }
+
+    @GetMapping("/api/public/rate-cards")
+    public ResponseEntity<List<RateCardResponse>> listPublicActiveRateCards(
+            @RequestParam(required = false) UUID serviceTypeId,
+            @RequestParam(required = false) ZoneType zoneType
+    ) {
+        return ResponseEntity.ok(pricingEngineService.listRateCards(serviceTypeId, zoneType, true));
+    }
+
+    @GetMapping("/api/ops/rate-cards")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACCOUNTANT')")
+    public ResponseEntity<List<RateCardResponse>> listRateCards(
+            @RequestParam(required = false) UUID serviceTypeId,
+            @RequestParam(required = false) ZoneType zoneType,
+            @RequestParam(required = false) Boolean activeOnly
+    ) {
+        return ResponseEntity.ok(pricingEngineService.listRateCards(serviceTypeId, zoneType, activeOnly));
+    }
+
+    @PostMapping("/api/ops/rate-cards")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<RateCardResponse> createRateCard(@Valid @RequestBody CreateRateCardRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(pricingEngineService.createRateCard(request));
+    }
+
+    @PostMapping("/api/ops/rate-cards/{id}/activate")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<RateCardResponse> activateRateCard(@PathVariable UUID id) {
+        return ResponseEntity.ok(pricingEngineService.activateRateCard(id));
+    }
+
+    @PostMapping("/api/ops/rate-cards/{id}/deactivate")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<RateCardResponse> deactivateRateCard(@PathVariable UUID id) {
+        return ResponseEntity.ok(pricingEngineService.deactivateRateCard(id));
     }
 
     @PostMapping("/api/ops/service-types")

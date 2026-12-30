@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+
+<!-- Desktop Preview Pill -->
+<div th:fragment="desktopHint" class="le-ship-desktop-hint">
+    <i data-lucide="smartphone" style="width:14px;height:14px;color:var(--le-primary);" aria-hidden="true"></i>
+    <span>UTE Express Driver · Giao diện Mobile cho Shipper</span>
+</div>
+
+<!-- Sticky Courier Topbar -->
+<header th:fragment="topbar(subtitle, showScanButton)" class="le-ship-topbar">
+    <div class="d-flex align-items-center justify-content-between gap-2">
+        <div class="d-flex align-items-center gap-2 min-w-0">
+            <span class="le-ship-avatar" th:text="${shipperInitials != null ? shipperInitials : 'TX'}">TX</span>
+            <div class="min-w-0">
+                <p class="le-ship-driver-name text-truncate"
+                   th:text="${shipperDisplayName != null ? shipperDisplayName : 'Tài xế UTE Express'}">Tài xế</p>
+                <div class="le-ship-driver-meta">
+                    <span class="le-ship-hub-pill">
+                        <i data-lucide="building-2" style="width:11px;height:11px;" aria-hidden="true"></i>
+                        <span th:text="${hubCode != null ? hubCode : 'HUB'}">HUB-HCM</span>
+                    </span>
+                    <span class="text-truncate le-tabular" th:text="${vehiclePlate != null ? vehiclePlate : subtitle}">59X1-123.45</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="d-flex align-items-center gap-2 flex-shrink-0">
+            <button th:if="${showScanButton}"
+                    type="button"
+                    class="le-ship-top-btn"
+                    data-open-scanner
+                    aria-label="Quét mã vận đơn QR hoặc Barcode">
+                <i data-lucide="scan-line" style="width:20px;height:20px;" aria-hidden="true"></i>
+            </button>
+            <button type="button"
+                    class="le-ship-top-btn"
+                    data-shipper-refresh
+                    aria-label="Làm mới dữ liệu">
+                <i data-lucide="refresh-cw" style="width:18px;height:18px;" aria-hidden="true"></i>
+            </button>
+        </div>
+    </div>
+</header>
+
+<!-- Sticky 4-Tab Mobile Bottom Navigation -->
+<nav th:fragment="bottomNav(activeNav)" class="le-ship-bottom-nav" aria-label="Điều hướng ứng dụng Shipper">
+    <a th:href="@{/shipper/tasks}"
+       class="le-ship-nav-item"
+       th:classappend="${activeNav == 'tasks'} ? ' is-active'"
+       th:attr="aria-current=${activeNav == 'tasks'} ? 'page' : null">
+        <i data-lucide="clipboard-list" style="width:20px;height:20px;" aria-hidden="true"></i>
+        <span>Nhiệm vụ</span>
+        <span class="le-ship-nav-dot d-none" data-nav-active-tasks>0</span>
+    </a>
+
+    <a th:href="@{/shipper/map}"
+       class="le-ship-nav-item"
+       th:classappend="${activeNav == 'map'} ? ' is-active'"
+       th:attr="aria-current=${activeNav == 'map'} ? 'page' : null">
+        <i data-lucide="map-pinned" style="width:20px;height:20px;" aria-hidden="true"></i>
+        <span>Lộ trình</span>
+    </a>
+
+    <a th:href="@{/shipper/cod}"
+       class="le-ship-nav-item"
+       th:classappend="${activeNav == 'cod'} ? ' is-active'"
+       th:attr="aria-current=${activeNav == 'cod'} ? 'page' : null">
+        <i data-lucide="wallet" style="width:20px;height:20px;" aria-hidden="true"></i>
+        <span>Ví COD</span>
+        <span class="le-ship-nav-dot is-warning d-none" data-nav-open-handover title="Đang mở phiếu bàn giao COD">!</span>
+    </a>
+
+    <a th:href="@{/shipper/profile}"
+       class="le-ship-nav-item"
+       th:classappend="${activeNav == 'profile'} ? ' is-active'"
+       th:attr="aria-current=${activeNav == 'profile'} ? 'page' : null">
+        <i data-lucide="user-check" style="width:20px;height:20px;" aria-hidden="true"></i>
+        <span>Tài xế</span>
+    </a>
+</nav>
+
+<!-- Universal QR / Barcode Scanner Bottom Sheet -->
+<th:block th:fragment="scannerSheet">
+    <div id="shipper-scanner-sheet" class="le-ship-sheet-backdrop" hidden>
+        <div class="le-ship-sheet" role="dialog" aria-modal="true" aria-labelledby="scanner-sheet-title">
+            <div class="le-ship-sheet-handle"></div>
+            <div class="le-ship-sheet-header">
+                <div class="d-flex align-items-center gap-2">
+                    <i data-lucide="scan-line" style="width:18px;height:18px;color:var(--le-primary);" aria-hidden="true"></i>
+                    <h2 id="scanner-sheet-title" class="fw-bold mb-0" style="font-size:16px;">Quét / Nhập mã vận đơn</h2>
+                </div>
+                <button type="button" class="le-btn-icon" data-close-scanner aria-label="Đóng quét mã">
+                    <i data-lucide="x" style="width:18px;height:18px;" aria-hidden="true"></i>
+                </button>
+            </div>
+
+            <div class="le-ship-sheet-body d-flex flex-column gap-3">
+                <div id="scanner-camera-container" class="le-ship-scanner-box">
+                    <video id="scanner-video" class="le-ship-scanner-video" playsinline muted hidden></video>
+                    <div id="scanner-reticle" class="le-ship-scanner-reticle" hidden></div>
+                    <div id="scanner-placeholder" class="text-center px-3" style="color:rgba(255,255,255,0.85);">
+                        <i data-lucide="camera" style="width:28px;height:28px;" aria-hidden="true"></i>
+                        <p class="mb-2 mt-2" style="font-size:12.5px;">Đưa mã QR / Barcode trên nhãn A6 vào khung hình hoặc chụp ảnh nhãn</p>
+                        <div class="d-flex flex-wrap justify-content-center gap-2">
+                            <button type="button" id="btn-start-camera-scan" class="le-ship-btn le-ship-btn-primary" style="min-height:38px;padding:6px 12px;font-size:12px;">
+                                <i data-lucide="video" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                <span>Bật camera quét</span>
+                            </button>
+                            <label for="scanner-photo-input" class="le-ship-btn le-ship-btn-outline mb-0" style="min-height:38px;padding:6px 12px;font-size:12px;">
+                                <i data-lucide="image" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                <span>Quét từ ảnh</span>
+                            </label>
+                            <input id="scanner-photo-input" type="file" accept="image/*" capture="environment" class="d-none">
+                        </div>
+                    </div>
+                </div>
+
+                <p id="scanner-status-hint" class="mb-0" style="font-size:12px;color:var(--le-muted);">
+                    Hỗ trợ mã vạch 1D (`LE...`) và QR (`TRACK:LE...`), hoặc gõ 4–6 ký tự cuối để mở nhanh đơn trong ca.
+                </p>
+
+                <form id="scanner-manual-form" class="d-flex gap-2">
+                    <div class="flex-grow-1">
+                        <label for="scanner-manual-input" class="visually-hidden">Mã vận đơn</label>
+                        <input id="scanner-manual-input"
+                               type="text"
+                               class="le-ship-input le-tabular text-uppercase"
+                               placeholder="VD: LE261202AB12 hoặc 4 số cuối..."
+                               autocomplete="off">
+                    </div>
+                    <button type="submit" class="le-ship-btn le-ship-btn-primary flex-shrink-0">
+                        <i data-lucide="arrow-right" style="width:16px;height:16px;" aria-hidden="true"></i>
+                        <span>Tìm</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</th:block>
+
+<!-- Shared Toast Notification -->
+<th:block th:fragment="toastBanner">
+    <div id="shipper-toast" class="le-ship-toast" role="status" aria-live="polite" hidden>
+        <i id="shipper-toast-icon" data-lucide="check-circle-2" style="width:17px;height:17px;color:#86EFAC;" aria-hidden="true"></i>
+        <span id="shipper-toast-text">Đã cập nhật.</span>
+    </div>
+</th:block>
+
+</html>

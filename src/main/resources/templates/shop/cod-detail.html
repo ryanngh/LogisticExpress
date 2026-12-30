@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='Shop Portal — Chi tiết phiên đối soát',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/shop/shop.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div class="le-shop-wrapper">
+        <th:block th:replace="~{shop/fragments/sidebar :: sidebar(${activeNav}, ${shopDisplayName}, ${shopPhone}, ${shopInitials})}"></th:block>
+
+        <main id="main-content" class="le-shop-main" th:attr="data-batch-id=${batchId}">
+            <div class="w-100 d-flex flex-column gap-4">
+
+                <!-- 1. Breadcrumb & Header -->
+                <header class="d-flex flex-column gap-2">
+                    <nav aria-label="Đường dẫn" class="d-flex align-items-center gap-2" style="font-size:13px;color:var(--le-ink-nav);">
+                        <a th:href="@{/shop/cod}" class="text-decoration-none" style="color:var(--le-ink-nav);">Đối soát COD</a>
+                        <span aria-hidden="true">/</span>
+                        <span id="batch-breadcrumb-code" class="fw-medium le-tabular" style="color:var(--le-on-surface);">—</span>
+                    </nav>
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+                        <div class="d-flex flex-wrap align-items-center gap-3">
+                            <h1 id="batch-title" class="le-shop-page-title le-tabular">Phiên đối soát</h1>
+                            <span id="batch-status-badge"></span>
+                        </div>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <a id="btn-shop-export-stl-csv" href="#" class="le-shop-btn le-shop-btn-outline text-decoration-none">
+                                <i data-lucide="file-spreadsheet" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                <span>Xuất CSV</span>
+                            </a>
+                            <button type="button" id="btn-shop-print-stl" class="le-shop-btn le-shop-btn-dark">
+                                <i data-lucide="printer" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                <span>In bảng kê A4</span>
+                            </button>
+                        </div>
+                    </div>
+                    <p id="batch-meta-subtitle" class="mb-0 le-tabular" style="font-size:13px;color:var(--le-ink-nav);">Đang tải...</p>
+                </header>
+
+                <!-- 2. Transparent Flat Formula Strip -->
+                <section class="le-shop-card p-4" aria-label="Công thức cấn trừ phiên đối soát">
+                    <div class="row g-3 le-tabular">
+                        <div class="col-12 col-sm-6 col-lg">
+                            <p class="mb-1" style="font-size:13px;color:var(--le-ink-nav);">Σ Tiền hàng COD (Đã giao)</p>
+                            <p id="f-total-cod" class="fw-bold mb-0" style="font-size:17px;">0 đ</p>
+                        </div>
+                        <div class="col-12 col-sm-6 col-lg border-lg-start ps-lg-3" style="border-color:var(--le-outline) !important;">
+                            <p class="mb-1" style="font-size:13px;color:var(--le-ink-nav);">− Cước vận chuyển trừ</p>
+                            <p id="f-ship-deducted" class="fw-bold mb-0" style="font-size:17px;">0 đ</p>
+                        </div>
+                        <div class="col-12 col-sm-6 col-lg border-lg-start ps-lg-3" style="border-color:var(--le-outline) !important;">
+                            <p class="mb-1" style="font-size:13px;color:var(--le-ink-nav);">− Phí hoàn hàng</p>
+                            <p id="f-return-deducted" class="fw-bold mb-0" style="font-size:17px;">0 đ</p>
+                        </div>
+                        <div class="col-12 col-sm-6 col-lg border-lg-start ps-lg-3" style="border-color:var(--le-outline) !important;">
+                            <p class="mb-1" style="font-size:13px;color:var(--le-ink-nav);">− Nợ tồn kỳ trước</p>
+                            <p id="f-prev-debt" class="fw-bold mb-0" style="font-size:17px;">0 đ</p>
+                        </div>
+                        <div class="col-12 col-lg border-lg-start ps-lg-3" style="border-color:var(--le-outline) !important;">
+                            <p class="fw-medium mb-1" style="font-size:12px;color:var(--le-muted);">= Thực nhận</p>
+                            <p id="f-net-payout" class="fw-semibold mb-0" style="font-size:20px;color:var(--le-on-success-container);">0 đ</p>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 3. Itemized Shipment Table -->
+                <div class="le-shop-card">
+                    <div class="table-responsive">
+                        <table class="le-shop-table le-tabular">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Mã vận đơn</th>
+                                    <th scope="col">Trạng thái đơn</th>
+                                    <th scope="col">Bên trả phí</th>
+                                    <th scope="col" class="text-end">Tiền hàng COD</th>
+                                    <th scope="col" class="text-end">Cước bị trừ</th>
+                                    <th scope="col" class="text-end">Phí hoàn</th>
+                                    <th scope="col" class="text-end">Tác động thực nhận</th>
+                                </tr>
+                            </thead>
+                            <tbody id="batch-items-tbody">
+                                <tr><td colspan="7" class="text-center py-4" style="color:var(--le-muted);">Đang tải bảng kê chi tiết...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+        </main>
+    </div>
+
+    <section id="shop-settlement-print-sheet" class="le-a4-doc d-none" aria-label="Bảng kê đối soát Shop A4"></section>
+    <th:block th:replace="~{shop/fragments/sidebar :: notificationDrawer}"></th:block>
+    <th:block th:replace="~{shop/fragments/sidebar :: toastBanner}"></th:block>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script th:src="@{/js/shop/shop-common.js}"></script>
+    <script th:src="@{/js/shop/cod-detail.js}"></script>
+</th:block>
+</html>

@@ -35,6 +35,27 @@ services:
       timeout: 3s
       retries: 5
 
+  minio:
+    image: pgsty/silo:latest
+    container_name: logistic-minio
+    restart: unless-stopped
+    env_file:
+      - .env
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    ports:
+      - "${MINIO_PORT}:9000"
+      - "${MINIO_CONSOLE_PORT}:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:9000/minio/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   app:
     build:
       context: .
@@ -48,6 +69,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      minio:
+        condition: service_healthy
     environment:
       SERVER_PORT: ${SERVER_PORT}
       SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL}
@@ -55,9 +78,17 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD}
       SPRING_DATA_REDIS_HOST: ${SPRING_DATA_REDIS_HOST}
       SPRING_DATA_REDIS_PORT: ${SPRING_DATA_REDIS_PORT}
+      APP_STORAGE_S3_ENDPOINT: ${APP_STORAGE_S3_ENDPOINT}
+      APP_STORAGE_S3_ACCESS_KEY: ${APP_STORAGE_S3_ACCESS_KEY}
+      APP_STORAGE_S3_SECRET_KEY: ${APP_STORAGE_S3_SECRET_KEY}
+      APP_STORAGE_S3_BUCKET: ${APP_STORAGE_S3_BUCKET}
+      APP_MAPS_PROVIDER: ${APP_MAPS_PROVIDER:-google}
+      GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+      GOONG_MAPTILES_KEY: ${GOONG_MAPTILES_KEY:-}
     ports:
       - "${APP_PORT}:${SERVER_PORT}"
 
 volumes:
   postgres_data:
   redis_data:
+  minio_data:

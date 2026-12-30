@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='Quản lý vận đơn — UTE EXPRESS',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/ops/ops.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div class="le-ops-wrapper">
+        <th:block th:replace="~{ops/fragments/sidebar :: sidebar(${activeNav}, ${currentUsername}, ${currentRoles})}"></th:block>
+
+        <main id="main-content" class="le-ops-main"
+              th:attr="data-can-assign=${(isAdminRole || isLocalDispatcher) ? 'true' : 'false'},
+                       data-can-intake=${(isAdminRole || isLocalDispatcher) ? 'true' : 'false'},
+                       data-is-admin=${isAdminRole ? 'true' : 'false'},
+                       data-is-hub-scoped=${isHubScopedDispatcher ? 'true' : 'false'},
+                       data-staff-hub-id=${staffHubId ?: ''}">
+
+            <!-- Page Header -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <h1 class="le-ops-page-title">Vận đơn</h1>
+                    <span class="le-dash-scope-tag"
+                          th:if="${isHubScopedDispatcher != null && isHubScopedDispatcher && !#strings.isEmpty(staffHubLabel)}"
+                          th:text="${staffHubLabel}">
+                        Bưu cục
+                    </span>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <button type="button" id="btn-refresh-shipments" class="le-btn le-btn-tertiary le-dash-btn-icon" title="Làm mới" aria-label="Làm mới">
+                        <i data-lucide="refresh-cw" style="width:15px;height:15px;" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" id="btn-batch-print-a6" class="le-btn le-btn-tertiary d-none" title="In tem A6 cho các đơn đã chọn">
+                        <i data-lucide="printer" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>In tem A6 (<span id="batch-a6-count">0</span>)</span>
+                    </button>
+                    <button type="button" id="btn-export-shipments-csv" class="le-btn le-btn-tertiary" title="Xuất CSV">
+                        <i data-lucide="file-spreadsheet" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Xuất CSV</span>
+                    </button>
+                    <button type="button" id="btn-open-quick-intake" class="le-btn le-btn-primary"
+                            th:if="${isAdminRole || isLocalDispatcher}">
+                        <i data-lucide="scan-barcode" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Tiếp nhận đơn</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 4 KPI Summary Cards -->
+            <section aria-label="Tổng quan vận đơn" class="row g-3 mb-4">
+                <div class="col-6 col-xl-3">
+                    <div class="le-kpi-card">
+                        <span class="le-kpi-label">Tổng vận đơn</span>
+                        <div class="le-kpi-value le-tabular" id="stat-ship-total">--</div>
+                        <div class="le-kpi-sub le-tabular" id="stat-ship-page-hint">&nbsp;</div>
+                    </div>
+                </div>
+
+                <div class="col-6 col-xl-3">
+                    <div class="le-kpi-card">
+                        <span class="le-kpi-label">Chờ lấy hàng</span>
+                        <div class="le-kpi-value le-tabular" id="stat-ship-pickup">--</div>
+                        <div class="le-kpi-sub le-tabular" id="stat-ship-pickup-sub">&nbsp;</div>
+                    </div>
+                </div>
+
+                <div class="col-6 col-xl-3">
+                    <div class="le-kpi-card">
+                        <span class="le-kpi-label">Đang vận chuyển</span>
+                        <div class="le-kpi-value le-tabular" id="stat-ship-transit">--</div>
+                        <div class="le-kpi-sub le-tabular" id="stat-ship-transit-sub">&nbsp;</div>
+                    </div>
+                </div>
+
+                <div class="col-6 col-xl-3" th:if="${isAdminRole || isAccountantRole}">
+                    <div class="le-kpi-card">
+                        <span class="le-kpi-label">COD thu hộ</span>
+                        <div class="le-kpi-value le-tabular" id="stat-ship-cod">--</div>
+                        <div class="le-kpi-sub le-tabular" id="stat-ship-fee">&nbsp;</div>
+                    </div>
+                </div>
+                <div class="col-6 col-xl-3" th:if="${!(isAdminRole || isAccountantRole)}">
+                    <div class="le-kpi-card">
+                        <span class="le-kpi-label">Chờ nhập Hub</span>
+                        <div class="le-kpi-value le-tabular" id="stat-ship-pickedup">--</div>
+                        <div class="le-kpi-sub le-tabular" id="stat-ship-pickedup-sub">&nbsp;</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Separated Filters: Trạng thái vận đơn (Popular Tabs + Extra Dropdown) & Vị trí hiện tại -->
+            <div class="d-flex flex-column gap-2 mb-3">
+                <div class="le-filter-bar-split">
+                    <div class="le-status-pills align-items-center" role="group" aria-label="Lọc theo trạng thái vận đơn">
+                        <button type="button" class="le-pill-btn is-active" data-status-pill="">Tất cả</button>
+                        <button type="button" class="le-pill-btn" data-status-pill="CREATED">Mới tạo</button>
+                        <button type="button" class="le-pill-btn" data-status-pill="PICKUP_ASSIGNED">Chờ lấy hàng</button>
+                        <button type="button" class="le-pill-btn" data-status-pill="PICKED_UP">Đã lấy hàng</button>
+                        <button type="button" class="le-pill-btn" data-status-pill="IN_LINEHAUL">Đang vận chuyển</button>
+                        <button type="button" class="le-pill-btn" data-status-pill="OUT_FOR_DELIVERY">Đang giao</button>
+                        <button type="button" class="le-pill-btn" data-status-pill="DELIVERED">Giao thành công</button>
+                        <button type="button" class="le-pill-btn" data-status-pill="DELIVERY_FAILED">Giao thất bại</button>
+                        <button type="button" class="le-pill-btn" data-status-pill="RETURNED">Đã hoàn Shop</button>
+
+                        <!-- Less common statuses dropdown -->
+                        <div class="dropdown d-inline-block">
+                            <button type="button" id="btn-extra-status-dropdown"
+                                    class="le-pill-btn dropdown-toggle"
+                                    data-bs-toggle="dropdown" aria-expanded="false">
+                                Thêm trạng thái
+                            </button>
+                            <ul class="dropdown-menu le-dropdown-menu-compact" aria-labelledby="btn-extra-status-dropdown">
+                                <li><button type="button" class="dropdown-item" data-extra-status="AT_ORIGIN_HUB">Đang vận chuyển · Tại Hub gốc</button></li>
+                                <li><button type="button" class="dropdown-item" data-extra-status="AT_DEST_HUB">Đang vận chuyển · Tại Hub đích</button></li>
+                                <li><hr class="dropdown-divider my-1"></li>
+                                <li><button type="button" class="dropdown-item" data-extra-status="REFUSED">Khách từ chối</button></li>
+                                <li><button type="button" class="dropdown-item" data-extra-status="ON_HOLD_FOR_RETURN">Chờ cứu đơn</button></li>
+                                <li><button type="button" class="dropdown-item" data-extra-status="RETURN_INITIATED">Bắt đầu hoàn</button></li>
+                                <li><button type="button" class="dropdown-item" data-extra-status="IN_RETURN_TRANSIT">Đang hoàn hàng</button></li>
+                                <li><button type="button" class="dropdown-item" data-extra-status="CANCELLED">Đã hủy</button></li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Filter Bar + Shipments Data Table -->
+            <section class="le-card">
+                <form id="shipments-filter-form" class="p-3 p-lg-4 border-bottom">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-12 col-lg-3">
+                            <label for="f-tracking-code" class="form-label small fw-semibold mb-1">Mã vận đơn</label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-white border-end-0 text-muted">
+                                    <i data-lucide="search" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                </span>
+                                <input type="text" id="f-tracking-code" class="form-control border-start-0 ps-0 font-monospace text-uppercase"
+                                       placeholder="VD: LX2611..." style="font-size:13px;">
+                            </div>
+                        </div>
+
+                        <div class="col-6 col-lg-2">
+                            <label for="f-status" class="form-label small fw-medium mb-1">Trạng thái</label>
+                            <select id="f-status" class="form-select" style="font-size:13px;">
+                                <option value="">Tất cả</option>
+                                <option value="CREATED">Mới tạo</option>
+                                <option value="PICKUP_ASSIGNED">Chờ lấy</option>
+                                <option value="PICKED_UP">Đã lấy</option>
+                                <option value="AT_ORIGIN_HUB">Tại Hub gốc</option>
+                                <option value="IN_LINEHAUL">Trung chuyển</option>
+                                <option value="AT_DEST_HUB">Tại Hub đích</option>
+                                <option value="OUT_FOR_DELIVERY">Đang giao</option>
+                                <option value="DELIVERED">Thành công</option>
+                                <option value="DELIVERY_FAILED">Thất bại</option>
+                                <option value="REFUSED">Từ chối</option>
+                                <option value="ON_HOLD_FOR_RETURN">Chờ cứu đơn</option>
+                                <option value="RETURN_INITIATED">Bắt đầu hoàn</option>
+                                <option value="IN_RETURN_TRANSIT">Đang hoàn</option>
+                                <option value="RETURNED">Đã hoàn</option>
+                                <option value="CANCELLED">Đã hủy</option>
+                            </select>
+                        </div>
+
+                        <div class="col-6 col-lg-2">
+                            <label for="f-location" class="form-label small fw-medium mb-1">Vị trí</label>
+                            <select id="f-location" class="form-select" style="font-size:13px;">
+                                <option value="">Tất cả</option>
+                                <option value="ORIGIN_HUB">Hub gốc</option>
+                                <option value="TRANSIT_HUB">Trung chuyển</option>
+                                <option value="DEST_HUB">Hub đích</option>
+                                <option value="SHIPPER">Shipper</option>
+                            </select>
+                        </div>
+
+                        <div class="col-6 col-lg-2">
+                            <label for="f-sla-status" class="form-label small fw-medium mb-1">Cảnh báo SLA</label>
+                            <select id="f-sla-status" class="form-select" style="font-size:13px;">
+                                <option value="">Tất cả SLA</option>
+                                <option value="OVERDUE">Quá hạn SLA</option>
+                                <option value="AT_RISK">Sắp trễ SLA (≤4h)</option>
+                                <option value="ON_TRACK">Đúng SLA (&gt;4h)</option>
+                            </select>
+                        </div>
+
+                        <div class="col-6 col-lg-1">
+                            <label for="f-from-date" class="form-label small fw-semibold mb-1">Từ ngày</label>
+                            <input type="date" id="f-from-date" class="form-control" style="font-size:13px;">
+                        </div>
+
+                        <div class="col-6 col-lg-1">
+                            <label for="f-to-date" class="form-label small fw-semibold mb-1">Đến ngày</label>
+                            <input type="date" id="f-to-date" class="form-control" style="font-size:13px;">
+                        </div>
+
+                        <div class="col-12 col-lg-1 d-flex gap-2">
+                            <button type="submit" class="le-btn le-btn-primary flex-fill" style="min-height:36px;padding:6px 10px;">
+                                Lọc
+                            </button>
+                            <button type="button" id="btn-reset-shipment-filters" class="le-btn-icon" title="Đặt lại bộ lọc" aria-label="Đặt lại bộ lọc">
+                                <i data-lucide="rotate-ccw" style="width:15px;height:15px;" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div id="location-filter-note" class="d-none mt-2 small text-muted">
+                        <i data-lucide="info" style="width:13px;height:13px;" class="me-1" aria-hidden="true"></i>
+                        <span id="location-filter-note-text">Đang lọc vị trí hiện tại trên trang dữ liệu đang hiển thị.</span>
+                    </div>
+                </form>
+
+                <!-- Data Table -->
+                <div class="table-responsive">
+                    <table class="table le-table">
+                        <thead>
+                            <tr>
+                                <th style="width:36px;"><input type="checkbox" class="form-check-input" id="ship-check-all" aria-label="Chọn tất cả vận đơn trên trang"></th>
+                                <th>Mã vận đơn</th>
+                                <th>Gửi – Nhận</th>
+                                <th>Tuyến Hub</th>
+                                <th>Trạng thái</th>
+                                <th class="text-end">COD / Cước</th>
+                                <th>Tạo lúc</th>
+                                <th class="text-end">Thao tác</th>
+                            </tr>
+                        </thead>
+                        <tbody id="shipments-table-body">
+                            <tr>
+                                <td colspan="8" class="py-4">
+                                    <div class="d-flex flex-column gap-2">
+                                        <div class="le-skeleton" style="height:24px;width:100%;"></div>
+                                        <div class="le-skeleton" style="height:24px;width:95%;"></div>
+                                        <div class="le-skeleton" style="height:24px;width:90%;"></div>
+                                    </div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Pagination Footer -->
+                <div class="p-3 px-lg-4 border-top d-flex flex-wrap justify-content-between align-items-center gap-3">
+                    <div class="d-flex align-items-center gap-2 small text-muted">
+                        <span id="shipments-pagination-info">Hiển thị 0 vận đơn</span>
+                        <span>·</span>
+                        <label for="f-page-size" class="mb-0">Mỗi trang:</label>
+                        <select id="f-page-size" class="form-select form-select-sm" style="width:auto;">
+                            <option value="10">10</option>
+                            <option value="20" selected>20</option>
+                            <option value="50">50</option>
+                        </select>
+                    </div>
+                    <nav aria-label="Phân trang vận đơn">
+                        <ul class="pagination pagination-sm mb-0" id="shipments-pagination"></ul>
+                    </nav>
+                </div>
+            </section>
+
+            <!-- Batch A6 Thermal Print Root (must live inside main for print isolation) -->
+            <section id="batch-a6-print-root" class="le-a6-print-root d-none" aria-label="Danh sách tem nhiệt A6 in hàng loạt"></section>
+
+        </main>
+    </div>
+
+    <!-- Modal 1: Assign Pickup Shipper (D1: ADMIN / DISPATCHER) -->
+    <div class="modal fade" id="assignPickupModal" tabindex="-1" aria-labelledby="assignPickupModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="assign-pickup-form">
+                    <div class="modal-header">
+                        <div>
+                            <h2 class="modal-title h5 fw-bold" id="assignPickupModalTitle">Điều phối Shipper lấy hàng</h2>
+                            <div class="small text-muted font-monospace" id="ap-tracking-label">—</div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div id="ap-form-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
+                        <input type="hidden" id="ap-shipment-id">
+
+                        <div class="p-3 rounded bg-light border mb-3 small">
+                            <div><span class="text-muted">Hub gốc:</span> <strong id="ap-origin-hub">—</strong></div>
+                            <div class="mt-1"><span class="text-muted">Địa chỉ lấy:</span> <span id="ap-pickup-address">—</span></div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="ap-shipper-id" class="form-label small fw-semibold">Chọn Shipper thuộc Hub gốc *</label>
+                            <select id="ap-shipper-id" class="form-select" required>
+                                <option value="">-- Đang tải danh sách Shipper... --</option>
+                            </select>
+                            <div class="form-text">Chỉ hiển thị tài khoản Shipper đang hoạt động tại Hub gốc.</div>
+                        </div>
+
+                        <div>
+                            <label for="ap-note" class="form-label small fw-semibold">Ghi chú điều phối</label>
+                            <textarea id="ap-note" class="form-control" rows="2" placeholder="VD: Ưu tiên lấy trong ca sáng trước 11h..."></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
+                        <button type="submit" id="btn-submit-assign-pickup" class="le-btn le-btn-primary">Xác nhận điều phối</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 2: Intake at Origin Hub (D3: ADMIN / DISPATCHER) -->
+    <div class="modal fade" id="intakeModal" tabindex="-1" aria-labelledby="intakeModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="intake-form">
+                    <div class="modal-header">
+                        <h2 class="modal-title h5 fw-bold" id="intakeModalTitle">Tiếp nhận hàng từ khách tại Hub gốc</h2>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div id="intake-form-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
+
+                        <div class="mb-3">
+                            <label for="in-tracking-code" class="form-label small fw-semibold">Mã vận đơn *</label>
+                            <input type="text" id="in-tracking-code" class="form-control font-monospace text-uppercase"
+                                   required placeholder="Quét hoặc nhập mã vận đơn (VD: LX2611...)">
+                            <div class="form-text">Áp dụng cho đơn Mới tạo (gửi tại quầy) hoặc Đã lấy hàng (Shipper bàn giao về Hub).</div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="in-hub-id" class="form-label small fw-semibold">Hub tiếp nhận</label>
+                            <select id="in-hub-id" class="form-select">
+                                <option value="">-- Tự động theo Hub mặc định của nhân viên / đơn --</option>
+                            </select>
+                            <div class="form-text" th:text="${isHubScopedDispatcher ? 'Tự động khóa theo Bưu cục trực thuộc của bạn.' : 'Admin có thể chọn đúng Hub gốc của vận đơn.'}">
+                                Admin có thể chọn đúng Hub gốc của vận đơn.
+                            </div>
+                        </div>
+
+                        <div>
+                            <label for="in-note" class="form-label small fw-semibold">Ghi chú nhập kho</label>
+                            <textarea id="in-note" class="form-control" rows="2" placeholder="VD: Hàng nguyên vẹn, đủ tem nhãn..."></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
+                        <button type="submit" id="btn-submit-intake" class="le-btn le-btn-primary">Xác nhận nhập Hub</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <!-- Batch A6 Thermal Print Preview Modal (A1) -->
+    <div class="modal fade le-no-print" id="opsBatchA6Modal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="opsBatchA6ModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h6 fw-bold mb-0" id="opsBatchA6ModalTitle">Xem trước in tem nhiệt A6 hàng loạt (105 × 148 mm)</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body bg-light d-flex flex-wrap justify-content-center gap-3 p-3" id="ops-batch-a6-preview"></div>
+                <div class="modal-footer">
+                    <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Đóng</button>
+                    <button type="button" id="btn-ops-batch-a6-print-now" class="le-btn le-btn-primary">
+                        <i data-lucide="printer" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>In tất cả tem</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script th:src="@{/js/ops/ops-common.js}"></script>
+    <script th:src="@{/js/ops/shipments.js}"></script>
+</th:block>
+</html>

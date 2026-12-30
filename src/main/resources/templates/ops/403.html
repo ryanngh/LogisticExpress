@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='Không có quyền truy cập — UTE EXPRESS',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/ops/ops.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div class="le-ops-wrapper">
+        <th:block th:replace="~{ops/fragments/sidebar :: sidebar(${activeNav}, ${currentUsername}, ${currentRoles})}"></th:block>
+
+        <main id="main-content" class="le-ops-main d-flex align-items-center justify-content-center" style="min-height:70vh;">
+            <section class="le-card p-4 p-lg-5 text-center" style="max-width:480px;width:100%;">
+                <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-3"
+                     style="width:48px;height:48px;background:var(--le-rose);color:var(--le-primary-hover);">
+                    <i data-lucide="shield-alert" style="width:22px;height:22px;" aria-hidden="true"></i>
+                </div>
+                <div class="le-dash-meta le-tabular mb-1">Lỗi 403</div>
+                <h1 class="h5 fw-semibold mb-2">Không có quyền truy cập</h1>
+                <p class="text-muted small mb-4" th:text="${ops403Message ?: 'Nội dung này nằm ngoài phạm vi Hub hoặc vai trò của bạn.'}">
+                    Nội dung này nằm ngoài phạm vi Hub hoặc vai trò của bạn.
+                </p>
+                <div class="d-flex flex-wrap justify-content-center gap-2">
+                    <a th:href="@{${opsLandingUrl ?: '/ops/dashboard'}}" class="le-btn le-btn-primary text-decoration-none">
+                        <i data-lucide="arrow-left" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Trang chính</span>
+                    </a>
+                    <a th:href="@{/ops/shipments}" class="le-btn le-btn-tertiary text-decoration-none"
+                       th:if="${hasAssignedOpsScope == null || hasAssignedOpsScope}">
+                        <span>Vận đơn</span>
+                    </a>
+                </div>
+            </section>
+        </main>
+    </div>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script th:src="@{/js/ops/ops-common.js}"></script>
+</th:block>
+</html>

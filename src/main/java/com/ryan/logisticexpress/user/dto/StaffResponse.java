@@ -46,7 +46,7 @@ public record StaffResponse(
                 phone,
                 user.getStatus(),
                 user.getRoles(),
-                StaffProfileResponse.from(user.getStaffProfile()),
+                StaffProfileResponse.from(user.getStaffProfile(), user.hasRole(Role.ROLE_SHIPPER)),
                 user.getLastLoginAt(),
                 user.getCreatedAt()
         );

@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: layout(
+          pageTitle='Mạng lưới & Điểm Hub — UTE EXPRESS',
+          extraCss=~{::extraCss},
+          content=~{::content},
+          extraScripts=~{::extraScripts}
+      )}">
+
+<th:block th:fragment="extraCss">
+    <link rel="stylesheet" th:href="@{/css/ops/ops.css}">
+</th:block>
+
+<th:block th:fragment="content">
+    <div class="le-ops-wrapper">
+        <th:block th:replace="~{ops/fragments/sidebar :: sidebar(${activeNav}, ${currentUsername}, ${currentRoles})}"></th:block>
+
+        <main id="main-content" class="le-ops-main"
+              th:attr="data-is-admin=${isAdminRole ? 'true' : 'false'},
+                       data-is-regional-dispatcher=${isRegionalDispatcher ? 'true' : 'false'},
+                       data-is-local-dispatcher=${isLocalDispatcher ? 'true' : 'false'},
+                       data-has-hub=${hasStaffHub != null && hasStaffHub ? 'true' : 'false'},
+                       data-staff-hub-id=${staffHubId ?: ''}">
+
+            <!-- Page Header -->
+            <header class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <h1 class="le-ops-page-title"
+                        th:text="${isAdminRole ? 'Mạng lưới Hub' : (isRegionalDispatcher ? 'Trung chuyển &amp; Bưu cục' : 'Trung chuyển')}">
+                        Mạng lưới Hub
+                    </h1>
+                    <span class="le-dash-scope-tag"
+                          th:if="${isHubScopedDispatcher != null && isHubScopedDispatcher && !#strings.isEmpty(staffHubLabel)}"
+                          th:text="${staffHubLabel}">
+                        Bưu cục
+                    </span>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <button type="button" id="btn-refresh-hubs" class="le-btn le-btn-tertiary le-dash-btn-icon"
+                            th:if="${isAdminRole || isRegionalDispatcher}"
+                            title="Làm mới" aria-label="Làm mới">
+                        <i data-lucide="refresh-cw" id="icon-refresh-hubs" style="width:15px;height:15px;" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" id="btn-export-hubs-csv" class="le-btn le-btn-tertiary"
+                            th:if="${isAdminRole || isRegionalDispatcher}"
+                            title="Xuất CSV">
+                        <i data-lucide="file-spreadsheet" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Xuất CSV</span>
+                    </button>
+                    <button type="button" id="btn-open-create-hub" class="le-btn le-btn-primary"
+                            th:if="${isAdminRole}">
+                        <i data-lucide="plus" style="width:15px;height:15px;" aria-hidden="true"></i>
+                        <span>Tạo Hub</span>
+                    </button>
+                </div>
+            </header>
+
+            <!-- 4 Interactive KPI Overview Cards (Admin only) -->
+            <section aria-label="Tổng quan mạng lưới Hub" class="row g-3 mb-4" th:if="${isAdminRole}">
+                <div class="col-6 col-xl-3">
+                    <button type="button" class="le-kpi-card le-kpi-card-btn w-100 text-start" data-kpi-filter="ALL">
+                        <span class="le-kpi-label">Tổng điểm Hub</span>
+                        <div class="le-kpi-value le-tabular" id="stat-total-hubs">--</div>
+                        <div class="le-kpi-sub le-tabular" id="stat-hub-breakdown">&nbsp;</div>
+                    </button>
+                </div>
+
+                <div class="col-6 col-xl-3">
+                    <button type="button" class="le-kpi-card le-kpi-card-btn w-100 text-start" data-kpi-filter="REGIONAL_HUB">
+                        <span class="le-kpi-label">Hub vùng</span>
+                        <div class="le-kpi-value le-tabular" id="stat-regional-hubs">--</div>
+                    </button>
+                </div>
+
+                <div class="col-6 col-xl-3">
+                    <button type="button" class="le-kpi-card le-kpi-card-btn w-100 text-start" data-kpi-filter="LOCAL_POST_OFFICE">
+                        <span class="le-kpi-label">Bưu cục địa phương</span>
+                        <div class="le-kpi-value le-tabular" id="stat-local-hubs">--</div>
+                    </button>
+                </div>
+
+                <div class="col-6 col-xl-3">
+                    <button type="button" class="le-kpi-card le-kpi-card-btn w-100 text-start" id="kpi-coverage-card" data-kpi-filter="COVERAGE">
+                        <div class="d-flex align-items-center justify-content-between gap-2">
+                            <span class="le-kpi-label">Phường/Xã đã gán</span>
+                            <span class="le-dash-meta le-tabular" id="stat-coverage-badge"></span>
+                        </div>
+                        <div class="le-kpi-value le-tabular" id="stat-assigned-wards">--</div>
+                        <div class="le-kpi-sub le-tabular" id="stat-unassigned-hubs-hint">&nbsp;</div>
+                    </button>
+                </div>
+            </section>
+
+            <!-- Underline Tabs -->
+            <div class="le-tabs mb-4" role="tablist" aria-label="Phân hệ mạng lưới Hub">
+                <button type="button" role="tab"
+                        th:attr="aria-selected=${!isAdminRole ? 'true' : 'false'}"
+                        class="le-tab-btn"
+                        th:classappend="${!isAdminRole} ? ' is-active'"
+                        data-hub-tab="panel-linehaul">
+                    Trung chuyển Linehaul
+                </button>
+                <button type="button" role="tab"
+                        th:if="${isAdminRole || isRegionalDispatcher}"
+                        th:attr="aria-selected=${isAdminRole ? 'true' : 'false'}"
+                        class="le-tab-btn"
+                        th:classappend="${isAdminRole} ? ' is-active'"
+                        data-hub-tab="panel-directory">
+                    <span th:text="${isRegionalDispatcher ? 'Hub vùng &amp; Bưu cục con' : 'Danh sách Hub'}">Danh sách Hub</span>
+                    (<span id="tab-hub-count" class="le-tabular">0</span>)
+                </button>
+                <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-hub-tab="panel-coverage"
+                        th:if="${isAdminRole}">
+                    Phân vùng Phường/Xã
+                </button>
+                <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-hub-tab="panel-hierarchy"
+                        th:if="${isAdminRole}">
+                    Sơ đồ phân cấp
+                    <span id="tab-orphan-badge" class="le-badge le-badge-warning ms-1 d-none le-tabular">0</span>
+                </button>
+                <button type="button" role="tab" aria-selected="false" class="le-tab-btn" data-hub-tab="panel-map"
+                        th:if="${isAdminRole}">
+                    Bản đồ mạng lưới
+                </button>
+            </div>
+
+            <!-- TAB 1: DIRECTORY -->
+            <section id="panel-directory" role="tabpanel" th:if="${isAdminRole || isRegionalDispatcher}"
+                     th:classappend="${!isAdminRole} ? ' d-none'">
+                <div class="le-card">
+                    <!-- Filter Bar with explicit labels -->
+                    <div class="p-3 p-lg-4 border-bottom">
+                        <div class="row g-2 align-items-end">
+                            <div class="col-12 col-lg-4">
+                                <label for="filter-hub-search" class="form-label small fw-semibold mb-1">Tìm kiếm Hub</label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-white border-end-0 text-muted">
+                                        <i data-lucide="search" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                    </span>
+                                    <input type="text" id="filter-hub-search" class="form-control border-start-0 ps-0"
+                                           placeholder="Mã Hub, tên Hub hoặc tên/mã Phường/Xã..." style="font-size:13px;">
+                                </div>
+                            </div>
+                            <div class="col-6 col-lg-2">
+                                <label for="filter-hub-level" class="form-label small fw-semibold mb-1">Cấp Hub</label>
+                                <select id="filter-hub-level" class="form-select" style="font-size:13px;">
+                                    <option value="">Tất cả cấp Hub</option>
+                                    <option value="REGIONAL_HUB">Hub vùng</option>
+                                    <option value="LOCAL_POST_OFFICE">Bưu cục địa phương</option>
+                                </select>
+                            </div>
+                            <div class="col-6 col-lg-3">
+                                <label for="filter-hub-parent" class="form-label small fw-semibold mb-1">Hub cấp trên</label>
+                                <select id="filter-hub-parent" class="form-select" style="font-size:13px;">
+                                    <option value="">Tất cả Hub cấp trên</option>
+                                </select>
+                            </div>
+                            <div class="col-8 col-lg-2">
+                                <label for="filter-hub-ward-state" class="form-label small fw-semibold mb-1">Phân vùng</label>
+                                <select id="filter-hub-ward-state" class="form-select" style="font-size:13px;">
+                                    <option value="">Tất cả</option>
+                                    <option value="ASSIGNED">Đã gán Phường/Xã</option>
+                                    <option value="UNASSIGNED">Chưa gán Phường/Xã</option>
+                                </select>
+                            </div>
+                            <div class="col-4 col-lg-1 d-grid">
+                                <button type="button" id="btn-reset-hub-filters" class="le-btn-icon w-100"
+                                        data-hub-tooltip="1" title="Đặt lại bộ lọc" aria-label="Đặt lại bộ lọc">
+                                    <i data-lucide="rotate-ccw" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Table Subheader -->
+                    <div class="px-3 px-lg-4 py-2 border-bottom bg-light d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <span class="le-dash-meta" id="hubs-count-label">Đang tải...</span>
+                    </div>
+
+                    <!-- Data Table -->
+                    <div class="table-responsive">
+                        <table class="table le-table">
+                            <thead>
+                                <tr>
+                                    <th>Mã &amp; Tên Hub</th>
+                                    <th>Cấp Hub</th>
+                                    <th>Hub cấp trên</th>
+                                    <th>Tọa độ GPS</th>
+                                    <th>Phường/Xã phụ trách</th>
+                                    <th class="text-end">Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody id="hubs-table-body">
+                                <tr>
+                                    <td colspan="6" class="py-4">
+                                        <div class="d-flex flex-column gap-2">
+                                            <div class="le-skeleton" style="height:24px;width:100%;"></div>
+                                            <div class="le-skeleton" style="height:24px;width:92%;"></div>
+                                            <div class="le-skeleton" style="height:24px;width:96%;"></div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Pagination Footer -->
+                    <div class="p-3 px-lg-4 border-top d-flex flex-wrap justify-content-between align-items-center gap-3">
+                        <div class="d-flex align-items-center gap-2 small text-muted">
+                            <span id="hubs-pagination-info">Hiển thị 0 điểm Hub</span>
+                            <span>·</span>
+                            <label for="hubs-page-size" class="mb-0">Mỗi trang:</label>
+                            <select id="hubs-page-size" class="form-select form-select-sm" style="width:auto;">
+                                <option value="10">10</option>
+                                <option value="20" selected>20</option>
+                                <option value="50">50</option>
+                            </select>
+                        </div>
+                        <nav aria-label="Phân trang danh sách Hub">
+                            <ul class="pagination pagination-sm mb-0" id="hubs-pagination"></ul>
+                        </nav>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 2: WARD COVERAGE EXPLORER -->
+            <section id="panel-coverage" role="tabpanel" class="d-none" th:if="${isAdminRole}">
+                <div class="le-card">
+                    <div class="p-3 p-lg-4 border-bottom">
+                        <div class="row g-2 align-items-end">
+                            <div class="col-12 col-md-4">
+                                <label for="cov-province" class="form-label small fw-semibold mb-1">Tỉnh / Thành phố</label>
+                                <select id="cov-province" class="form-select" style="font-size:13px;">
+                                    <option value="">-- Chọn Tỉnh / Thành phố --</option>
+                                </select>
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label for="cov-search" class="form-label small fw-semibold mb-1">Tìm Phường / Xã</label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-white border-end-0 text-muted">
+                                        <i data-lucide="search" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                    </span>
+                                    <input type="text" id="cov-search" class="form-control border-start-0 ps-0" style="font-size:13px;"
+                                           placeholder="Nhập tên, mã Phường/Xã hoặc mã Hub...">
+                                </div>
+                            </div>
+                            <div class="col-9 col-md-3">
+                                <label for="cov-filter-assigned" class="form-label small fw-semibold mb-1">Trạng thái phân vùng</label>
+                                <select id="cov-filter-assigned" class="form-select" style="font-size:13px;">
+                                    <option value="">Tất cả Phường/Xã</option>
+                                    <option value="ASSIGNED">Đã có Hub phụ trách</option>
+                                    <option value="UNASSIGNED">Chưa có Hub phụ trách</option>
+                                </select>
+                            </div>
+                            <div class="col-3 col-md-1 d-grid">
+                                <button type="button" id="btn-reset-cov-filters" class="le-btn-icon w-100"
+                                        data-hub-tooltip="1" title="Đặt lại bộ lọc" aria-label="Đặt lại bộ lọc phân vùng">
+                                    <i data-lucide="rotate-ccw" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="px-3 px-lg-4 py-2 border-bottom bg-light d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <span class="small fw-semibold text-dark" id="cov-summary">Chọn Tỉnh/Thành phố để tra cứu vùng phục vụ Hub</span>
+                        <div id="cov-progress-wrap" class="d-none align-items-center gap-2" style="min-width:180px;">
+                            <div class="le-progress flex-grow-1" style="height:8px;">
+                                <div class="le-progress-bar" id="cov-progress-bar" style="width:0%;"></div>
+                            </div>
+                            <span class="small fw-semibold le-tabular text-muted" id="cov-progress-pct">0%</span>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table le-table">
+                            <thead>
+                                <tr>
+                                    <th>Mã Phường/Xã</th>
+                                    <th>Tên Phường / Xã</th>
+                                    <th>Tọa độ trung tâm</th>
+                                    <th>Hub phụ trách</th>
+                                    <th class="text-end">Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody id="cov-table-body">
+                                <tr>
+                                    <td colspan="5" class="p-4">
+                                        <div class="le-empty-state">
+                                            <div class="le-empty-state-icon">
+                                                <i data-lucide="map-pin" style="width:18px;height:18px;" aria-hidden="true"></i>
+                                            </div>
+                                            <div class="le-empty-state-title">Chưa chọn Tỉnh / Thành phố</div>
+                                            <div class="le-empty-state-desc">Chọn một Tỉnh / Thành phố phía trên để kiểm tra độ phủ Hub trên từng Phường / Xã và gán Hub nhanh.</div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Coverage Pagination Footer -->
+                    <div class="p-3 px-lg-4 border-top d-flex flex-wrap justify-content-between align-items-center gap-3">
+                        <div class="d-flex align-items-center gap-2 small text-muted">
+                            <span id="cov-pagination-info">Hiển thị 0 Phường/Xã</span>
+                            <span>·</span>
+                            <label for="cov-page-size" class="mb-0">Mỗi trang:</label>
+                            <select id="cov-page-size" class="form-select form-select-sm" style="width:auto;">
+                                <option value="20" selected>20</option>
+                                <option value="50">50</option>
+                                <option value="100">100</option>
+                            </select>
+                        </div>
+                        <nav aria-label="Phân trang Phường/Xã">
+                            <ul class="pagination pagination-sm mb-0" id="cov-pagination"></ul>
+                        </nav>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 3: HUB HIERARCHY TREE -->
+            <section id="panel-hierarchy" role="tabpanel" class="d-none" th:if="${isAdminRole}">
+                <div class="le-card p-3 p-lg-4 mb-3">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-12 col-md-6">
+                            <label for="hierarchy-search" class="form-label small fw-semibold mb-1">Tìm trong sơ đồ phân cấp</label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-white border-end-0 text-muted">
+                                    <i data-lucide="search" style="width:15px;height:15px;" aria-hidden="true"></i>
+                                </span>
+                                <input type="text" id="hierarchy-search" class="form-control border-start-0 ps-0" style="font-size:13px;"
+                                       placeholder="Lọc theo mã hoặc tên Hub vùng / bưu cục...">
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-6 d-flex flex-wrap justify-content-md-end align-items-center gap-2">
+                            <button type="button" id="btn-hierarchy-expand-all" class="le-btn le-btn-tertiary" style="min-height:36px;padding:6px 12px;">
+                                Mở rộng tất cả
+                            </button>
+                            <button type="button" id="btn-hierarchy-collapse-all" class="le-btn le-btn-tertiary" style="min-height:36px;padding:6px 12px;">
+                                Thu gọn tất cả
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Orphan local post offices warning (shown only when > 0) -->
+                <div id="hierarchy-orphan-container" class="d-none mb-3"></div>
+
+                <div id="hub-hierarchy-container" class="d-flex flex-column gap-3">
+                    <div class="le-card p-4">
+                        <div class="d-flex flex-column gap-2">
+                            <div class="le-skeleton" style="height:28px;width:100%;"></div>
+                            <div class="le-skeleton" style="height:28px;width:88%;"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 4: HUB NETWORK MAP -->
+            <section id="panel-map" role="tabpanel" class="d-none" th:if="${isAdminRole}">
+                <div class="le-card overflow-hidden">
+                    <div class="le-hub-map-header d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
+                        <h2 class="le-hub-map-title">Bản đồ mạng lưới Hub</h2>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <select id="map-level-filter" class="form-select form-select-sm le-map-filter-select" aria-label="Lọc cấp Hub trên bản đồ">
+                                <option value="">Tất cả điểm Hub</option>
+                                <option value="REGIONAL_HUB">Chỉ Hub vùng</option>
+                                <option value="LOCAL_POST_OFFICE">Chỉ Bưu cục địa phương</option>
+                            </select>
+                            <button type="button" id="btn-fit-hub-map" class="le-btn le-btn-tertiary le-btn-sm">
+                                <i data-lucide="maximize-2" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                <span>Toàn mạng lưới</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="le-hub-map-workspace">
+                        <aside class="le-hub-map-rail" aria-label="Cấu trúc luồng mạng lưới Hub">
+                            <div class="le-hub-map-rail-head">
+                                <div>
+                                    <div class="le-hub-map-rail-title">Luồng mạng lưới</div>
+                                    <div id="map-rail-summary" class="le-hub-map-rail-summary le-tabular">0 vùng · 0 bưu cục</div>
+                                </div>
+                                <button type="button" id="btn-map-show-all" class="le-hub-map-reset-btn d-none">
+                                    Xem tất cả
+                                </button>
+                            </div>
+                            <div id="hub-map-rail-list" class="le-hub-map-rail-list">
+                                <div class="p-3 small text-muted">Đang tải luồng Hub...</div>
+                            </div>
+                        </aside>
+
+                        <div class="le-hub-map-stage">
+                            <div id="hubs-network-map" class="le-hub-map-canvas"></div>
+                            <div id="map-zoom-badge" class="le-map-zoom-badge le-tabular" aria-live="polite">Thu phóng —</div>
+                        </div>
+                    </div>
+
+                    <div class="le-hub-map-footer d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <div class="d-flex flex-wrap align-items-center gap-3">
+                            <span class="d-inline-flex align-items-center gap-2">
+                                <span class="le-map-legend-dot is-regional"></span>
+                                <span>Hub vùng (<span id="map-count-regional" class="le-tabular fw-semibold">0</span>)</span>
+                            </span>
+                            <span class="d-inline-flex align-items-center gap-2">
+                                <span class="le-map-legend-dot is-local"></span>
+                                <span>Bưu cục địa phương (<span id="map-count-local" class="le-tabular fw-semibold">0</span>)</span>
+                            </span>
+                            <span class="d-inline-flex align-items-center gap-2 text-muted">
+                                <span class="le-map-legend-line is-linehaul"></span>
+                                <span>Tuyến liên vùng Linehaul</span>
+                            </span>
+                            <span class="d-inline-flex align-items-center gap-2 text-muted">
+                                <span class="le-map-legend-line is-spoke"></span>
+                                <span>Tuyến trực thuộc Hub–Bưu cục</span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 5: LINEHAUL OPERATIONS (E1-E5) -->
+            <section id="panel-linehaul" role="tabpanel" class="d-flex flex-column gap-4"
+                     th:classappend="${isAdminRole} ? ' d-none'">
+                <!-- Controls + E1 Transit Scan -->
+                <div class="le-card p-3 p-lg-4">
+                    <div class="row g-3 align-items-end">
+                        <div class="col-12 col-xl-4">
+                            <label for="lh-hub-select" class="form-label small fw-semibold mb-1">Hub thao tác</label>
+                            <select id="lh-hub-select" class="form-select form-select-sm">
+                                <option value=""
+                                        th:text="${(isAdminRole && !(hasStaffHub != null && hasStaffHub)) ? '-- Chọn Hub để phân loại / đóng bao --' : '-- Tự động theo Hub nhân sự --'}">-- Chọn Hub --</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-xl-5">
+                            <label for="lh-transit-code" class="form-label small fw-semibold mb-1">Quét nhập Hub trung chuyển</label>
+                            <div class="input-group input-group-sm">
+                                <input type="text" id="lh-transit-code" class="form-control font-monospace" placeholder="Nhập mã vận đơn (VD: LX2611...)">
+                                <button type="button" id="btn-lh-transit-scan" class="le-btn le-btn-primary" style="min-height:31px;padding:4px 12px;">Quét nhập Hub</button>
+                            </div>
+                        </div>
+                        <div class="col-12 col-xl-3 d-flex justify-content-xl-end">
+                            <button type="button" id="btn-lh-refresh" class="le-btn le-btn-tertiary" style="min-height:32px;padding:4px 12px;">Tải lại Linehaul</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- E2 + E3: Sort by Dest Hub & Create Manifest -->
+                <div class="le-card p-3 p-lg-4">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h2 class="le-section-title-md">Phân loại &amp; Đóng bao</h2>
+                    </div>
+                    <div id="lh-sort-groups" class="row g-3">
+                        <div class="col-12 text-center py-3 text-muted small">Đang tải nhóm phân loại...</div>
+                    </div>
+                </div>
+
+                <!-- E3 / E4 / E5: Manifests & Trip Dispatch -->
+                <div class="le-card">
+                    <div class="p-3 p-lg-4 border-bottom">
+                        <div class="row g-2 align-items-end">
+                            <div class="col-12 col-sm-6 col-xl-3">
+                                <label for="lh-manifest-dir" class="form-label small fw-semibold mb-1">Luồng bao hàng</label>
+                                <select id="lh-manifest-dir" class="form-select form-select-sm">
+                                    <option value="ALL">Tất cả (Đi &amp; Đến)</option>
+                                    <option value="OUTBOUND">Bao xuất đi (Outbound)</option>
+                                    <option value="INBOUND">Bao nhận về (Inbound)</option>
+                                </select>
+                            </div>
+                            <div class="col-6 col-sm-6 col-xl-2">
+                                <label for="lh-trip-plate" class="form-label small fw-semibold mb-1">Biển số xe</label>
+                                <input type="text" id="lh-trip-plate" class="form-control form-control-sm font-monospace" placeholder="51D-123.45">
+                            </div>
+                            <div class="col-6 col-sm-6 col-xl-4">
+                                <label for="lh-trip-driver" class="form-label small fw-semibold mb-1">Tài xế trung chuyển</label>
+                                <input type="text" id="lh-trip-driver" class="form-control form-control-sm" placeholder="Tên tài xế">
+                            </div>
+                            <div class="col-12 col-sm-6 col-xl-3 d-flex justify-content-xl-end">
+                                <button type="button" id="btn-lh-dispatch-trip" class="le-btn le-btn-primary w-100 w-xl-auto" style="min-height:32px;padding:4px 12px;" title="Xuất chuyến từ các bao đã niêm phong được chọn">
+                                    Xuất chuyến xe
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table le-table">
+                            <thead>
+                                <tr>
+                                    <th style="width:36px;">Chọn</th>
+                                    <th>Mã bao</th>
+                                    <th>Tuyến Hub</th>
+                                    <th class="text-end">Số kiện</th>
+                                    <th>Trạng thái</th>
+                                    <th>Thời gian</th>
+                                    <th class="text-end">Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody id="lh-manifests-body">
+                                <tr><td colspan="7" class="text-center py-4 text-muted">Đang tải danh sách Manifest...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Recent Trips -->
+                <div class="le-card">
+                    <div class="p-3 p-lg-4 border-bottom">
+                        <h2 class="h6 fw-bold mb-0">Chuyến xe trung chuyển</h2>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table le-table">
+                            <thead>
+                                <tr>
+                                    <th>Mã chuyến</th>
+                                    <th>Tuyến Hub</th>
+                                    <th>Xe / Tài xế</th>
+                                    <th class="text-end">Số bao</th>
+                                    <th>Trạng thái</th>
+                                    <th>Xuất bến / Cập bến</th>
+                                </tr>
+                            </thead>
+                            <tbody id="lh-trips-body">
+                                <tr><td colspan="6" class="text-center py-4 text-muted">Đang tải danh sách chuyến...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- Offcanvas Right Drawer: Hub Detail -->
+    <div class="offcanvas offcanvas-end" tabindex="-1" id="hubDetailDrawer" aria-labelledby="hubDetailDrawerTitle" style="width:450px;max-width:95vw;">
+        <div class="offcanvas-header border-bottom">
+            <div class="min-w-0">
+                <span class="le-badge le-badge-info mb-1" id="drawer-hub-level">Hub vùng</span>
+                <h2 class="offcanvas-title h5 fw-bold mb-0 text-truncate" id="hubDetailDrawerTitle">Chi tiết Hub</h2>
+                <div class="d-flex align-items-center gap-1 mt-1">
+                    <span class="small text-muted font-monospace" id="drawer-hub-code">—</span>
+                    <button type="button" id="drawer-btn-copy-code" class="le-copy-inline-btn"
+                            style="opacity:1;" title="Sao chép mã Hub" aria-label="Sao chép mã Hub">
+                        <i data-lucide="copy" style="width:13px;height:13px;" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Đóng"></button>
+        </div>
+        <div class="offcanvas-body d-flex flex-column gap-4">
+            <div class="row g-2">
+                <div class="col-6">
+                    <div class="le-metric-box">
+                        <div class="small text-muted">Hub cấp trên</div>
+                        <div class="fw-bold small mt-1" id="drawer-hub-parent">Không có (Cấp gốc)</div>
+                    </div>
+                </div>
+                <div class="col-6">
+                    <div class="le-metric-box">
+                        <div class="small text-muted" id="drawer-hub-ward-label">Phường/Xã phụ trách</div>
+                        <div class="fw-bold fs-5 le-tabular mt-1" id="drawer-hub-ward-count">0</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="le-metric-box">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <span class="small fw-semibold text-muted">Tọa độ địa lý (GPS)</span>
+                    <a id="drawer-hub-map-link" href="#" target="_blank" rel="noopener" class="small fw-semibold text-decoration-none" style="color:var(--le-primary);">
+                        Mở Google Maps &nearr;
+                    </a>
+                </div>
+                <div class="font-monospace small fw-semibold" id="drawer-hub-coords">—</div>
+                <div class="small text-muted mt-1 mb-2" id="drawer-hub-timestamps">—</div>
+                <div id="drawer-hub-pin-map" class="rounded border overflow-hidden" style="height:210px;background:#F8FAFC;"></div>
+            </div>
+
+            <div>
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <h3 class="h6 fw-bold mb-0">Bưu cục trực thuộc</h3>
+                    <span class="badge text-bg-light border le-tabular" id="drawer-children-count">0</span>
+                </div>
+                <div id="drawer-children-list" class="d-flex flex-column gap-2"></div>
+            </div>
+
+            <div>
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <h3 class="h6 fw-bold mb-0">Phường/Xã phụ trách</h3>
+                    <button type="button" id="drawer-btn-assign-wards" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold"
+                            style="color:var(--le-primary);"
+                            th:if="${currentRoles != null && currentRoles.contains('ADMIN')}">
+                        + Phân vùng
+                    </button>
+                </div>
+                <div id="drawer-wards-list" class="d-flex flex-wrap gap-1"></div>
+            </div>
+
+            <!-- Cross-links to related ops views -->
+            <div class="p-3 rounded bg-light border d-flex flex-wrap gap-2">
+                <a th:href="@{/ops/fleet}" class="btn btn-outline-secondary btn-sm flex-fill"
+                   th:if="${isAdminRole || isLocalDispatcher}">
+                    <i data-lucide="truck" style="width:13px;height:13px;" class="me-1" aria-hidden="true"></i>
+                    Đội xe &amp; Shipper
+                </a>
+                <a th:href="@{/ops/shipments}" class="btn btn-outline-secondary btn-sm flex-fill">
+                    <i data-lucide="package" style="width:13px;height:13px;" class="me-1" aria-hidden="true"></i>
+                    Danh sách vận đơn
+                </a>
+            </div>
+
+            <div class="mt-auto pt-3 border-top d-flex gap-2"
+                 th:if="${currentRoles != null && currentRoles.contains('ADMIN')}">
+                <button type="button" id="drawer-btn-edit" class="le-btn le-btn-primary flex-fill">
+                    <i data-lucide="pencil" style="width:14px;height:14px;" aria-hidden="true"></i>
+                    <span>Chỉnh sửa Hub</span>
+                </button>
+                <button type="button" id="drawer-btn-delete" class="le-btn le-btn-tertiary text-danger">
+                    <i data-lucide="trash-2" style="width:14px;height:14px;" aria-hidden="true"></i>
+                    <span>Xóa</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 1: Create / Edit Hub (ADMIN) -->
+    <div class="modal fade" id="hubFormModal" tabindex="-1" aria-labelledby="hubFormModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <form id="hub-form" class="modal-content" novalidate>
+                    <div class="modal-header">
+                        <h2 class="modal-title h5 fw-bold" id="hubFormModalTitle">Tạo điểm Hub mới</h2>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div id="hub-form-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
+                        <input type="hidden" id="hf-id">
+
+                        <div class="row g-3">
+                            <div class="col-md-5">
+                                <label for="hf-code" class="form-label small fw-semibold">Mã Hub *</label>
+                                <input type="text" id="hf-code" class="form-control font-monospace text-uppercase"
+                                       maxlength="30" required placeholder="VD: HUB-HCM-TD">
+                                <div class="form-text">Tối đa 30 ký tự, tự động viết hoa.</div>
+                            </div>
+                            <div class="col-md-7">
+                                <label for="hf-name" class="form-label small fw-semibold">Tên Hub / Bưu cục *</label>
+                                <input type="text" id="hf-name" class="form-control" maxlength="150" required
+                                       placeholder="VD: Bưu cục Thủ Đức">
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="hf-level" class="form-label small fw-semibold">Cấp Hub *</label>
+                                <select id="hf-level" class="form-select" required>
+                                    <option value="REGIONAL_HUB">Hub vùng</option>
+                                    <option value="LOCAL_POST_OFFICE">Bưu cục địa phương</option>
+                                </select>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="hf-parent-id" class="form-label small fw-semibold">Hub cấp trên</label>
+                                <select id="hf-parent-id" class="form-select">
+                                    <option value="">-- Không có Hub cấp trên --</option>
+                                </select>
+                                <div class="form-text" id="hf-parent-hint">Bưu cục địa phương nên trực thuộc một Hub vùng.</div>
+                            </div>
+
+                            <!-- Helper: Lookup real coordinates from Ward catalog -->
+                            <div class="col-12">
+                                <div class="p-3 rounded bg-light border">
+                                    <div class="small fw-semibold mb-2">Tra cứu tọa độ theo Phường/Xã đặt trụ sở (tùy chọn)</div>
+                                    <div class="row g-2">
+                                        <div class="col-md-6">
+                                            <label for="hf-coord-province" class="form-label small text-muted mb-1">Tỉnh / Thành phố</label>
+                                            <select id="hf-coord-province" class="form-select form-select-sm">
+                                                <option value="">-- Chọn Tỉnh / Thành phố --</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label for="hf-coord-ward" class="form-label small text-muted mb-1">Phường / Xã (điền tự động Vĩ độ, Kinh độ)</label>
+                                            <select id="hf-coord-ward" class="form-select form-select-sm" disabled>
+                                                <option value="">-- Chọn Tỉnh trước --</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="hf-lat" class="form-label small fw-semibold">Vĩ độ *</label>
+                                <input type="number" step="any" id="hf-lat" class="form-control le-tabular" required
+                                       placeholder="VD: 10.8506">
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="hf-lng" class="form-label small fw-semibold">Kinh độ *</label>
+                                <input type="number" step="any" id="hf-lng" class="form-control le-tabular" required
+                                       placeholder="VD: 106.7719">
+                            </div>
+
+                            <div class="col-12">
+                                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                                    <div class="d-flex flex-wrap align-items-center gap-2">
+                                        <span class="small text-muted">Chọn nhanh khu vực:</span>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-preset-coord="10.8506,106.7719">TP.HCM (Thủ Đức)</button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-preset-coord="21.0285,105.8542">Hà Nội</button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-preset-coord="16.0544,108.2022">Đà Nẵng</button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" data-preset-coord="10.0452,105.7469">Cần Thơ</button>
+                                    </div>
+                                    <button type="button" id="btn-toggle-hf-map"
+                                            class="btn btn-outline-danger btn-sm d-inline-flex align-items-center gap-1"
+                                            aria-expanded="false" aria-controls="hf-map-picker-wrap">
+                                        <i data-lucide="map-pin" style="width:14px;height:14px;" aria-hidden="true"></i>
+                                        <span id="btn-toggle-hf-map-label">Chọn trên bản đồ</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="col-12 d-none" id="hf-map-picker-wrap">
+                                <div class="rounded border bg-light overflow-hidden">
+                                    <div class="px-3 py-2 border-bottom bg-white d-flex flex-wrap align-items-center justify-content-between gap-2">
+                                        <span class="small text-muted">Nhấp lên bản đồ hoặc kéo ghim để chọn tọa độ Hub</span>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <span id="hf-map-coords-readout" class="font-monospace small fw-semibold text-dark le-tabular">Chưa chọn tọa độ</span>
+                                            <button type="button" id="btn-hf-map-locate" class="btn btn-outline-secondary btn-sm py-0 px-2 d-inline-flex align-items-center gap-1" title="Lấy tọa độ hiện tại từ trình duyệt">
+                                                <i data-lucide="locate-fixed" style="width:13px;height:13px;" aria-hidden="true"></i>
+                                                <span>Vị trí hiện tại</span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div id="hf-map-picker" style="height:280px;width:100%;cursor:crosshair;"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
+                        <button type="submit" id="btn-save-hub" class="le-btn le-btn-primary">Lưu thông tin Hub</button>
+                    </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal 2: Assign Wards to Hub (ADMIN) -->
+    <div class="modal fade" id="assignWardsModal" tabindex="-1" aria-labelledby="assignWardsModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <form id="assign-wards-form">
+                    <div class="modal-header">
+                        <div>
+                            <h2 class="modal-title h5 fw-bold" id="assignWardsModalTitle">Phân vùng Phường/Xã cho Hub</h2>
+                            <div class="small text-muted" id="aw-hub-label">—</div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div id="aw-form-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
+                        <input type="hidden" id="aw-hub-id">
+
+                        <div class="row g-2 mb-3">
+                            <div class="col-md-5">
+                                <label for="aw-province" class="form-label small fw-semibold mb-1">Chọn Tỉnh / Thành phố</label>
+                                <select id="aw-province" class="form-select" style="font-size:13px;">
+                                    <option value="">-- Chọn Tỉnh / Thành phố --</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="aw-search" class="form-label small fw-semibold mb-1">Lọc nhanh Phường / Xã</label>
+                                <input type="text" id="aw-search" class="form-control" style="font-size:13px;"
+                                       placeholder="Gõ tên hoặc mã Phường/Xã...">
+                            </div>
+                            <div class="col-md-3">
+                                <label for="aw-filter-state" class="form-label small fw-semibold mb-1">Lọc trạng thái</label>
+                                <select id="aw-filter-state" class="form-select" style="font-size:13px;">
+                                    <option value="">Tất cả</option>
+                                    <option value="UNASSIGNED">Chưa phân vùng</option>
+                                    <option value="CURRENT">Thuộc Hub này</option>
+                                    <option value="OTHER">Thuộc Hub khác</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="small fw-semibold" id="aw-list-count-label">Danh sách Phường / Xã</span>
+                            <div class="d-flex gap-2">
+                                <button type="button" id="btn-aw-select-visible" class="btn btn-link btn-sm p-0 text-decoration-none">Chọn đang hiện</button>
+                                <span class="text-muted">·</span>
+                                <button type="button" id="btn-aw-clear-visible" class="btn btn-link btn-sm p-0 text-decoration-none text-secondary">Bỏ chọn đang hiện</button>
+                            </div>
+                        </div>
+
+                        <div id="aw-ward-list" class="le-ward-picker-list mb-3">
+                            <div class="p-4 text-center text-muted small">Chọn Tỉnh/Thành phố để hiển thị Phường/Xã.</div>
+                        </div>
+
+                        <div class="p-3 rounded bg-light border">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="small fw-semibold">Đã chọn (<span id="aw-selected-count" class="le-tabular">0</span> Phường/Xã)</span>
+                                <button type="button" id="btn-aw-clear-all" class="btn btn-link btn-sm p-0 text-danger text-decoration-none">Xóa tất cả đã chọn</button>
+                            </div>
+                            <div id="aw-selected-chips" class="d-flex flex-wrap gap-1" style="max-height:110px;overflow-y:auto;">
+                                <span class="small text-muted">Chưa chọn Phường/Xã nào.</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Đóng</button>
+                        <button type="submit" id="btn-save-wards" class="le-btn le-btn-primary">Lưu phân vùng</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 3: Quick Assign Single Ward to Selected Hub (ADMIN) -->
+    <div class="modal fade" id="quickAssignWardModal" tabindex="-1" aria-labelledby="quickAssignWardModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="quick-assign-ward-form" novalidate>
+                    <div class="modal-header">
+                        <div>
+                            <h2 class="modal-title h5 fw-bold" id="quickAssignWardModalTitle">Gán Hub phụ trách Phường/Xã</h2>
+                            <div class="small text-muted" id="qaw-ward-label">—</div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div id="qaw-form-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
+                        <input type="hidden" id="qaw-ward-code">
+
+                        <div class="p-3 rounded bg-light border mb-3 small" id="qaw-current-info">
+                            Chưa xác định Hub hiện tại.
+                        </div>
+
+                        <div>
+                            <label for="qaw-hub-id" class="form-label small fw-semibold">Chọn Hub phụ trách *</label>
+                            <select id="qaw-hub-id" class="form-select" required>
+                                <option value="">-- Chọn điểm Hub --</option>
+                            </select>
+                            <div class="form-text">Danh sách sắp xếp ưu tiên theo khoảng cách địa lý từ tâm Phường/Xã (nếu có tọa độ).</div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
+                        <button type="submit" id="btn-save-quick-ward" class="le-btn le-btn-primary">Xác nhận gán Hub</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 4: Confirm Delete Hub (ADMIN) -->
+    <div class="modal fade" id="deleteHubModal" tabindex="-1" aria-labelledby="deleteHubModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h5 fw-bold text-danger" id="deleteHubModalTitle">Xác nhận xóa Hub</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="delete-hub-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
+                    <p class="mb-2">Bạn có chắc muốn xóa điểm Hub <strong id="del-hub-name">—</strong>?</p>
+                    <p class="small text-muted mb-0">
+                        Các Phường/Xã đang gán cho Hub này sẽ được gỡ phân vùng tự động. Nếu Hub đang có bưu cục con trực thuộc, hệ thống sẽ từ chối xóa để bảo toàn dữ liệu.
+                    </p>
+                    <input type="hidden" id="del-hub-id">
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
+                    <button type="button" id="btn-confirm-delete-hub" class="le-btn le-btn-primary">Xác nhận xóa</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- Modal 5: Receive Manifest at Destination Hub (E5) -->
+    <div class="modal fade" id="receiveManifestModal" tabindex="-1" aria-labelledby="receiveManifestModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="receive-manifest-form" novalidate>
+                    <div class="modal-header">
+                        <div>
+                            <h2 class="modal-title h5 fw-bold" id="receiveManifestModalTitle">Quét nhận bao tại Hub đích</h2>
+                            <div class="small text-muted" id="rm-subtitle">—</div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div id="rm-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
+                        <input type="hidden" id="rm-manifest-id">
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold">Các kiện dự kiến trong bao (bỏ tick nếu thiếu)</label>
+                            <div id="rm-expected-list" class="d-flex flex-column gap-1 p-2 rounded border bg-light" style="max-height:180px;overflow-y:auto;"></div>
+                        </div>
+                        <div class="mb-3">
+                            <label for="rm-extra-codes" class="form-label small fw-semibold">Kiện thừa quét thêm (mỗi mã một dòng hoặc cách dấu phẩy)</label>
+                            <textarea id="rm-extra-codes" class="form-control form-control-sm font-monospace" rows="2" placeholder="LE..."></textarea>
+                        </div>
+                        <div>
+                            <label for="rm-note" class="form-label small fw-semibold">Ghi chú nhận bao</label>
+                            <input type="text" id="rm-note" class="form-control form-control-sm" placeholder="VD: Đủ kiện, bao nguyên niêm phong">
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
+                        <button type="submit" id="btn-rm-submit" class="le-btn le-btn-primary">Xác nhận nhận bao</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 6: Resolve Missing Parcel on DISCREPANCY Manifest (B3) -->
+    <div class="modal fade" id="resolveMissingModal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="resolveMissingModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="resolve-missing-form" novalidate>
+                    <div class="modal-header">
+                        <div>
+                            <h2 class="modal-title h5 fw-bold" id="resolveMissingModalTitle">Xử lý kiện báo thiếu</h2>
+                            <div class="small text-muted" id="rsm-subtitle">—</div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div id="rsm-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
+                        <input type="hidden" id="rsm-manifest-id">
+                        <input type="hidden" id="rsm-shipment-id">
+                        <div class="mb-3">
+                            <label for="rsm-action" class="form-label small fw-semibold">Hướng xử lý ngoại lệ *</label>
+                            <select id="rsm-action" class="form-select form-select-sm" required></select>
+                            <div class="form-text">Hệ thống chỉ cho phép xử lý nếu kiện hàng chưa chuyển sang bước vận hành khác.</div>
+                        </div>
+                        <div>
+                            <label for="rsm-note" class="form-label small fw-semibold">Ghi chú kiểm tra / audit</label>
+                            <textarea id="rsm-note" class="form-control form-control-sm" rows="2" maxlength="500" placeholder="Ghi rõ nơi tìm thấy kiện hoặc lý do hoàn..."></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Hủy</button>
+                        <button type="submit" id="btn-rsm-submit" class="le-btn le-btn-primary">Xác nhận xử lý</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 7: Confirm Remove Item / Cancel OPEN Manifest (A2) -->
+    <div class="modal fade" id="manifestActionConfirmModal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="manifestActionConfirmTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div>
+                        <h2 class="modal-title h5 fw-bold text-danger" id="manifestActionConfirmTitle">Xác nhận thao tác bao hàng</h2>
+                        <div class="small text-muted" id="mac-subtitle">—</div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="mac-error" class="alert alert-danger d-none py-2 small" role="alert"></div>
+                    <p class="mb-2 small" id="mac-message">—</p>
+                    <p class="small text-muted mb-0" id="mac-hint">Chỉ áp dụng cho bao Manifest đang ở trạng thái <code>OPEN</code>.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="le-btn le-btn-tertiary" data-bs-dismiss="modal">Đóng</button>
+                    <button type="button" id="btn-mac-confirm" class="btn btn-danger btn-sm px-3">
+                        <span class="spinner-border spinner-border-sm me-1 d-none" id="mac-spinner" aria-hidden="true"></span>
+                        <span id="mac-confirm-label">Xác nhận</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</th:block>
+
+<th:block th:fragment="extraScripts">
+    <script th:src="@{/js/map-provider.js}"></script>
+    <script th:src="@{/js/ops/ops-common.js}"></script>
+    <script th:src="@{/js/ops/hubs.js}"></script>
+    <script th:src="@{/js/ops/hubs-linehaul.js}"></script>
+</th:block>
+</html>

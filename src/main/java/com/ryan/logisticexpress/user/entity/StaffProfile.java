@@ -1,7 +1,9 @@
 package com.ryan.logisticexpress.user.entity;
 
+import com.ryan.logisticexpress.user.enums.FinanceScope;
 import jakarta.persistence.*;
 import lombok.*;
+import org.springframework.data.domain.Persistable;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -19,7 +21,7 @@ import java.util.UUID;
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 @Builder
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
-public class StaffProfile {
+public class StaffProfile implements Persistable<UUID> {
 
     @Id
     @Column(name = "user_id")
@@ -31,8 +33,12 @@ public class StaffProfile {
     @JoinColumn(name = "user_id")
     private User user;
 
-    @Column(name = "hub_id", nullable = false)
+    @Column(name = "hub_id")
     private UUID hubId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "finance_scope", length = 20)
+    private FinanceScope financeScope;
 
     @Column(name = "employee_code", nullable = false, unique = true, length = 20)
     private String employeeCode;
@@ -40,19 +46,39 @@ public class StaffProfile {
     @Column(name = "vehicle_plate", length = 20)
     private String vehiclePlate;
 
-    @Column(name = "max_capacity_gram", nullable = false)
-    @Builder.Default
-    private Integer maxCapacityGram = 50000;
+    @Column(name = "max_capacity_gram")
+    private Integer maxCapacityGram;
 
-    @Column(name = "max_orders_per_shift", nullable = false)
-    @Builder.Default
-    private Integer maxOrdersPerShift = 35;
+    @Column(name = "max_orders_per_shift")
+    private Integer maxOrdersPerShift;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+
+    @Transient
+    @Builder.Default
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private boolean isNew = true;
+
+    @Override
+    public UUID getId() {
+        return this.userId;
+    }
+
+    @Override
+    public boolean isNew() {
+        return this.isNew;
+    }
+
+    @PostPersist
+    @PostLoad
+    protected void markNotNew() {
+        this.isNew = false;
+    }
 
     @PrePersist
     protected void onCreate() {
@@ -62,12 +88,6 @@ public class StaffProfile {
         }
         if (this.updatedAt == null) {
             this.updatedAt = now;
-        }
-        if (this.maxCapacityGram == null) {
-            this.maxCapacityGram = 50000;
-        }
-        if (this.maxOrdersPerShift == null) {
-            this.maxOrdersPerShift = 35;
         }
     }
 

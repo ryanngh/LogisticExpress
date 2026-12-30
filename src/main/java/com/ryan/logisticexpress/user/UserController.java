@@ -71,15 +71,13 @@ public class UserController {
      * GET /api/ops/users
      */
     @GetMapping("/api/ops/users")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
-    public ResponseEntity<List<StaffResponse>> listStaff(
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'ACCOUNTANT')")
+    public ResponseEntity<List<?>> listStaff(
             @RequestParam(required = false) Role role,
-            @RequestParam(required = false) UUID hubId
+            @RequestParam(required = false) UUID hubId,
+            @AuthenticationPrincipal UUID currentUserId
     ) {
-        if (hubId == null) {
-            return ResponseEntity.ok(userService.listStaff(role));
-        }
-        return ResponseEntity.ok(userService.listStaff(role, hubId));
+        return ResponseEntity.ok(userService.listStaffForOpsApi(role, hubId, currentUserId));
     }
 
     /**
@@ -87,11 +85,12 @@ public class UserController {
      * GET /api/ops/users/{id}
      */
     @GetMapping("/api/ops/users/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
-    public ResponseEntity<StaffResponse> getStaffById(
-            @PathVariable UUID id
+    @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER', 'ACCOUNTANT')")
+    public ResponseEntity<?> getStaffById(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UUID currentUserId
     ) {
-        return ResponseEntity.ok(userService.getStaffById(id));
+        return ResponseEntity.ok(userService.getStaffByIdForOpsApi(id, currentUserId));
     }
 
     /**
@@ -102,9 +101,10 @@ public class UserController {
     @PreAuthorize("hasAnyRole('ADMIN', 'DISPATCHER')")
     public ResponseEntity<StaffResponse> upsertStaffProfile(
             @PathVariable UUID id,
-            @Valid @RequestBody StaffProfileRequest request
+            @Valid @RequestBody StaffProfileRequest request,
+            @AuthenticationPrincipal UUID currentUserId
     ) {
-        return ResponseEntity.ok(userService.upsertStaffProfile(id, request));
+        return ResponseEntity.ok(userService.upsertStaffProfileForOps(id, request, currentUserId));
     }
 
     /**

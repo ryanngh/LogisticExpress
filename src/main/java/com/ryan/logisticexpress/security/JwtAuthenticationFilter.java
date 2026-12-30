@@ -40,7 +40,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     public JwtAuthenticationFilter(
             JwtService jwtService,
             CustomUserDetailsService userDetailsService,
-            @Value("${jwt.cookie-name:ACCESS_TOKEN}") String cookieName
+            @Value("${jwt.cookie-name}") String cookieName
     ) {
         this.jwtService = jwtService;
         this.userDetailsService = userDetailsService;
